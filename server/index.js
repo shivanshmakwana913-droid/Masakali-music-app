@@ -632,22 +632,30 @@ app.get('/api/search', async (req, res) => {
   const wantsVariant = /\b(lofi|lo-fi|slowed|reverb|remix|cover|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore)\b/i.test(cleanQuery);
   tracks = tracks.filter((t) => !isJunkOrShortTrack(t, wantsVariant));
 
-  // Smart Original-Track Ranking Scorer: rank official original tracks #1, demote lo-fi/slowed/covers unless explicitly requested
+  // Smart Original-Track Ranking Scorer: rank official single/album releases #1, penalize generic compilations & variants
   if (!wantsVariant && tracks.length > 1) {
     const normQuery = cleanQuery.toLowerCase().replace(/[^a-z0-9]/g, '');
     const variantRegex = /\b(lofi|lo-fi|slowed|reverb|remix|cover|mashup|8d|instrumental|karaoke|sped up|nightcore)\b/i;
+    const compilationRegex = /\b(best of bollywood|world music day|trending love songs|1 min insta|viral mix|jukebox|top hits|evergreen hits|nonstop|non-stop|compilation|playlist|collection|hits of)\b/i;
     const officialRegex = /\b(official|topic|t-series|sony music|zee music|saregama|yrf|tips|original)\b/i;
 
     tracks = tracks
       .map((t, idx) => {
         const titleLower = String(t.title || '').toLowerCase();
         const artistLower = String(t.artist || '').toLowerCase();
+        const albumLower = String(t.album || '').toLowerCase();
         const normTitle = titleLower.replace(/[^a-z0-9]/g, '');
         let score = Math.max(0, 25 - idx); // Preserve base relevance
 
-        if (variantRegex.test(titleLower) || variantRegex.test(artistLower)) {
-          score -= 40;
+        if (variantRegex.test(titleLower) || variantRegex.test(artistLower) || variantRegex.test(albumLower)) {
+          score -= 60;
+        } else if (compilationRegex.test(albumLower) || compilationRegex.test(titleLower)) {
+          score -= 55;
         } else {
+          // Official single or dedicated album release boost (+50)
+          if (!albumLower || albumLower === 'single' || normTitle === normQuery || (normQuery && albumLower.replace(/[^a-z0-9]/g, '').includes(normQuery))) {
+            score += 50;
+          }
           if (normQuery && (normTitle === normQuery || normTitle.startsWith(normQuery))) {
             score += 50;
           } else if (normQuery && normTitle.includes(normQuery)) {
@@ -1943,10 +1951,16 @@ app.get('/api/lyrics', async (req, res) => {
     return res.status(400).json({ error: 'track query parameter is required' });
   }
 
-  // 1. Sanitize track and artist
+  // 1. Sanitize track and artist (strip (From "..."), [Official...], feat./ft., etc.)
   const sanitized = sanitizeTrackInfo(track, artist);
-  const cleanTitle = sanitized.title || track;
-  const cleanArtist = sanitized.artist || artist || '';
+  const cleanTitle = (sanitized.title || track || '')
+    .replace(/\(\s*from\s+["']?[^)"']+["']?\s*\)/gi, '')
+    .replace(/\[\s*official[^\]]*\]/gi, '')
+    .replace(/\(\s*official[^)]*\)/gi, '')
+    .replace(/\b(feat\.?|ft\.?)\s+[^([\n]+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  const cleanArtist = (sanitized.artist || artist || '').trim();
   const numDuration = duration ? parseFloat(duration) : 0;
 
   // Cache key based on videoId or sanitized title & artist
@@ -1997,7 +2011,13 @@ app.get('/api/lyrics', async (req, res) => {
     }
 
     // 3. Strict Scoring & Verification:
-    // Reject any candidate whose duration differs by more than 7 seconds or has zero title similarity!
+    // Reject any candidate whose duration differs by > 7s, title doesn't match, or artist doesn't match!
+    const ignoredArtists = new Set(['various artists', 'unknown', 'unknown artist', 'masakali']);
+    const primaryArtists = cleanArtist
+      .split(/,|&|\bfeat\.?\b|\bft\.?\b|\||\//i)
+      .map((a) => a.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim())
+      .filter((a) => a.length >= 2 && !ignoredArtists.has(a));
+
     const validCandidates = candidates.filter(c => {
       if (!c || (!c.syncedLyrics && !c.plainLyrics)) return false;
 
@@ -2017,6 +2037,20 @@ app.get('/api/lyrics', async (req, res) => {
 
       if (tTokens.length > 0 && !hasOverlap) {
         return false;
+      }
+
+      // Strict Artist Verification: LRCLIB artistName must match at least one primary artist of the playing song
+      if (primaryArtists.length > 0) {
+        const cArtistNorm = (c.artistName || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!cArtistNorm) return false;
+        const artistMatches = primaryArtists.some((pa) => {
+          if (cArtistNorm.includes(pa) || pa.includes(cArtistNorm)) return true;
+          const paTokens = pa.split(/\s+/).filter((w) => w.length >= 4 && w !== 'singh' && w !== 'kumar' && w !== 'sharma' && w !== 'music');
+          return paTokens.length > 0 && paTokens.every((w) => cArtistNorm.includes(w));
+        });
+        if (!artistMatches) {
+          return false;
+        }
       }
 
       return true;

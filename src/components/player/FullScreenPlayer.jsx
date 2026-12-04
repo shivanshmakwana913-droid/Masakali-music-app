@@ -80,6 +80,7 @@ export default function FullScreenPlayer({
   const [dragPercent, setDragPercent] = useState(0);
   const [isActionSheetOpen, setIsActionSheetOpen] = useState(false);
   const [lyricsList, setLyricsList] = useState(currentTrack?.lyrics || []);
+  const [lyricsStatus, setLyricsStatus] = useState(currentTrack?.lyrics?.length ? 'ready' : 'loading');
   const [bassEnergy, setBassEnergy] = useState(0);
 
   const activeLyricRef = useRef(null);
@@ -130,6 +131,7 @@ export default function FullScreenPlayer({
         const list = Array.isArray(parsed) ? parsed : (parsed.lyrics || []);
         if (list.length > 0) {
           setLyricsList(list);
+          setLyricsStatus('ready');
           currentTrack.lyrics = list;
           return;
         }
@@ -137,15 +139,29 @@ export default function FullScreenPlayer({
     }
     if (currentTrack.lyrics && currentTrack.lyrics.length > 0) {
       setLyricsList(currentTrack.lyrics);
+      setLyricsStatus('ready');
       return;
     }
+    let cancelled = false;
     setLyricsList([]);
-    fetchLyrics(currentTrack.title, currentTrack.artist, currentTrack.duration, currentTrack.id, false, currentTrack.id).then((res) => {
-      if (res && res.lyrics && res.lyrics.length > 0) {
-        setLyricsList(res.lyrics);
-        currentTrack.lyrics = res.lyrics;
-      }
-    }).catch(() => {});
+    setLyricsStatus('loading');
+    fetchLyrics(currentTrack.title, currentTrack.artist, currentTrack.duration, currentTrack.id, false, currentTrack.id)
+      .then((res) => {
+        if (cancelled) return;
+        if (res && res.lyrics && res.lyrics.length > 0) {
+          setLyricsList(res.lyrics);
+          setLyricsStatus('ready');
+          currentTrack.lyrics = res.lyrics;
+        } else {
+          setLyricsStatus('empty');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLyricsStatus('empty');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [currentTrack]);
 
   const handleSeekByPointer = (clientX) => {
@@ -488,18 +504,26 @@ export default function FullScreenPlayer({
               )}
             </div>
 
-            <div className="flex-1 overflow-y-auto py-6 space-y-6 text-center scroll-smooth px-2 scrollbar-none">
+            <div className="max-h-[40vh] overflow-y-auto overscroll-contain py-6 space-y-6 text-center scroll-smooth px-2 scrollbar-none">
               {lyricsList.length === 0 ? (
-                <div className="py-10 space-y-5 max-w-sm mx-auto">
-                  {[0, 1, 2, 3, 4, 5].map((i) => (
-                    <div
-                      key={`lyric-skel-${i}`}
-                      className={`h-5 rounded-full mx-auto animate-pulse ${
-                        i % 2 === 0 ? 'w-3/4' : 'w-1/2'
-                      } ${isDark ? 'bg-white/15' : 'bg-black/10'}`}
-                    />
-                  ))}
-                </div>
+                lyricsStatus === 'empty' ? (
+                  <div className="py-10 max-w-sm mx-auto">
+                    <p className={`text-sm font-semibold ${isDark ? 'text-white/60' : 'text-zinc-500'}`}>
+                      Lyrics not available for this track
+                    </p>
+                  </div>
+                ) : (
+                  <div className="py-10 space-y-5 max-w-sm mx-auto">
+                    {[0, 1, 2, 3, 4, 5].map((i) => (
+                      <div
+                        key={`lyric-skel-${i}`}
+                        className={`h-5 rounded-full mx-auto animate-pulse ${
+                          i % 2 === 0 ? 'w-3/4' : 'w-1/2'
+                        } ${isDark ? 'bg-white/15' : 'bg-black/10'}`}
+                      />
+                    ))}
+                  </div>
+                )
               ) : (
                 lyricsList.map((line, idx) => {
                   const isActive = idx === activeLyricIndex;
@@ -545,7 +569,7 @@ export default function FullScreenPlayer({
 
         {/* TAB 3: Audio Studio (EQ, Slowed+Reverb, 8D, Speed, Karaoke, Ambience, Ringtone) */}
         {activeTab === 'studio' && (
-          <div className="w-full max-w-lg max-h-[52vh] overflow-y-auto overscroll-contain pr-1 space-y-4 py-2 scrollbar-none">
+          <div className="w-full max-w-lg max-h-[48vh] overflow-y-auto overscroll-contain pr-1 space-y-4 py-2 scrollbar-none">
             <div className={`p-3 rounded-2xl border backdrop-blur-md ${
               isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
             }`}>
