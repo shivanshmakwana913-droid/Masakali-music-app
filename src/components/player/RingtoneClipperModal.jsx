@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { renderClippedAudio } from '../../utils/audioClipper';
 import { useTheme } from '../../context/ThemeContext';
+import { maybeTriggerSupportToast } from './SupportDevModal';
 
 export default function RingtoneClipperModal({
   isOpen,
@@ -107,6 +108,7 @@ export default function RingtoneClipperModal({
       URL.revokeObjectURL(url);
 
       showToast(`Saved "${filename}" (Ready for Ringtone/Status)`);
+      setTimeout(() => maybeTriggerSupportToast(showToast), 2600);
       onClose();
     } catch (err) {
       console.error('Ringtone render error:', err);

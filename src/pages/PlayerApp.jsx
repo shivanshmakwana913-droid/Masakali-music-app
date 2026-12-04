@@ -1132,9 +1132,9 @@ export default function PlayerApp() {
             return (
               <div className="space-y-6 animate-in fade-in duration-300">
 
-                {/* 1. Dynamic Personalized "Vibe Spotlight" Hero Card */}
+                {/* 1. Dynamic Personalized "Vibe Spotlight" Hero Card (Compact & Horizontal on Desktop) */}
                 {isSpotlightLoading ? (
-                  <div className={`w-full aspect-[16/10] rounded-3xl animate-pulse ${
+                  <div className={`w-full h-44 sm:h-52 md:h-60 max-h-[240px] rounded-3xl animate-pulse ${
                     isDark ? 'bg-zinc-900' : 'bg-zinc-200'
                   }`} />
                 ) : spotTrack && (
@@ -1155,68 +1155,84 @@ export default function PlayerApp() {
                       }
                       spotlightTouchStartX.current = null;
                     }}
-                    className="relative w-full aspect-[16/10] rounded-3xl overflow-hidden shadow-2xl border border-white/10 select-none group"
+                    className="relative w-full h-44 sm:h-52 md:h-60 max-h-[240px] rounded-3xl overflow-hidden shadow-xl border border-white/10 select-none group bg-zinc-950"
                   >
                     <img
                       src={getHighResThumbnail(spotTrack.cover, spotTrack.id)}
                       alt={spotTrack.title}
                       onError={handleCoverImageError}
-                      className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                      className="absolute inset-0 w-full h-full object-cover object-center md:blur-2xl md:scale-110 md:opacity-45 transition-transform duration-700 group-hover:scale-105"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
+                    <div className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-black/90 via-black/65 to-black/30" />
 
-                    {/* Top Row: Live Soundwave Visualizer + Dynamic Mood Label + Swipe Dots */}
-                    <div className="absolute top-3.5 left-4 right-4 flex items-center justify-between">
-                      <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15">
-                        <div className="flex items-end gap-[2.5px] h-3">
-                          <span className="w-[2.5px] h-2.5 bg-white rounded-full animate-eq-1" />
-                          <span className="w-[2.5px] h-3 bg-white rounded-full animate-eq-2" />
-                          <span className="w-[2.5px] h-2 bg-white rounded-full animate-eq-3" />
-                        </div>
-                        <span className="text-[10px] font-bold tracking-wider uppercase text-white/90">
-                          {personalizedFeed.meta?.timeMoodLabel || 'For You'}
-                        </span>
+                    {/* Content Layout: Full-bleed compact on Mobile, Horizontal Feature Card on Desktop */}
+                    <div className="relative z-10 h-full p-4 sm:p-5 md:px-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      {/* Desktop Left Cover Thumbnail */}
+                      <div className="hidden md:block w-44 h-44 rounded-2xl overflow-hidden shadow-2xl border border-white/15 shrink-0 bg-zinc-900">
+                        <img
+                          src={getHighResThumbnail(spotTrack.cover, spotTrack.id)}
+                          alt={spotTrack.title}
+                          onError={handleCoverImageError}
+                          className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+                        />
                       </div>
 
-                      {spotlightPicks.length > 1 && (
-                        <div className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/35 backdrop-blur-md">
-                          {spotlightPicks.map((_, i) => (
-                            <button
-                              key={`spot-dot-${i}`}
-                              onClick={() => setSpotlightIndex(i)}
-                              aria-label={`Spotlight ${i + 1}`}
-                              className={`h-1.5 rounded-full transition-all ${
-                                i === safeSpotlightIdx ? 'w-4 bg-white' : 'w-1.5 bg-white/45 hover:bg-white/75'
-                              }`}
-                            />
-                          ))}
+                      {/* Right / Main Info & Controls */}
+                      <div className="flex-1 min-w-0 h-full flex flex-col justify-between py-0.5">
+                        {/* Top Row: Live Soundwave Visualizer + Mood Label + Swipe Dots */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/15">
+                            <div className="flex items-end gap-[2.5px] h-3">
+                              <span className="w-[2.5px] h-2.5 bg-white rounded-full animate-eq-1" />
+                              <span className="w-[2.5px] h-3 bg-white rounded-full animate-eq-2" />
+                              <span className="w-[2.5px] h-2 bg-white rounded-full animate-eq-3" />
+                            </div>
+                            <span className="text-[10px] font-bold tracking-wider uppercase text-white/90">
+                              {personalizedFeed.meta?.timeMoodLabel || 'For You'}
+                            </span>
+                          </div>
+
+                          {spotlightPicks.length > 1 && (
+                            <div className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/40 backdrop-blur-md">
+                              {spotlightPicks.map((_, i) => (
+                                <button
+                                  key={`spot-dot-${i}`}
+                                  onClick={() => setSpotlightIndex(i)}
+                                  aria-label={`Spotlight ${i + 1}`}
+                                  className={`h-1.5 rounded-full transition-all ${
+                                    i === safeSpotlightIdx ? 'w-4 bg-white' : 'w-1.5 bg-white/45 hover:bg-white/75'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
 
-                    {/* Bottom Content: Track Info + 1-Tap Instant Vibe Button */}
-                    <div className="absolute bottom-4 left-4 right-4 flex items-end justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <h2 className="text-lg sm:text-2xl font-black text-white tracking-tight truncate">
-                          {spotTrack.title}
-                        </h2>
-                        <p className="text-xs sm:text-sm text-white/75 font-medium truncate mt-0.5">
-                          {spotTrack.artist}
-                        </p>
+                        {/* Bottom Row: Title, Artist & Compact Play Now CTA */}
+                        <div className="flex items-end justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <h2 className="text-lg sm:text-xl md:text-2xl font-black text-white tracking-tight truncate">
+                              {spotTrack.title}
+                            </h2>
+                            <p className="text-xs sm:text-sm text-white/75 font-medium truncate mt-0.5">
+                              {spotTrack.artist}
+                            </p>
+                          </div>
+
+                          <button
+                            onClick={() => {
+                              playTrack(spotTrack);
+                              if (spotlightPicks.length > 1 && engine.setQueue) {
+                                engine.setQueue(spotlightPicks.filter((t) => t.id !== spotTrack.id));
+                              }
+                            }}
+                            className="shrink-0 px-4 py-2 rounded-full bg-white text-black font-bold text-xs flex items-center gap-1.5 shadow-xl hover:scale-105 active:scale-95 transition-transform"
+                          >
+                            <Play className="w-3.5 h-3.5 fill-black" />
+                            <span>Play Now</span>
+                          </button>
+                        </div>
                       </div>
-
-                      <button
-                        onClick={() => {
-                          playTrack(spotTrack);
-                          if (spotlightPicks.length > 1 && engine.setQueue) {
-                            engine.setQueue(spotlightPicks.filter((t) => t.id !== spotTrack.id));
-                          }
-                        }}
-                        className="shrink-0 px-4 py-2.5 rounded-full bg-white text-black font-bold text-xs flex items-center gap-1.5 shadow-xl hover:scale-105 active:scale-95 transition-transform"
-                      >
-                        <Play className="w-3.5 h-3.5 fill-black" />
-                        <span>Play Instant Vibe</span>
-                      </button>
                     </div>
                   </section>
                 )}

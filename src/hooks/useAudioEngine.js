@@ -18,6 +18,7 @@ import {
   reRankQueue,
   scoreAndRankCandidates
 } from '../utils/recommendationEngine';
+import { maybeTriggerSupportToast } from '../components/player/SupportDevModal';
 
 // 10-Band EQ Frequencies in Hertz
 export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -165,6 +166,7 @@ export function useAudioEngine(initialTracks = []) {
   // Track >40% listen affinity and >75% RL completion reward per track ID
   const affinity40RecordedRef = useRef(new Set());
   const rewarded75RecordedRef = useRef(new Set());
+  const uninterruptedSongsRef = useRef(0);
 
   // Refs for Web Audio API nodes & HTMLAudioElement
   const audioRef = useRef(null);
@@ -908,6 +910,10 @@ export function useAudioEngine(initialTracks = []) {
       if (currentTrack.id && !rewarded75RecordedRef.current.has(currentTrack.id)) {
         rewarded75RecordedRef.current.add(currentTrack.id);
         recordSessionReward(currentTrack);
+      }
+      uninterruptedSongsRef.current += 1;
+      if (uninterruptedSongsRef.current >= 5) {
+        maybeTriggerSupportToast(showToast);
       }
     }
 

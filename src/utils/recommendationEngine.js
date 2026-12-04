@@ -44,6 +44,7 @@ function safeLoadSession() {
       if (parsed && typeof parsed === 'object') {
         return {
           playedHistory: Array.isArray(parsed.playedHistory) ? parsed.playedHistory.slice(-MAX_PLAYED_HISTORY) : [],
+          playedCoreTitles: Array.isArray(parsed.playedCoreTitles) ? parsed.playedCoreTitles.slice(-MAX_PLAYED_HISTORY) : [],
           skippedSongs: Array.isArray(parsed.skippedSongs) ? parsed.skippedSongs.slice(-60) : [],
           artistWeights: parsed.artistWeights && typeof parsed.artistWeights === 'object' ? parsed.artistWeights : {},
           tagWeights: parsed.tagWeights && typeof parsed.tagWeights === 'object' ? parsed.tagWeights : {}
@@ -53,6 +54,7 @@ function safeLoadSession() {
   } catch (_) {}
   return {
     playedHistory: [],
+    playedCoreTitles: [],
     skippedSongs: [],
     artistWeights: {},
     tagWeights: {}
@@ -63,11 +65,45 @@ function safeSaveSession(state) {
   try {
     sessionStorage.setItem(RL_SESSION_KEY, JSON.stringify({
       playedHistory: (state.playedHistory || []).slice(-MAX_PLAYED_HISTORY),
+      playedCoreTitles: (state.playedCoreTitles || []).slice(-MAX_PLAYED_HISTORY),
       skippedSongs: (state.skippedSongs || []).slice(-60),
       artistWeights: state.artistWeights || {},
       tagWeights: state.tagWeights || {}
     }));
   } catch (_) {}
+}
+
+/**
+ * Normalize a song's core title by stripping brackets, hyphens, variant suffixes,
+ * cover-band names, and common spelling variations so duplicates are strictly blocked.
+ */
+export function normalizeSongCoreTitle(title = '') {
+  return String(title || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[-–—|].*$/, ' ')
+    .replace(/\b(kab aayeg[ei] tu|lofi|lo-fi|slowed|reverb|remix|hip\s*hop\s*mix|unplugged|cover|reprise|version|sanam|from\s+.*|full\s*song|audio|video|lyrics?|official|hd|4k|mix|mashup|karaoke|instrumental|8d|sped\s*up|nightcore)\b/gi, ' ')
+    .replace(/\bsapnon\b/g, 'sapno')
+    .replace(/\baayege\b/g, 'aayegi')
+    .replace(/\bpyaar\b/g, 'pyar')
+    .replace(/\bjindagi\b/g, 'zindagi')
+    .replace(/\bishk\b/g, 'ishq')
+    .replace(/\bdiwana\b/g, 'deewana')
+    .replace(/\bintezar\b/g, 'intezaar')
+    .replace(/[^a-z0-9]/g, '')
+    .trim();
+}
+
+function hasCoreTitleMatch(core, seenList) {
+  if (!core) return false;
+  for (const existing of seenList) {
+    if (core === existing) return true;
+    if (core.length >= 6 && existing.length >= 6 && (core.includes(existing) || existing.includes(core))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -128,6 +164,13 @@ export function recordSessionPlay(track) {
     ...session.playedHistory.filter((id) => id !== track.id),
     track.id
   ].slice(-MAX_PLAYED_HISTORY);
+  const core = normalizeSongCoreTitle(track.title);
+  if (core) {
+    session.playedCoreTitles = [
+      ...session.playedCoreTitles.filter((c) => c !== core),
+      core
+    ].slice(-MAX_PLAYED_HISTORY);
+  }
   safeSaveSession(session);
 }
 
@@ -195,24 +238,27 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
   const seedPrimary = seedArtists[0] || '';
   const seedTags = new Set(extractTrackTags(seedTrack));
   const seedScene = detectLanguageScene(seedTrack);
-  const seedNormTitle = String(seedTrack?.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const seedCoreTitle = normalizeSongCoreTitle(seedTrack?.title || '');
 
   const seenIds = new Set(excludeSet);
-  const seenTitles = new Set(seedNormTitle ? [seedNormTitle] : []);
+  const seenCoreTitles = [...(session.playedCoreTitles || [])];
+  if (seedCoreTitle && !seenCoreTitles.includes(seedCoreTitle)) {
+    seenCoreTitles.push(seedCoreTitle);
+  }
   const scored = [];
 
   for (const cand of candidates) {
     if (!cand?.id || seenIds.has(cand.id)) continue;
     if (isJunkOrShortCandidate(cand)) continue;
 
-    const normTitle = String(cand.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (normTitle && seenTitles.has(normTitle)) continue;
+    const candCoreTitle = normalizeSongCoreTitle(cand.title);
+    if (hasCoreTitleMatch(candCoreTitle, seenCoreTitles)) continue;
 
     const candScene = detectLanguageScene(cand);
     if (seedTrack && !isSceneCompatible(seedScene, candScene, cand)) continue;
 
     seenIds.add(cand.id);
-    if (normTitle) seenTitles.add(normTitle);
+    if (candCoreTitle) seenCoreTitles.push(candCoreTitle);
 
     const candArtists = extractArtists(cand.artist);
     const candTags = extractTrackTags(cand);

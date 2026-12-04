@@ -3,8 +3,9 @@ import {
   X, Moon, Sun, Check, User, Video, Smartphone, 
   Heart, RotateCcw, ExternalLink, ShieldCheck, Sparkles, 
   LogOut, Edit3, Save, ChevronRight, Github, AlertTriangle,
-  Share2, BarChart2, Download, Users
+  Share2, BarChart2, Download, Users, Copy, QrCode
 } from 'lucide-react';
+import { UPI_ID } from './SupportDevModal';
 import { useTheme } from '../../context/ThemeContext';
 import { clearOfflineDatabase } from '../../utils/offlineStorage';
 import MasakaliLogo from '../common/MasakaliLogo';
@@ -46,6 +47,28 @@ export default function SettingsDrawer({
   // 2-Step Reset Confirmation state
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
+
+  // In-app Developer Journey & Vlogs drawer toggle + inline Support card state
+  const [showVlogsPanel, setShowVlogsPanel] = useState(false);
+  const [quickSupportAmount, setQuickSupportAmount] = useState('50');
+  const [copiedUpi, setCopiedUpi] = useState(false);
+  const [isSupporter, setIsSupporter] = useState(() => {
+    try {
+      return localStorage.getItem('masakali_supporter_badge') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const syncSupporter = () => {
+      try {
+        setIsSupporter(localStorage.getItem('masakali_supporter_badge') === 'true');
+      } catch (_) {}
+    };
+    window.addEventListener('masakali-supporter-updated', syncSupporter);
+    return () => window.removeEventListener('masakali-supporter-updated', syncSupporter);
+  }, []);
 
   useEffect(() => {
     try {
@@ -243,10 +266,17 @@ export default function SettingsDrawer({
                   {profile.avatar}
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-sm font-bold tracking-tight">{profile.name}</span>
                     {profile.isLoggedIn && (
                       <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Active Local Profile" />
+                    )}
+                    {isSupporter && (
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                        isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+                      }`}>
+                        Supporter ❤️
+                      </span>
                     )}
                   </div>
                   <span className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
@@ -345,17 +375,15 @@ export default function SettingsDrawer({
               </div>
             </div>
 
-            <a
-              href="https://github.com/shivanshmakwana913-droid"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`p-3.5 rounded-2xl border flex items-center justify-between transition-all group ${
+            <button
+              onClick={() => setShowVlogsPanel((prev) => !prev)}
+              className={`w-full p-3.5 rounded-2xl border flex items-center justify-between transition-all group ${
                 isDark 
                   ? 'bg-zinc-900/60 border-zinc-800 hover:border-zinc-700 hover:bg-zinc-900' 
                   : 'bg-zinc-50 border-zinc-200 hover:border-zinc-300 hover:bg-zinc-100'
               }`}
             >
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 text-left">
                 <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
                   isDark ? 'bg-black border-zinc-700 text-white' : 'bg-white border-zinc-200 text-black'
                 }`}>
@@ -363,16 +391,40 @@ export default function SettingsDrawer({
                 </div>
                 <div>
                   <div className="text-xs font-bold tracking-tight flex items-center gap-1.5">
-                    <span>Developer Vlogs & Updates</span>
-                    <ExternalLink className="w-3 h-3 opacity-60 group-hover:opacity-100" />
+                    <span>Developer Vlogs &amp; Updates</span>
                   </div>
                   <p className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                    Watch engineering devlogs by Shivansh Makwana
+                    Behind-the-scenes build notes by Shivansh Makwana
                   </p>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />
-            </a>
+              <ChevronRight className={`w-4 h-4 text-zinc-400 transition-transform ${showVlogsPanel ? 'rotate-90' : 'group-hover:translate-x-0.5'}`} />
+            </button>
+
+            {showVlogsPanel && (
+              <div className={`p-3.5 rounded-2xl border space-y-2.5 text-xs ${
+                isDark ? 'bg-zinc-900/80 border-zinc-800 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-700'
+              }`}>
+                <div className="flex items-center justify-between">
+                  <span className="font-bold tracking-tight">Developer Journey &amp; Vlogs</span>
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full border ${
+                    isDark ? 'border-zinc-700 text-zinc-400' : 'border-zinc-300 text-zinc-500'
+                  }`}>
+                    Build Logs
+                  </span>
+                </div>
+                <div className="space-y-2 text-[11px] leading-relaxed">
+                  <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-black/40 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+                    <p className="font-bold">🧠 Zero-Cost RL Radio Engine</p>
+                    <p className="opacity-75">Added real-time skip/like reinforcement learning + strict language &amp; core-title deduplication under 1MB.</p>
+                  </div>
+                  <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-black/40 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+                    <p className="font-bold">🎛️ 10-Band EQ, 8D &amp; 30s Ringtone Clipper</p>
+                    <p className="opacity-75">Client-side Web Audio DSP with instant WAV ringtone export and zero intrusive ads.</p>
+                  </div>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* 4. MORE APPS BY DEVELOPER */}
@@ -387,40 +439,6 @@ export default function SettingsDrawer({
             </div>
 
             <div className="space-y-2">
-              {/* Raabta App */}
-              <a
-                href="https://github.com/shivanshmakwana913-droid"
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`p-3 rounded-2xl border flex items-center justify-between transition-all group ${
-                  isDark 
-                    ? 'bg-zinc-900/60 border-zinc-800 hover:border-zinc-700' 
-                    : 'bg-zinc-50 border-zinc-200 hover:border-zinc-300'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm border ${
-                    isDark ? 'bg-black border-zinc-700' : 'bg-white border-zinc-200'
-                  }`}>
-                    ❤️
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold tracking-tight flex items-center gap-1.5">
-                      <span>Raabta App</span>
-                      <span className={`text-[9px] font-semibold px-1.5 py-0.2 rounded border ${
-                        isDark ? 'bg-zinc-800 border-zinc-700 text-zinc-300' : 'bg-zinc-200 border-zinc-300 text-zinc-700'
-                      }`}>
-                        Soulful
-                      </span>
-                    </div>
-                    <p className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                      Music streaming & heartfelt connection platform
-                    </p>
-                  </div>
-                </div>
-                <ExternalLink className="w-3.5 h-3.5 text-zinc-400 group-hover:text-current" />
-              </a>
-
               {/* Masakali Web & Mobile */}
               <div
                 className={`p-3 rounded-2xl border flex items-center justify-between ${
@@ -629,29 +647,79 @@ export default function SettingsDrawer({
               </button>
             )}
 
-            <button
-              onClick={() => {
-                if (onOpenSupport) onOpenSupport();
-              }}
-              className={`w-full p-3.5 rounded-2xl border flex items-center justify-between transition-all group ${
-                isDark
-                  ? 'bg-zinc-900 border-zinc-800 hover:border-zinc-700 text-white'
-                  : 'bg-zinc-50 border-zinc-200 hover:border-zinc-300 text-zinc-950'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 flex items-center justify-center shrink-0">
-                  <Heart className="w-4 h-4 fill-rose-500" />
-                </div>
-                <div className="text-left">
-                  <div className="text-xs font-bold tracking-tight">Support Masakali via UPI</div>
+            {/* Keep Masakali Flying Free Support Card */}
+            <div className={`p-4 rounded-2xl border space-y-3 ${
+              isDark ? 'bg-zinc-900/70 border-zinc-800 text-white' : 'bg-zinc-50 border-zinc-200 text-zinc-950'
+            }`}>
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-xs sm:text-sm font-bold tracking-tight">Keep Masakali Flying Free 🕊️</h4>
                   <p className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                    Keep it running 100% ad-free & server hosted
+                    Built solo in India with ₹0 ad revenue
                   </p>
                 </div>
+                <button
+                  onClick={() => { if (onOpenSupport) onOpenSupport(); }}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border flex items-center gap-1 transition-all ${
+                    isDark ? 'border-zinc-700 hover:bg-zinc-800 text-zinc-200' : 'border-zinc-300 hover:bg-zinc-200 text-zinc-800'
+                  }`}
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>QR Code</span>
+                </button>
               </div>
-              <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />
-            </button>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { v: '20', l: '☕ ₹20' },
+                  { v: '50', l: '⚡ ₹50' },
+                  { v: '100', l: '👑 ₹100' }
+                ].map((amt) => (
+                  <button
+                    key={amt.v}
+                    onClick={() => setQuickSupportAmount(amt.v)}
+                    className={`py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                      quickSupportAmount === amt.v
+                        ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+                        : isDark ? 'bg-black/40 border-zinc-800 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-700'
+                    }`}
+                  >
+                    {amt.l}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <a
+                  href={`upi://pay?pa=${UPI_ID}&pn=Shivansh%20Makwana&am=${quickSupportAmount}&cu=INR`}
+                  className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
+                    isDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Pay ₹{quickSupportAmount} Now</span>
+                </a>
+                <button
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(UPI_ID);
+                      setCopiedUpi(true);
+                      if (showToast) showToast('UPI ID copied!');
+                      setTimeout(() => setCopiedUpi(false), 2000);
+                    } catch (_) {}
+                  }}
+                  className={`px-3 py-2.5 rounded-xl text-xs font-bold border flex items-center gap-1 transition-all ${
+                    copiedUpi
+                      ? 'bg-emerald-500 text-white border-emerald-500'
+                      : isDark ? 'bg-zinc-800 border-zinc-700 text-zinc-200' : 'bg-white border-zinc-300 text-zinc-800'
+                  }`}
+                  title="Copy UPI ID"
+                >
+                  {copiedUpi ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedUpi ? 'Copied' : 'UPI'}</span>
+                </button>
+              </div>
+            </div>
           </section>
 
           {/* 6. RESET APP DATA */}

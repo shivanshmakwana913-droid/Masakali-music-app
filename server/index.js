@@ -99,6 +99,24 @@ function isJunkOrShortTrack(track, allowVariant = false) {
   return false;
 }
 
+function normalizeSongCoreTitle(title = '') {
+  return String(title || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[-–—|].*$/, ' ')
+    .replace(/\b(kab aayeg[ei] tu|lofi|lo-fi|slowed|reverb|remix|hip\s*hop\s*mix|unplugged|cover|reprise|version|sanam|from\s+.*|full\s*song|audio|video|lyrics?|official|hd|4k|mix|mashup|karaoke|instrumental|8d|sped\s*up|nightcore)\b/gi, ' ')
+    .replace(/\bsapnon\b/g, 'sapno')
+    .replace(/\baayege\b/g, 'aayegi')
+    .replace(/\bpyaar\b/g, 'pyar')
+    .replace(/\bjindagi\b/g, 'zindagi')
+    .replace(/\bishk\b/g, 'ishq')
+    .replace(/\bdiwana\b/g, 'deewana')
+    .replace(/\bintezar\b/g, 'intezaar')
+    .replace(/[^a-z0-9]/g, '')
+    .trim();
+}
+
 /**
  * Fetch YouTube built-in Captions / TimedText or YouTube Music lyrics as a high-fidelity fallback
  */
@@ -629,15 +647,18 @@ app.get('/api/search', async (req, res) => {
   }
 
   // Filter out junk viral clips, status videos, mashups, and < 90s tracks unless explicitly requested
-  const wantsVariant = /\b(lofi|lo-fi|slowed|reverb|remix|cover|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore)\b/i.test(cleanQuery);
+  const wantsVariant = /\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore|sanam)\b/i.test(cleanQuery);
   tracks = tracks.filter((t) => !isJunkOrShortTrack(t, wantsVariant));
 
-  // Smart Original-Track Ranking Scorer: rank official single/album releases #1, penalize generic compilations & variants
+  // Smart Original-Track Ranking Scorer: rank true original soundtrack/playback releases #1, penalize covers & variants
   if (!wantsVariant && tracks.length > 1) {
     const normQuery = cleanQuery.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const variantRegex = /\b(lofi|lo-fi|slowed|reverb|remix|cover|mashup|8d|instrumental|karaoke|sped up|nightcore)\b/i;
+    const variantRegex = /\b(cover|reprise|unplugged|lofi|lo-fi|slowed|reverb|remix|hip\s*hop\s*mix|mashup|version|karaoke|instrumental|8d|sped up|nightcore)\b/i;
+    const coverBandRegex = /\b(sanam)\b/i;
     const compilationRegex = /\b(best of bollywood|world music day|trending love songs|1 min insta|viral mix|jukebox|top hits|evergreen hits|nonstop|non-stop|compilation|playlist|collection|hits of)\b/i;
-    const officialRegex = /\b(official|topic|t-series|sony music|zee music|saregama|yrf|tips|original)\b/i;
+    const soundtrackRegex = /\(\s*from\s+["']?[^)"']+["']?\s*\)|original motion picture soundtrack/i;
+    const officialLabelRegex = /\b(official|topic|t-series|sony music|zee music|saregama|yrf|tips|venus|universal)\b/i;
+    const originalSingerRegex = /\b(kishore kumar|lata mangeshkar|mohammed rafi|mohammad rafi|mukesh|asha bhosle|kumar sanu|udit narayan|alka yagnik|arijit singh|sonu nigam|shreya ghoshal)\b/i;
 
     tracks = tracks
       .map((t, idx) => {
@@ -647,11 +668,27 @@ app.get('/api/search', async (req, res) => {
         const normTitle = titleLower.replace(/[^a-z0-9]/g, '');
         let score = Math.max(0, 25 - idx); // Preserve base relevance
 
-        if (variantRegex.test(titleLower) || variantRegex.test(artistLower) || variantRegex.test(albumLower)) {
+        if (
+          variantRegex.test(titleLower) ||
+          variantRegex.test(artistLower) ||
+          variantRegex.test(albumLower) ||
+          coverBandRegex.test(artistLower) ||
+          coverBandRegex.test(titleLower)
+        ) {
           score -= 60;
         } else if (compilationRegex.test(albumLower) || compilationRegex.test(titleLower)) {
           score -= 55;
         } else {
+          // Strong boost (+60) for original soundtrack, official labels, or original playback singers
+          if (
+            soundtrackRegex.test(titleLower) ||
+            soundtrackRegex.test(albumLower) ||
+            officialLabelRegex.test(titleLower) ||
+            officialLabelRegex.test(artistLower) ||
+            originalSingerRegex.test(artistLower)
+          ) {
+            score += 60;
+          }
           // Official single or dedicated album release boost (+50)
           if (!albumLower || albumLower === 'single' || normTitle === normQuery || (normQuery && albumLower.replace(/[^a-z0-9]/g, '').includes(normQuery))) {
             score += 50;
@@ -660,9 +697,6 @@ app.get('/api/search', async (req, res) => {
             score += 50;
           } else if (normQuery && normTitle.includes(normQuery)) {
             score += 30;
-          }
-          if (officialRegex.test(titleLower) || officialRegex.test(artistLower)) {
-            score += 20;
           }
         }
         return { t, score };
@@ -994,13 +1028,13 @@ function analyzeTrackVibe(title = '', artist = '') {
     };
   }
 
-  // 10. General Fallback
+  // 10. General Fallback (never search by rawTitle to avoid same-song cover/remix loops)
   return {
     mood: 'general',
     language: 'hindi',
     era: 'modern',
     primaryArtist,
-    query: primaryArtist ? `${primaryArtist} hit songs` : `${rawTitle} similar songs`.trim(),
+    query: primaryArtist ? `${primaryArtist} best hits songs` : 'trending bollywood hits',
     rejectRegex: null
   };
 }
@@ -1111,11 +1145,23 @@ app.get('/api/radio/:videoId', async (req, res) => {
       } catch (_) {}
     }
 
-    // 4. Strict Vibe Scoring, Language/Scene Lock, Junk Rejection & Last-25 Exclusion
+    // 4. Strict Vibe Scoring, Language/Scene Lock, Same-Song Core-Title Deduplication & Last-25 Exclusion
     const seenIds = new Set(excludedSet);
-    const seenTitles = new Set();
-    const currentNormTitle = String(title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (currentNormTitle) seenTitles.add(currentNormTitle);
+    const seenCoreTitles = [];
+    const currentCoreTitle = normalizeSongCoreTitle(title);
+    if (currentCoreTitle) seenCoreTitles.push(currentCoreTitle);
+
+    const isSameSongDuplicate = (candTitle) => {
+      const core = normalizeSongCoreTitle(candTitle);
+      if (!core) return false;
+      for (const existing of seenCoreTitles) {
+        if (core === existing) return true;
+        if (core.length >= 6 && existing.length >= 6 && (core.includes(existing) || existing.includes(core))) {
+          return true;
+        }
+      }
+      return false;
+    };
 
     const primaryArtistLower = vibe.primaryArtist.toLowerCase();
     const ranked = [];
@@ -1144,8 +1190,7 @@ app.get('/api/radio/:videoId', async (req, res) => {
         if (!track?.id || seenIds.has(track.id)) continue;
         if (isJunkOrShortTrack(track, false)) continue;
 
-        const normTitle = (track.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        if (normTitle && seenTitles.has(normTitle)) continue;
+        if (isSameSongDuplicate(track.title)) continue;
 
         const textToCheck = `${track.title || ''} ${track.artist || ''} ${track.genre || ''}`;
         if (vibe.rejectRegex && vibe.rejectRegex.test(textToCheck)) {
@@ -1158,7 +1203,8 @@ app.get('/api/radio/:videoId', async (req, res) => {
         }
 
         seenIds.add(track.id);
-        if (normTitle) seenTitles.add(normTitle);
+        const core = normalizeSongCoreTitle(track.title);
+        if (core) seenCoreTitles.push(core);
 
         let score = sourceBoost;
         if (primaryArtistLower && (track.artist || '').toLowerCase().includes(primaryArtistLower)) {
