@@ -402,27 +402,79 @@ export default function SettingsDrawer({
             </button>
 
             {showVlogsPanel && (
-              <div className={`p-3.5 rounded-2xl border space-y-2.5 text-xs ${
+              <div className={`p-4 rounded-2xl border space-y-3.5 text-xs max-h-[46vh] overflow-y-auto overscroll-contain ${
                 isDark ? 'bg-zinc-900/80 border-zinc-800 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-700'
               }`}>
-                <div className="flex items-center justify-between">
-                  <span className="font-bold tracking-tight">Developer Journey &amp; Vlogs</span>
-                  <span className={`text-[10px] px-2 py-0.5 rounded-full border ${
-                    isDark ? 'border-zinc-700 text-zinc-400' : 'border-zinc-300 text-zinc-500'
+                {/* Developer Details Card */}
+                <div className={`p-3 rounded-xl border space-y-1.5 ${
+                  isDark ? 'bg-black/50 border-zinc-800' : 'bg-white border-zinc-200'
+                }`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-xs sm:text-sm tracking-tight">Shivansh Makwana</span>
+                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                      isDark ? 'border-zinc-700 text-zinc-300' : 'border-zinc-300 text-zinc-600'
+                    }`}>
+                      Solo Builder • India
+                    </span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed opacity-85">
+                    Full-stack developer building <strong>Masakali 🕊️</strong> solo with ₹0 ad revenue—delivering ad-free streaming, 10-Band EQ, 8D Spatial Audio, Live Karaoke, and 30s Ringtone Cutting in an ultra-light &lt;1MB app.
+                  </p>
+                </div>
+
+                {/* Featured Technical Blog Post */}
+                <article className={`p-3.5 rounded-xl border space-y-2.5 text-[11px] leading-relaxed ${
+                  isDark ? 'bg-black/40 border-zinc-800' : 'bg-white border-zinc-200'
+                }`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                      isDark ? 'bg-white text-black' : 'bg-black text-white'
+                    }`}>
+                      Tech Blog
+                    </span>
+                    <span className="text-[10px] opacity-60">~3 min read</span>
+                  </div>
+
+                  <h4 className={`text-xs sm:text-sm font-black tracking-tight leading-snug ${
+                    isDark ? 'text-white' : 'text-zinc-950'
                   }`}>
-                    Build Logs
-                  </span>
-                </div>
-                <div className="space-y-2 text-[11px] leading-relaxed">
-                  <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-black/40 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-                    <p className="font-bold">🧠 Zero-Cost RL Radio Engine</p>
-                    <p className="opacity-75">Added real-time skip/like reinforcement learning + strict language &amp; core-title deduplication under 1MB.</p>
+                    How I Built a Free, Spotify-Style &ldquo;Up Next&rdquo; Recommendation Engine Using AI
+                  </h4>
+
+                  <p className="opacity-85">
+                    One of the best parts of Spotify and YouTube Music is what happens the second your song ends: the next track matches your exact mood, language, and energy. I wanted that same effortless auto-play experience—without paying for expensive recommendation APIs or hosting heavy ML servers.
+                  </p>
+
+                  <div className="space-y-1">
+                    <p className="font-bold">The Challenge</p>
+                    <p className="opacity-85">
+                      Restricted third-party APIs and costly vector databases push indie developers toward smarter, zero-budget architectures. Our goal was an engine that costs <strong>₹0/month</strong>, works offline, and reacts in real time.
+                    </p>
                   </div>
-                  <div className={`p-2.5 rounded-xl border ${isDark ? 'bg-black/40 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-                    <p className="font-bold">🎛️ 10-Band EQ, 8D &amp; 30s Ringtone Clipper</p>
-                    <p className="opacity-75">Client-side Web Audio DSP with instant WAV ringtone export and zero intrusive ads.</p>
+
+                  <div className="space-y-1">
+                    <p className="font-bold">The 3-Step Hybrid Logic</p>
+                    <ul className="list-disc pl-4 space-y-1 opacity-85">
+                      <li><strong>Metadata &amp; Vibe Matching:</strong> Extracts primary/featured artists, regional scenes (Punjabi, Hindi, 90s, Bhakti, English), and mood tags locally in &lt;1ms while blocking same-song covers or remixes.</li>
+                      <li><strong>Community Data Enrichment:</strong> Pairs free radio candidates with optional Last.fm <code className="font-mono">track.getSimilar</code> signals, falling back cleanly if offline.</li>
+                      <li><strong>Real-Time Skip Reinforcement:</strong> Skipping within <strong>15 seconds</strong> penalizes that artist (-25) and mood tags (-15) and re-ranks Up Next immediately; liking or finishing (&ge;75%) boosts similar vibes (+20 / +15).</li>
+                    </ul>
                   </div>
-                </div>
+
+                  <pre className={`p-2.5 rounded-lg border font-mono text-[10px] overflow-x-auto ${
+                    isDark ? 'bg-zinc-950 border-zinc-800 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-800'
+                  }`}>{`// Weighted Scoring Formula
+score = sameArtist(50) + sameGenre(30)
+      + sameLanguage(25) + sharedTags * 15
+      + sessionRLWeights + random(0..10);`}</pre>
+
+                  <div className="space-y-1">
+                    <p className="font-bold">Key Takeaways</p>
+                    <p className="opacity-85">
+                      Transparent heuristics + live session feedback (&lt;15s skip penalties &amp; background pre-warming) deliver instant, personalized auto-play on zero budget.
+                    </p>
+                  </div>
+                </article>
               </div>
             )}
           </section>
