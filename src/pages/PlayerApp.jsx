@@ -269,7 +269,12 @@ export default function PlayerApp() {
         ...(engine.queue || [])
       ];
       const target = pool.find((t) => t && t.id === trackId);
-      if (target) recordLikeOrRingtone(target);
+      if (target) {
+        recordLikeOrRingtone(target);
+        if (typeof engine.notifyTrackLiked === 'function') {
+          engine.notifyTrackLiked(target);
+        }
+      }
     }
     setLikedTrackIds((prev) =>
       prev.includes(trackId) ? prev.filter((id) => id !== trackId) : [...prev, trackId]

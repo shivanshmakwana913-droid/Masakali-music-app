@@ -10,6 +10,14 @@ import { createRainNoiseBuffer, createVinylCrackleBuffer } from '../utils/proced
 import { triggerHaptic } from '../utils/haptics';
 import { recordTrackPlay, recordListeningSeconds } from '../utils/musicStats';
 import { rankNextTracks, recordFullListen, recordEarlySkip, recordArtistAffinity } from '../utils/nextSongAlgo';
+import {
+  fetchZeroCostRecommendations,
+  recordSessionPlay,
+  recordSessionSkip,
+  recordSessionReward,
+  reRankQueue,
+  scoreAndRankCandidates
+} from '../utils/recommendationEngine';
 
 // 10-Band EQ Frequencies in Hertz
 export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -154,8 +162,9 @@ export function useAudioEngine(initialTracks = []) {
   const playedHistoryIdsRef = useRef([]);
   // Track pre-warmed song IDs to prevent duplicate warm requests
   const prewarmedIdsRef = useRef(new Set());
-  // Track >40% listen affinity per track ID
+  // Track >40% listen affinity and >75% RL completion reward per track ID
   const affinity40RecordedRef = useRef(new Set());
+  const rewarded75RecordedRef = useRef(new Set());
 
   // Refs for Web Audio API nodes & HTMLAudioElement
   const audioRef = useRef(null);
@@ -587,21 +596,33 @@ export function useAudioEngine(initialTracks = []) {
 
     setCurrentTrackIndex(targetIndex);
     crossfadedTrackIdRef.current = null;
+    recordSessionPlay(track);
 
-    // Clear old unrelated Up Next queue and populate freshly matched tracks when user taps a new song
+    // Clear old unrelated Up Next queue and populate top 10 RL-ranked tracks when user taps a new song
     if (!options?.isAutoAdvance && autoPlayRadioRef.current && track?.id && !String(track.id).startsWith('local-')) {
       setQueue([]);
       const seq = ++radioFetchSeqRef.current;
-      const excludeList = [...new Set([...playedHistoryIdsRef.current, track.id])].slice(-30);
 
-      fetchRadioTracks(track.id, track.title, track.artist, excludeList)
-        .then((radioList) => {
-          if (radioFetchSeqRef.current !== seq || !Array.isArray(radioList) || radioList.length === 0) return;
-          const tagged = radioList
+      fetchZeroCostRecommendations(track, playedHistoryIdsRef.current, 10)
+        .then((rlList) => {
+          if (radioFetchSeqRef.current !== seq) return;
+          const baseList = (Array.isArray(rlList) && rlList.length > 0)
+            ? rlList
+            : scoreAndRankCandidates(getShuffledOfflineFallback(track.id), track, playedHistoryIdsRef.current, 10);
+          if (!baseList || baseList.length === 0) return;
+
+          const tagged = baseList
             .filter((t) => t && t.id && t.id !== track.id)
-            .slice(0, 12)
+            .slice(0, 10)
             .map((t) => ({ ...t, isAutoRadio: true }));
           setQueue(tagged);
+
+          // Pre-warm #1 next track immediately for 0ms transition delay
+          const firstNext = tagged[0];
+          if (firstNext?.id && !prewarmedIdsRef.current.has(firstNext.id)) {
+            prewarmedIdsRef.current.add(firstNext.id);
+            warmTrack(firstNext.id);
+          }
         })
         .catch(() => {});
     }
@@ -773,27 +794,17 @@ export function useAudioEngine(initialTracks = []) {
   }, [tracks]);
 
   const buildSmartMix = useCallback(async (baseTrack) => {
-    const [mixCandidates, trendingList] = await Promise.all([
-      fetchRadioTracks(baseTrack.id, baseTrack.title, baseTrack.artist, playedHistoryIdsRef.current.slice(-30)),
-      trendingCacheRef.current.length > 0
-        ? Promise.resolve(trendingCacheRef.current)
-        : fetchTrendingMusic().catch(() => [])
-    ]);
+    try {
+      const queueIds = queue.map((q) => q.id);
+      const ranked = await fetchZeroCostRecommendations(baseTrack, [...playedHistoryIdsRef.current, ...queueIds], 12);
+      if (Array.isArray(ranked) && ranked.length > 0) {
+        return ranked;
+      }
+    } catch (_) {}
 
-    if (Array.isArray(trendingList) && trendingList.length > 0) {
-      trendingCacheRef.current = trendingList;
-    }
-
-    return rankNextTracks({
-      currentTrack: baseTrack,
-      candidates: mixCandidates || [],
-      trendingCandidates: (mixCandidates && mixCandidates.length > 0) ? [] : trendingCacheRef.current,
-      recentIds: playedHistoryIdsRef.current,
-      queueIds: queue.map((q) => q.id),
-      songsSinceDiscovery: songsSinceDiscoveryRef.current,
-      limit: 15
-    });
-  }, [queue]);
+    const fallbackPool = getShuffledOfflineFallback(baseTrack?.id);
+    return scoreAndRankCandidates(fallbackPool, baseTrack, playedHistoryIdsRef.current, 12);
+  }, [queue, getShuffledOfflineFallback]);
 
   const ensureAutoMixQueue = useCallback(async (seedTrack = null) => {
     const baseTrack = seedTrack || (queue.length > 0 ? queue[queue.length - 1] : currentTrack);
@@ -829,18 +840,24 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [autoPlayRadio, currentTrack, queue, buildSmartMix, getShuffledOfflineFallback]);
 
-  // Next Track with Smart Auto-Mix Support & Behavioral Early-Skip Tracking
+  // Next Track with Smart Auto-Mix Support & Real-Time Early-Skip Reinforcement (< 15s)
   const handleNextTrack = useCallback(async () => {
-    // Record behavioral penalty (-4) if user skips before 12 seconds
-    if (currentTrack && currentTime > 0.5 && currentTime < 12) {
+    // Record behavioral penalty (-25 artist / -15 mood tags) if user skips before 15 seconds
+    let didEarlySkip = false;
+    if (currentTrack && currentTime > 0.5 && currentTime < 15) {
       recordEarlySkip(currentTrack, currentTime);
+      didEarlySkip = recordSessionSkip(currentTrack, currentTime);
     }
 
-    // 1. Pop from user Queue
+    // 1. Pop from user Queue (and instantly re-rank remaining tracks if penalized)
     if (queue.length > 0) {
+      const remaining = queue.slice(1);
+      const rerankedRemaining = didEarlySkip && remaining.length > 1
+        ? reRankQueue(remaining, remaining[0])
+        : remaining;
       const nextQueueTrack = queue[0];
       songsSinceDiscoveryRef.current = nextQueueTrack.isDiscoveryPick ? 0 : (songsSinceDiscoveryRef.current + 1) % 4;
-      setQueue((prev) => prev.slice(1));
+      setQueue(rerankedRemaining);
       playTrack(nextQueueTrack, null, { isAutoAdvance: true });
       return;
     }
@@ -885,9 +902,13 @@ export function useAudioEngine(initialTracks = []) {
       audioCtxRef.current.resume().catch(() => {});
     }
 
-    // Record +5 artist affinity for a full listen
+    // Record +5 artist affinity for a full listen + RL completion reward
     if (currentTrack) {
       recordFullListen(currentTrack);
+      if (currentTrack.id && !rewarded75RecordedRef.current.has(currentTrack.id)) {
+        rewarded75RecordedRef.current.add(currentTrack.id);
+        recordSessionReward(currentTrack);
+      }
     }
 
     if (sleepTimerSetting === 'end_of_track') {
@@ -1000,6 +1021,12 @@ export function useAudioEngine(initialTracks = []) {
       if (effDur > 0 && audio.currentTime / effDur >= 0.4 && currentTrack?.id && !affinity40RecordedRef.current.has(currentTrack.id)) {
         affinity40RecordedRef.current.add(currentTrack.id);
         recordArtistAffinity(currentTrack, 5);
+      }
+
+      if (effDur > 0 && audio.currentTime / effDur >= 0.75 && currentTrack?.id && !rewarded75RecordedRef.current.has(currentTrack.id)) {
+        rewarded75RecordedRef.current.add(currentTrack.id);
+        recordSessionReward(currentTrack);
+        setQueue((prev) => reRankQueue(prev, currentTrack));
       }
 
       if (effDur > 0 && audio.currentTime / effDur >= 0.6) {
@@ -1602,6 +1629,11 @@ export function useAudioEngine(initialTracks = []) {
     setVinylLevel,
     toggleBassHaptics: () => setIsBassHaptics((prev) => !prev),
     setCrossfadeDuration,
+    notifyTrackLiked: (likedTrack) => {
+      if (!likedTrack) return;
+      recordSessionReward(likedTrack);
+      setQueue((prev) => reRankQueue(prev, currentTrack || likedTrack));
+    },
     formatTime,
     initWebAudio
   };
