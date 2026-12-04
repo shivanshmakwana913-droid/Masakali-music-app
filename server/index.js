@@ -614,6 +614,38 @@ app.get('/api/search', async (req, res) => {
     }
   }
 
+  // Smart Original-Track Ranking Scorer: rank official original tracks #1, demote lo-fi/slowed/covers unless explicitly requested
+  const wantsVariant = /\b(lofi|lo-fi|slowed|reverb|remix|cover|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore)\b/i.test(cleanQuery);
+  if (!wantsVariant && tracks.length > 1) {
+    const normQuery = cleanQuery.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const variantRegex = /\b(lofi|lo-fi|slowed|reverb|remix|cover|mashup|8d|instrumental|karaoke|sped up|nightcore)\b/i;
+    const officialRegex = /\b(official|topic|t-series|sony music|zee music|saregama|yrf|tips|original)\b/i;
+
+    tracks = tracks
+      .map((t, idx) => {
+        const titleLower = String(t.title || '').toLowerCase();
+        const artistLower = String(t.artist || '').toLowerCase();
+        const normTitle = titleLower.replace(/[^a-z0-9]/g, '');
+        let score = Math.max(0, 25 - idx); // Preserve base relevance
+
+        if (variantRegex.test(titleLower) || variantRegex.test(artistLower)) {
+          score -= 40;
+        } else {
+          if (normQuery && (normTitle === normQuery || normTitle.startsWith(normQuery))) {
+            score += 50;
+          } else if (normQuery && normTitle.includes(normQuery)) {
+            score += 30;
+          }
+          if (officialRegex.test(titleLower) || officialRegex.test(artistLower)) {
+            score += 20;
+          }
+        }
+        return { t, score };
+      })
+      .sort((a, b) => b.score - a.score)
+      .map((x) => x.t);
+  }
+
   // Return search results immediately with 200 OK
   res.json({
     query: cleanQuery,
@@ -941,12 +973,12 @@ function analyzeTrackVibe(title = '', artist = '') {
 
 app.get('/api/radio/:videoId', async (req, res) => {
   const { videoId } = req.params;
-  const { title = '', artist = '', excludeIds = '' } = req.query;
+  const { title = '', artist = '', exclude = '', excludeIds = '' } = req.query;
   const baseUrl = getPublicBaseUrl(req);
 
   const vibe = analyzeTrackVibe(title, artist);
   const excludedSet = new Set(
-    String(excludeIds || '')
+    String(exclude || excludeIds || '')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean)
@@ -1075,6 +1107,8 @@ app.get('/api/radio/:videoId', async (req, res) => {
       if (candVibe.mood === vibe.mood) score += 20;
       if (candVibe.era === vibe.era) score += 10;
       if (candVibe.language === vibe.language) score += 10;
+      // Add subtle randomization so repeated seeds produce fresh non-repeating Up Next lists
+      score += Math.random() * 12;
 
       ranked.push({ track, score });
     }
@@ -1776,8 +1810,8 @@ app.all('/api/stream/:videoId', async (req, res) => {
       signal: abortController.signal
     });
 
-    // If upstream returns 403 (e.g. YouTube blocked cloud IP), switch to JioSaavn fallback
-    if (upstreamRes.status === 403 && !streamFormat.isSaavn) {
+    // If upstream returns 403/429/410 (e.g. YouTube blocked/rate-limited cloud IP), switch to JioSaavn fallback
+    if ((upstreamRes.status === 403 || upstreamRes.status === 429 || upstreamRes.status === 410) && !streamFormat.isSaavn) {
       console.warn(`Upstream 403 on stream for ${videoId}. Cloud IP restriction encountered. Falling back to JioSaavn stream...`);
       streamUrlCache.delete(videoId);
       const fallbackTitle = songTitle || req.query.title || (await fetchOEmbedTitle(videoId));

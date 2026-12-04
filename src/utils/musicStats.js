@@ -80,6 +80,7 @@ export function recordTrackPlay(track, activeVibe = 'Studio Clean') {
 
     const updatedHistory = [newEntry, ...cleanList].slice(0, 100);
     localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(updatedHistory));
+    localStorage.setItem('masakali_history', JSON.stringify(updatedHistory));
     // Also keep as_music_recently_played in sync for backwards compatibility
     localStorage.setItem('as_music_recently_played', JSON.stringify(updatedHistory.slice(0, 25)));
   } catch (e) {
@@ -161,7 +162,7 @@ export function recordListeningSeconds(seconds = 5) {
  */
 export function getListeningHistory() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_HISTORY);
+    const raw = localStorage.getItem('masakali_history') || localStorage.getItem(STORAGE_KEY_HISTORY);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];

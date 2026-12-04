@@ -9,7 +9,7 @@ import { fetchRadioTracks, fetchNextMix, fetchTrendingMusic, warmTrack, API_BASE
 import { createRainNoiseBuffer, createVinylCrackleBuffer } from '../utils/proceduralAudio';
 import { triggerHaptic } from '../utils/haptics';
 import { recordTrackPlay, recordListeningSeconds } from '../utils/musicStats';
-import { rankNextTracks, recordFullListen, recordEarlySkip } from '../utils/nextSongAlgo';
+import { rankNextTracks, recordFullListen, recordEarlySkip, recordArtistAffinity } from '../utils/nextSongAlgo';
 
 // 10-Band EQ Frequencies in Hertz
 export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -23,47 +23,70 @@ export const EQ_PRESETS = {
   Rock: [5, 4, 2, -1, -2, 0, 2, 4, 5, 5]
 };
 
-const SESSION_STORAGE_KEY = 'as_music_last_session';
+const SESSION_STORAGE_KEY = 'masakali_session';
+const SESSION_MAX_AGE_MS = 3600000; // 1 hour
+
+function loadValidSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY) || localStorage.getItem('as_music_last_session');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.track?.id) return null;
+    if (typeof parsed.savedAt === 'number' && Date.now() - parsed.savedAt >= SESSION_MAX_AGE_MS) {
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+      localStorage.removeItem('as_music_last_session');
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveImmediateHistory(track) {
+  if (!track?.id || !track?.title || String(track.id).startsWith('local-')) return;
+  try {
+    const now = Date.now();
+    const raw = localStorage.getItem('masakali_history') || localStorage.getItem('as_music_history');
+    const list = raw ? JSON.parse(raw) : [];
+    const entry = {
+      id: track.id,
+      title: track.title,
+      artist: track.artist || 'Various Artists',
+      album: track.album || 'Single',
+      cover: track.cover,
+      audioUrl: track.audioUrl,
+      source: track.source || 'youtube',
+      duration: track.duration || 180,
+      durationFormatted: track.durationFormatted || '3:00',
+      playedAt: now
+    };
+    const updated = [entry, ...list.filter((t) => t && t.id !== track.id)].slice(0, 100);
+    localStorage.setItem('masakali_history', JSON.stringify(updated));
+    localStorage.setItem('as_music_history', JSON.stringify(updated));
+    localStorage.setItem('as_music_recently_played', JSON.stringify(updated.slice(0, 25)));
+    window.dispatchEvent(new Event('as_music_stats_updated'));
+  } catch (_) {}
+}
 
 export function useAudioEngine(initialTracks = []) {
   const [tracks, setTracks] = useState(() => {
-    try {
-      const saved = localStorage.getItem(SESSION_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed?.track?.id) {
-          return [parsed.track, ...initialTracks.filter((t) => t.id !== parsed.track.id)];
-        }
-      }
-    } catch (_) {}
+    const session = loadValidSession();
+    if (session?.track?.id) {
+      return [session.track, ...initialTracks.filter((t) => t.id !== session.track.id)];
+    }
     return initialTracks;
   });
   const [currentTrackIndex, setCurrentTrackIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => {
-    try {
-      const saved = localStorage.getItem(SESSION_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (typeof parsed?.currentTime === 'number' && parsed.currentTime > 0) {
-          return parsed.currentTime;
-        }
-      }
-    } catch (_) {}
-    return 0;
+    const session = loadValidSession();
+    return typeof session?.currentTime === 'number' && session.currentTime > 0 ? session.currentTime : 0;
   });
   const [duration, setDuration] = useState(() => {
-    try {
-      const saved = localStorage.getItem(SESSION_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (typeof parsed?.track?.duration === 'number' && parsed.track.duration > 0) {
-          return parsed.track.duration;
-        }
-      }
-    } catch (_) {}
-    return 180;
+    const session = loadValidSession();
+    return typeof session?.track?.duration === 'number' && session.track.duration > 0 ? session.track.duration : 180;
   });
   const [volume, setVolume] = useState(0.85);
   const [isMuted, setIsMuted] = useState(false);
@@ -93,24 +116,12 @@ export function useAudioEngine(initialTracks = []) {
 
   // Smart Queue & Auto-Radio
   const [queue, setQueue] = useState(() => {
-    try {
-      const saved = localStorage.getItem(SESSION_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed?.queue)) return parsed.queue;
-      }
-    } catch (_) {}
-    return [];
+    const session = loadValidSession();
+    return Array.isArray(session?.queue) ? session.queue : [];
   });
   const pendingResumeTimeRef = useRef((() => {
-    try {
-      const saved = localStorage.getItem(SESSION_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        return typeof parsed?.currentTime === 'number' && parsed.currentTime > 1 ? parsed.currentTime : 0;
-      }
-    } catch (_) {}
-    return 0;
+    const session = loadValidSession();
+    return typeof session?.currentTime === 'number' && session.currentTime > 1 ? session.currentTime : 0;
   })());
   const lastSessionSaveRef = useRef(0);
   const [autoPlayRadio, setAutoPlayRadio] = useState(true);
@@ -143,6 +154,8 @@ export function useAudioEngine(initialTracks = []) {
   const playedHistoryIdsRef = useRef([]);
   // Track pre-warmed song IDs to prevent duplicate warm requests
   const prewarmedIdsRef = useRef(new Set());
+  // Track >40% listen affinity per track ID
+  const affinity40RecordedRef = useRef(new Set());
 
   // Refs for Web Audio API nodes & HTMLAudioElement
   const audioRef = useRef(null);
@@ -169,6 +182,10 @@ export function useAudioEngine(initialTracks = []) {
   const isWebAudioInitializedRef = useRef(false);
   const panAngleRef = useRef(0);
   const isPlayingRef = useRef(false);
+  const shouldAutoPlayRef = useRef(false);
+  const stallWatchdogRef = useRef(null);
+  const consecutiveErrorsRef = useRef(0);
+  const handleNextTrackRef = useRef(null);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -575,7 +592,7 @@ export function useAudioEngine(initialTracks = []) {
     if (!options?.isAutoAdvance && autoPlayRadioRef.current && track?.id && !String(track.id).startsWith('local-')) {
       setQueue((prev) => prev.filter((q) => !q.isAutoRadio && q.id !== track.id));
       const seq = ++radioFetchSeqRef.current;
-      const excludeList = [...new Set([...playedHistoryIdsRef.current, track.id])].slice(-25);
+      const excludeList = [...new Set([...playedHistoryIdsRef.current, track.id])].slice(-30);
 
       fetchRadioTracks(track.id, track.title, track.artist, excludeList)
         .then((radioList) => {
@@ -625,8 +642,26 @@ export function useAudioEngine(initialTracks = []) {
       } catch (_) {}
 
       setCurrentTime(0);
+      shouldAutoPlayRef.current = true;
       setIsPlaying(true);    // Instant optimistic visual feedback
       setIsBuffering(true);  // Smart micro-spinner until audio starts flowing
+
+      // 8-second Stall Watchdog: auto-skip if stream stays stuck at 0:00
+      if (stallWatchdogRef.current) clearTimeout(stallWatchdogRef.current);
+      stallWatchdogRef.current = setTimeout(() => {
+        if (
+          shouldAutoPlayRef.current &&
+          audioRef.current &&
+          audioRef.current.currentTime < 0.3 &&
+          consecutiveErrorsRef.current < 3
+        ) {
+          consecutiveErrorsRef.current += 1;
+          showToast('Skipping unavailable stream...');
+          if (typeof handleNextTrackRef.current === 'function') {
+            handleNextTrackRef.current();
+          }
+        }
+      }, 8000);
 
       // Critical: remove crossOrigin for local blob URLs to avoid CORS restrictions, use anonymous for remote streams
       if (track.audioUrl && track.audioUrl.startsWith('blob:')) {
@@ -711,9 +746,38 @@ export function useAudioEngine(initialTracks = []) {
   const songsSinceDiscoveryRef = useRef(0);
   const trendingCacheRef = useRef([]);
 
+  const getShuffledOfflineFallback = useCallback((excludeId) => {
+    const pool = [];
+    const seen = new Set(excludeId ? [excludeId] : []);
+    const addCandidate = (t) => {
+      if (t && t.id && !seen.has(t.id) && !String(t.id).startsWith('local-')) {
+        seen.add(t.id);
+        pool.push({ ...t, isAutoRadio: true });
+      }
+    };
+
+    try {
+      const recentRaw = localStorage.getItem('as_music_recently_played');
+      if (recentRaw) JSON.parse(recentRaw).forEach(addCandidate);
+    } catch (_) {}
+    try {
+      const histRaw = localStorage.getItem('as_music_history');
+      if (histRaw) JSON.parse(histRaw).forEach(addCandidate);
+    } catch (_) {}
+    tracks.forEach(addCandidate);
+    trendingCacheRef.current.forEach(addCandidate);
+
+    // Fisher-Yates shuffle
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return pool.slice(0, 15);
+  }, [tracks]);
+
   const buildSmartMix = useCallback(async (baseTrack) => {
     const [mixCandidates, trendingList] = await Promise.all([
-      fetchRadioTracks(baseTrack.id, baseTrack.title, baseTrack.artist, playedHistoryIdsRef.current.slice(-25)),
+      fetchRadioTracks(baseTrack.id, baseTrack.title, baseTrack.artist, playedHistoryIdsRef.current.slice(-30)),
       trendingCacheRef.current.length > 0
         ? Promise.resolve(trendingCacheRef.current)
         : fetchTrendingMusic().catch(() => [])
@@ -730,30 +794,43 @@ export function useAudioEngine(initialTracks = []) {
       recentIds: playedHistoryIdsRef.current,
       queueIds: queue.map((q) => q.id),
       songsSinceDiscovery: songsSinceDiscoveryRef.current,
-      limit: 12
+      limit: 15
     });
   }, [queue]);
 
-  const ensureAutoMixQueue = useCallback(async (baseTrack = currentTrack) => {
+  const ensureAutoMixQueue = useCallback(async (seedTrack = null) => {
+    const baseTrack = seedTrack || (queue.length > 0 ? queue[queue.length - 1] : currentTrack);
     if (!autoPlayRadio || !baseTrack || isFetchingAutoMixRef.current) return;
-    if (queue.length >= 3) return;
+    if (queue.length > 4) return;
 
     isFetchingAutoMixRef.current = true;
     try {
       const ranked = await buildSmartMix(baseTrack);
-      if (ranked.length > 0) {
+      const candidates = ranked.length > 0 ? ranked : getShuffledOfflineFallback(currentTrack?.id);
+
+      if (candidates.length > 0) {
         setQueue((prev) => {
           const existingIds = new Set(prev.map((q) => q.id));
-          const fresh = ranked.filter((t) => !existingIds.has(t.id)).map((t) => ({ ...t, isAutoRadio: true }));
-          return [...prev, ...fresh.slice(0, 6)];
+          if (currentTrack?.id) existingIds.add(currentTrack.id);
+          const fresh = candidates
+            .filter((t) => t && t.id && !existingIds.has(t.id))
+            .map((t) => ({ ...t, isAutoRadio: true }));
+          return [...prev, ...fresh.slice(0, 15)];
         });
       }
     } catch (e) {
       console.warn('Auto-Mix queue fill error:', e.message);
+      const fallback = getShuffledOfflineFallback(currentTrack?.id);
+      if (fallback.length > 0) {
+        setQueue((prev) => {
+          const existingIds = new Set(prev.map((q) => q.id));
+          return [...prev, ...fallback.filter((t) => !existingIds.has(t.id))];
+        });
+      }
     } finally {
       isFetchingAutoMixRef.current = false;
     }
-  }, [autoPlayRadio, currentTrack, queue.length, buildSmartMix]);
+  }, [autoPlayRadio, currentTrack, queue, buildSmartMix, getShuffledOfflineFallback]);
 
   // Next Track with Smart Auto-Mix Support & Behavioral Early-Skip Tracking
   const handleNextTrack = useCallback(async () => {
@@ -776,15 +853,16 @@ export function useAudioEngine(initialTracks = []) {
       showToast('∞ Auto-Mix: Finding next vibe-matched track...');
       try {
         const ranked = await buildSmartMix(currentTrack);
-        const candidate = ranked[0];
+        const pool = ranked.length > 0 ? ranked : getShuffledOfflineFallback(currentTrack?.id);
+        const candidate = pool[0];
 
         if (candidate) {
           songsSinceDiscoveryRef.current = candidate.isDiscoveryPick ? 0 : (songsSinceDiscoveryRef.current + 1) % 4;
-          const nextInLine = ranked.slice(1, 5);
+          const nextInLine = pool.slice(1, 15).map((t) => ({ ...t, isAutoRadio: true }));
           if (nextInLine.length > 0) {
             setQueue((prev) => [...prev, ...nextInLine]);
           }
-          playTrack(candidate);
+          playTrack(candidate, null, { isAutoAdvance: true });
           showToast(`∞ Auto-Mix: Playing "${candidate.title}"`);
           return;
         }
@@ -801,7 +879,7 @@ export function useAudioEngine(initialTracks = []) {
       nextIndex = (currentTrackIndex + 1) % tracks.length;
     }
     playTrack(tracks[nextIndex], nextIndex);
-  }, [queue, autoPlayRadio, currentTrack, currentTime, isShuffle, tracks, currentTrackIndex, playTrack, showToast, buildSmartMix]);
+  }, [queue, autoPlayRadio, currentTrack, currentTime, isShuffle, tracks, currentTrackIndex, playTrack, showToast, buildSmartMix, getShuffledOfflineFallback]);
 
   // Handle Track Completion with Smart Related Auto-Play & Full-Listen Affinity (+5)
   const handleTrackEnded = useCallback(async () => {
@@ -842,15 +920,16 @@ export function useAudioEngine(initialTracks = []) {
     if (autoPlayRadio && currentTrack) {
       try {
         const ranked = await buildSmartMix(currentTrack);
-        const candidate = ranked[0];
+        const pool = ranked.length > 0 ? ranked : getShuffledOfflineFallback(currentTrack?.id);
+        const candidate = pool[0];
 
         if (candidate) {
           songsSinceDiscoveryRef.current = candidate.isDiscoveryPick ? 0 : (songsSinceDiscoveryRef.current + 1) % 4;
-          const nextInLine = ranked.slice(1, 5);
+          const nextInLine = pool.slice(1, 15).map((t) => ({ ...t, isAutoRadio: true }));
           if (nextInLine.length > 0) {
             setQueue((prev) => [...prev, ...nextInLine]);
           }
-          playTrack(candidate);
+          playTrack(candidate, null, { isAutoAdvance: true });
           showToast(`∞ Auto-Mix: "${candidate.title}"`);
           return;
         }
@@ -872,7 +951,8 @@ export function useAudioEngine(initialTracks = []) {
 
   useEffect(() => {
     handleTrackEndedRef.current = handleTrackEnded;
-  }, [handleTrackEnded]);
+    handleNextTrackRef.current = handleNextTrack;
+  }, [handleTrackEnded, handleNextTrack]);
 
   // Audio Event Listeners with Preload & Smart Buffering Tracker
   useEffect(() => {
@@ -896,6 +976,13 @@ export function useAudioEngine(initialTracks = []) {
 
     const handleTimeUpdate = () => {
       setCurrentTime(audio.currentTime);
+      if (audio.currentTime > 0.3) {
+        consecutiveErrorsRef.current = 0;
+        if (stallWatchdogRef.current) {
+          clearTimeout(stallWatchdogRef.current);
+          stallWatchdogRef.current = null;
+        }
+      }
 
       // Continuously synchronize Lock-Screen Position State for smooth lock-screen scrub bars
       if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && Number.isFinite(audio.duration) && audio.duration > 0) {
@@ -912,6 +999,11 @@ export function useAudioEngine(initialTracks = []) {
       const effDur = (audio.duration && Number.isFinite(audio.duration) && audio.duration > 0)
         ? audio.duration
         : (currentTrack?.duration || 180);
+
+      if (effDur > 0 && audio.currentTime / effDur >= 0.4 && currentTrack?.id && !affinity40RecordedRef.current.has(currentTrack.id)) {
+        affinity40RecordedRef.current.add(currentTrack.id);
+        recordArtistAffinity(currentTrack, 5);
+      }
 
       if (effDur > 0 && audio.currentTime / effDur >= 0.6) {
         const nextCandidate = (queue.length > 0 ? queue[0] : tracks[(currentTrackIndex + 1) % tracks.length]);
@@ -944,8 +1036,26 @@ export function useAudioEngine(initialTracks = []) {
 
     const handleWaiting = () => setIsBuffering(true);
     const handleStalled = () => setIsBuffering(true);
-    const handlePlaying = () => setIsBuffering(false);
-    const handleCanPlay = () => setIsBuffering(false);
+    const handlePlaying = () => {
+      setIsBuffering(false);
+      setIsPlaying(true);
+      consecutiveErrorsRef.current = 0;
+      if (stallWatchdogRef.current) {
+        clearTimeout(stallWatchdogRef.current);
+        stallWatchdogRef.current = null;
+      }
+      if (currentTrack?.id) {
+        saveImmediateHistory(currentTrack);
+      }
+    };
+    const forceAutoPlayOnReady = () => {
+      setIsBuffering(false);
+      if (shouldAutoPlayRef.current && audio.paused) {
+        audio.play().catch(() => {});
+      }
+    };
+    const handleCanPlay = forceAutoPlayOnReady;
+    const handleLoadedData = forceAutoPlayOnReady;
     const handlePause = () => setIsBuffering(false);
 
     const handleLoadedMetadata = () => {
@@ -992,12 +1102,23 @@ export function useAudioEngine(initialTracks = []) {
       if (currentTrack?.fallbackUrl && audio.src !== currentTrack.fallbackUrl) {
         audio.src = currentTrack.fallbackUrl;
         audio.load();
-        if (isPlaying) audio.play().catch(() => {});
+        if (shouldAutoPlayRef.current) audio.play().catch(() => {});
+        return;
+      }
+
+      // Skip broken/blocked stream automatically so continuous playback never stalls
+      if (shouldAutoPlayRef.current && consecutiveErrorsRef.current < 3) {
+        consecutiveErrorsRef.current += 1;
+        showToast('Skipping unavailable stream...');
+        if (typeof handleNextTrackRef.current === 'function') {
+          handleNextTrackRef.current();
+        }
       }
     };
 
     audio.addEventListener('timeupdate', handleTimeUpdate);
     audio.addEventListener('loadedmetadata', handleLoadedMetadata);
+    audio.addEventListener('loadeddata', handleLoadedData);
     audio.addEventListener('durationchange', handleDurationChange);
     audio.addEventListener('ended', handleTrackEnded);
     audio.addEventListener('error', handleError);
@@ -1010,6 +1131,7 @@ export function useAudioEngine(initialTracks = []) {
     return () => {
       audio.removeEventListener('timeupdate', handleTimeUpdate);
       audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      audio.removeEventListener('loadeddata', handleLoadedData);
       audio.removeEventListener('durationchange', handleDurationChange);
       audio.removeEventListener('ended', handleTrackEnded);
       audio.removeEventListener('error', handleError);
@@ -1142,9 +1264,15 @@ export function useAudioEngine(initialTracks = []) {
     }
 
     if (isPlaying) {
+      shouldAutoPlayRef.current = false;
+      if (stallWatchdogRef.current) {
+        clearTimeout(stallWatchdogRef.current);
+        stallWatchdogRef.current = null;
+      }
       audioRef.current.pause();
       setIsPlaying(false);
     } else {
+      shouldAutoPlayRef.current = true;
       audioRef.current.play()
         .then(() => setIsPlaying(true))
         .catch((err) => {
@@ -1158,12 +1286,13 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [isPlaying, initWebAudio, currentTrack, currentTrackIndex, currentTime, playTrack]);
 
-  // Proactively pre-populate Up-Next queue when autoPlayRadio is ON and queue is running low
+  // Proactively pre-populate Up-Next queue when autoPlayRadio is ON and <= 4 tracks remain (Chain Evolution)
   useEffect(() => {
-    if (autoPlayRadio && isPlaying && queue.length < 2 && currentTrack) {
-      ensureAutoMixQueue(currentTrack);
+    if (autoPlayRadio && (isPlaying || queue.length > 0) && queue.length <= 4 && currentTrack) {
+      const chainSeed = queue.length > 0 ? queue[queue.length - 1] : currentTrack;
+      ensureAutoMixQueue(chainSeed);
     }
-  }, [autoPlayRadio, isPlaying, queue.length, currentTrack, ensureAutoMixQueue]);
+  }, [autoPlayRadio, isPlaying, queue, currentTrack, ensureAutoMixQueue]);
 
   // Previous Track
   const handlePrevTrack = useCallback(() => {

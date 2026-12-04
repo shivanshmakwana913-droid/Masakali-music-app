@@ -370,7 +370,7 @@ export default function FullScreenPlayer({
       </header>
 
       {/* 2. Middle Content Area */}
-      <main className="flex-1 flex flex-col items-center justify-center px-6 py-2 overflow-y-auto min-h-0">
+      <main className={`flex-1 flex flex-col items-center ${activeTab === 'studio' ? 'justify-start sm:justify-center' : 'justify-center'} px-6 py-2 overflow-y-auto overscroll-contain min-h-0`}>
 
         {/* TAB 1: Hero Player View */}
         {activeTab === 'cover' && (
@@ -747,9 +747,16 @@ export default function FullScreenPlayer({
             <div className={`flex items-center justify-between pb-3 px-1 border-b ${
               isDark ? 'border-white/10' : 'border-black/10'
             }`}>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <ListMusic className="w-4 h-4 opacity-75" />
                 <span className="text-sm font-bold">Up Next ({queue.length})</span>
+                {engine.autoPlayRadio && (
+                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                    isDark ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  }`}>
+                    ∞ Infinite Radio Active
+                  </span>
+                )}
               </div>
               {queue.length > 0 && clearQueue && (
                 <button

@@ -1,7 +1,9 @@
 // AS Music (Masakali) - 4-Factor Behavioral & Vibe-Matched Recommendation Engine
 // Pure zero-dependency client-side scoring engine (keeps bundle < 1MB)
 
-const STORAGE_KEY_AFFINITY = 'as_music_artist_affinity';
+const STORAGE_KEY_AFFINITY = 'masakali_affinity';
+const LEGACY_STORAGE_KEY_AFFINITY = 'as_music_artist_affinity';
+const STORAGE_KEY_TASTE = 'masakali_user_taste';
 const STORAGE_KEY_HISTORY = 'as_music_history';
 const STORAGE_KEY_RECENT = 'as_music_recently_played';
 const MAX_RECENT_EXCLUSIONS = 25;
@@ -29,11 +31,54 @@ export function extractArtists(artistStr) {
 }
 
 /**
- * Load user's artist affinity map from localStorage.
+ * Load user's taste preferences from localStorage (masakali_user_taste).
+ */
+export function getUserTaste() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_TASTE);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && (Array.isArray(parsed.languages) || Array.isArray(parsed.artists))) {
+      return {
+        languages: Array.isArray(parsed.languages) ? parsed.languages : [],
+        artists: Array.isArray(parsed.artists) ? parsed.artists : []
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Save user's taste preferences and seed initial artist affinity weights.
+ */
+export function saveUserTaste(taste) {
+  const clean = {
+    languages: Array.isArray(taste?.languages) ? taste.languages : [],
+    artists: Array.isArray(taste?.artists) ? taste.artists : [],
+    updatedAt: Date.now()
+  };
+  try {
+    localStorage.setItem(STORAGE_KEY_TASTE, JSON.stringify(clean));
+    const map = getArtistAffinityMap();
+    for (const artist of clean.artists) {
+      const key = String(artist).trim().toLowerCase();
+      if (key && Number(map[key] || 0) < 15) {
+        map[key] = 15;
+      }
+    }
+    localStorage.setItem(STORAGE_KEY_AFFINITY, JSON.stringify(map));
+  } catch (_) {}
+  return clean;
+}
+
+/**
+ * Load user's artist affinity map from localStorage (masakali_affinity).
  */
 export function getArtistAffinityMap() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_AFFINITY);
+    const raw = localStorage.getItem(STORAGE_KEY_AFFINITY) || localStorage.getItem(LEGACY_STORAGE_KEY_AFFINITY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -59,6 +104,84 @@ export function recordArtistAffinity(track, delta) {
     }
     localStorage.setItem(STORAGE_KEY_AFFINITY, JSON.stringify(map));
   } catch (_) {}
+}
+
+/** +4 affinity when user searches an artist/query */
+export function recordSearchArtistAffinity(queryStr) {
+  if (!queryStr || typeof queryStr !== 'string') return;
+  const clean = queryStr.trim().toLowerCase();
+  if (clean.length < 2) return;
+  try {
+    const map = getArtistAffinityMap();
+    const current = Number(map[clean] || 0);
+    map[clean] = Math.max(-40, Math.min(100, current + 4));
+    localStorage.setItem(STORAGE_KEY_AFFINITY, JSON.stringify(map));
+  } catch (_) {}
+}
+
+/**
+ * Get ranked top artists from masakali_affinity + masakali_user_taste.
+ */
+export function getTopAffinityArtists(limit = 5) {
+  const map = getArtistAffinityMap();
+  const taste = getUserTaste();
+  const merged = new Map();
+
+  for (const [k, v] of Object.entries(map)) {
+    if (Number(v) > 0) merged.set(k, Number(v));
+  }
+  if (taste?.artists) {
+    for (const a of taste.artists) {
+      const key = String(a).trim().toLowerCase();
+      if (key && !merged.has(key)) merged.set(key, 12);
+    }
+  }
+
+  return Array.from(merged.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([name]) => name.replace(/\b\w/g, (c) => c.toUpperCase()));
+}
+
+/**
+ * Time-of-day mood boost for dynamic session-unique Spotlight queries.
+ */
+export function getTimeOfDayMood() {
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 11) return { label: 'Morning Fresh', keyword: 'morning fresh acoustic' };
+  if (hour >= 11 && hour < 17) return { label: 'Afternoon Groove', keyword: 'upbeat hits' };
+  if (hour >= 17 && hour < 22) return { label: 'Evening Chill', keyword: 'evening chill romantic' };
+  return { label: 'Late Night Vibe', keyword: 'late night lofi chill' };
+}
+
+/**
+ * Build personalized, randomized Home feed queries from user taste + affinity + time of day.
+ */
+export function buildPersonalizedHomeQueries() {
+  const taste = getUserTaste();
+  const topArtists = getTopAffinityArtists(6);
+  const languages = taste?.languages?.length ? taste.languages : ['Hindi Bollywood'];
+  const tod = getTimeOfDayMood();
+
+  const pickRandom = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const VARIATION_TAGS = ['hits', 'top songs', 'best of', 'trending', 'evergreen'];
+  const variation = pickRandom(VARIATION_TAGS);
+
+  const primaryArtist = topArtists.length > 0 ? pickRandom(topArtists.slice(0, 4)) : 'Arijit Singh';
+  const secondaryArtist = topArtists.length > 1
+    ? (topArtists.find((a) => a !== primaryArtist) || topArtists[0])
+    : primaryArtist;
+  const primaryLang = pickRandom(languages);
+
+  return {
+    topArtist: primaryArtist,
+    selectedLanguage: primaryLang,
+    timeMoodLabel: tod.label,
+    spotlightQuery: `${primaryArtist} ${tod.keyword}`.trim(),
+    artistRowQuery: `${secondaryArtist} ${variation}`.trim(),
+    languageRowQuery: `${primaryLang} ${variation}`.trim(),
+    vibeRowQuery: `${primaryLang} ${tod.keyword}`.trim()
+  };
 }
 
 /** +5 affinity for full listen */

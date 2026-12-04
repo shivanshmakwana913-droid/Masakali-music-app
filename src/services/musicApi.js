@@ -338,7 +338,7 @@ export async function fetchRadioTracks(videoId, title, artist, excludeIds = []) 
     if (title) params.append('title', title);
     if (artist) params.append('artist', artist);
     if (Array.isArray(excludeIds) && excludeIds.length > 0) {
-      params.append('excludeIds', excludeIds.slice(-25).join(','));
+      params.append('exclude', excludeIds.slice(-30).join(','));
     }
 
     const vid = videoId ? encodeURIComponent(videoId) : 'auto';

@@ -29,7 +29,13 @@ import {
   getListeningHistory,
   clearListeningHistory
 } from '../utils/musicStats';
-import { recordLikeOrRingtone } from '../utils/nextSongAlgo';
+import {
+  recordLikeOrRingtone,
+  getUserTaste,
+  saveUserTaste,
+  buildPersonalizedHomeQueries,
+  recordSearchArtistAffinity
+} from '../utils/nextSongAlgo';
 import { triggerHaptic } from '../utils/haptics';
 import Sidebar from '../components/player/Sidebar';
 import MobileTabBar from '../components/player/MobileTabBar';
@@ -45,6 +51,7 @@ import SupportDevModal from '../components/player/SupportDevModal';
 import ListeningStatsModal from '../components/player/ListeningStatsModal';
 import DownloadAppModal from '../components/player/DownloadAppModal';
 import ListenTogetherModal from '../components/player/ListenTogetherModal';
+import TasteOnboardingModal from '../components/player/TasteOnboardingModal';
 import SettingsDrawer from '../components/player/SettingsDrawer';
 import MasakaliLogo from '../components/common/MasakaliLogo';
 import MasakaliHeader from '../components/common/MasakaliHeader';
@@ -71,6 +78,16 @@ function deduplicateTracks(trackList) {
     }
   }
   return Array.from(map.values());
+}
+
+// Fisher-Yates shuffle helper for fresh varied Home rows on every refresh
+function shuffleList(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
 }
 
 export default function PlayerApp() {
@@ -117,7 +134,6 @@ export default function PlayerApp() {
   const [isLoadingMood, setIsLoadingMood] = useState(false);
   const [spotlightIndex, setSpotlightIndex] = useState(0);
   const spotlightTouchStartX = useRef(null);
-  const [homeFilter, setHomeFilter] = useState('All');
   const [trendingTracks, setTrendingTracks] = useState([]);
   const [recentlyPlayed, setRecentlyPlayed] = useState([]);
 
@@ -143,6 +159,17 @@ export default function PlayerApp() {
   const [isSupportModalOpen, setIsSupportModalOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
   const [isListenTogetherOpen, setIsListenTogetherOpen] = useState(false);
+  const [userTaste, setUserTaste] = useState(() => getUserTaste());
+  const [isTasteModalOpen, setIsTasteModalOpen] = useState(() => !getUserTaste());
+  const [isTasteMandatory, setIsTasteMandatory] = useState(() => !getUserTaste());
+  const [personalizedFeed, setPersonalizedFeed] = useState({
+    spotlight: [],
+    artistRow: [],
+    languageRow: [],
+    vibeRow: [],
+    meta: null,
+    loading: false
+  });
   const [roomCode, setRoomCode] = useState(null);
   const [isSyncingRoom, setIsSyncingRoom] = useState(false);
   const [moodPrompt, setMoodPrompt] = useState('');
@@ -169,6 +196,7 @@ export default function PlayerApp() {
   useBackNavigation({
     views: [
       { id: 'support', isOpen: isSupportModalOpen, close: () => setIsSupportModalOpen(false) },
+      { id: 'taste-picker', isOpen: isTasteModalOpen && !isTasteMandatory, close: () => setIsTasteModalOpen(false) },
       { id: 'listen-together', isOpen: isListenTogetherOpen, close: () => setIsListenTogetherOpen(false) },
       { id: 'download', isOpen: isDownloadModalOpen, close: () => setIsDownloadModalOpen(false) },
       { id: 'stats', isOpen: isStatsOpen, close: () => setIsStatsOpen(false) },
@@ -441,6 +469,49 @@ export default function PlayerApp() {
     }
   });
 
+  // Load dynamic personalized Spotlight & Home rows from user taste + masakali_affinity
+  const loadPersonalizedHomeFeed = useCallback(async () => {
+    const taste = getUserTaste();
+    if (!taste) return;
+
+    const queries = buildPersonalizedHomeQueries();
+    setPersonalizedFeed((prev) => ({ ...prev, meta: queries, loading: true }));
+
+    try {
+      const [spotRes, artistRes, langRes, vibeRes] = await Promise.all([
+        searchMusic(queries.spotlightQuery).catch(() => ({ tracks: [] })),
+        searchMusic(queries.artistRowQuery).catch(() => ({ tracks: [] })),
+        searchMusic(queries.languageRowQuery).catch(() => ({ tracks: [] })),
+        searchMusic(queries.vibeRowQuery).catch(() => ({ tracks: [] }))
+      ]);
+
+      setPersonalizedFeed({
+        spotlight: shuffleList(deduplicateTracks(spotRes?.tracks || [])).slice(0, 6),
+        artistRow: shuffleList(deduplicateTracks(artistRes?.tracks || [])).slice(0, 8),
+        languageRow: shuffleList(deduplicateTracks(langRes?.tracks || [])).slice(0, 8),
+        vibeRow: shuffleList(deduplicateTracks(vibeRes?.tracks || [])).slice(0, 15),
+        meta: queries,
+        loading: false
+      });
+    } catch (_) {
+      setPersonalizedFeed((prev) => ({ ...prev, loading: false }));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (userTaste) {
+      loadPersonalizedHomeFeed();
+    }
+  }, [userTaste, loadPersonalizedHomeFeed]);
+
+  const handleSaveTaste = (newTaste) => {
+    const saved = saveUserTaste(newTaste);
+    setUserTaste(saved);
+    setIsTasteMandatory(false);
+    setIsTasteModalOpen(false);
+    engine.showToast('Personalized feed ready!');
+  };
+
   // Check Backend Server on Mount (with silent Render wake-up ping) & Fetch Trending Songs
   useEffect(() => {
     let active = true;
@@ -453,7 +524,7 @@ export default function PlayerApp() {
       if (status.online) {
         fetchTrendingMusic().then((data) => {
           if (active && Array.isArray(data) && data.length > 0) {
-            setTrendingTracks(data);
+            setTrendingTracks(shuffleList(data));
           }
           if (active) setIsLoadingTrending(false);
         });
@@ -464,7 +535,7 @@ export default function PlayerApp() {
 
     fetchTrendingMusic().then((data) => {
       if (active && Array.isArray(data) && data.length > 0) {
-        setTrendingTracks(data);
+        setTrendingTracks(shuffleList(data));
         setIsLoadingTrending(false);
       }
     });
@@ -570,6 +641,9 @@ export default function PlayerApp() {
       setIsSearching(true);
       const res = await searchMusic(searchQuery);
       setSearchResults(res.tracks);
+      if (res.tracks && res.tracks.length > 0) {
+        recordSearchArtistAffinity(searchQuery);
+      }
       setCorrectedSearchQuery(res.correctedQuery || null);
       setIsSearching(false);
     }, 350);
@@ -579,22 +653,6 @@ export default function PlayerApp() {
       if (suggestionDebounceRef.current) clearTimeout(suggestionDebounceRef.current);
     };
   }, [searchQuery]);
-
-  // Handle Home Filter Chip click
-  const handleHomeFilterClick = async (chip) => {
-    setHomeFilter(chip);
-    if (chip === 'All') return;
-
-    setIsSearching(true);
-    const query = chip === 'Chill' ? 'chill acoustic songs'
-      : chip === 'Bollywood' ? 'bollywood latest top songs'
-        : chip === 'Lo-Fi' ? 'lofi beats relax'
-          : chip === 'Party' ? 'party club dance music'
-            : 'bass boosted hits';
-    const res = await searchMusic(query);
-    setSearchResults(res.tracks);
-    setIsSearching(false);
-  };
 
   // Play Local Device Audio Files (Offline Native Web Audio)
   const handleLocalFilesSelect = (e) => {
@@ -1013,24 +1071,28 @@ export default function PlayerApp() {
           </div>
 
           {/* ========================================================= */}
-          {/* 1. DEDICATED HOME VIEW (Captivating Mobile-First Layout) */}
+          {/* 1. DEDICATED HOME VIEW (Dynamic Personalized Layout)       */}
           {/* ========================================================= */}
           {currentTab === 'home' && (() => {
-            const spotlightPicks = (uniqueTrendingTracks.length > 0 ? uniqueTrendingTracks : uniqueRecentlyPlayed).slice(0, 4);
+            const spotlightSource = personalizedFeed.spotlight.length > 0
+              ? personalizedFeed.spotlight
+              : (personalizedFeed.vibeRow.length > 0 ? personalizedFeed.vibeRow : uniqueTrendingTracks);
+            const spotlightPicks = spotlightSource.slice(0, 4);
             const safeSpotlightIdx = spotlightPicks.length > 0 ? spotlightIndex % spotlightPicks.length : 0;
             const spotTrack = spotlightPicks[safeSpotlightIdx] || null;
             const feedTracks = activeMood === 'trending'
-              ? uniqueTrendingTracks
+              ? (personalizedFeed.vibeRow.length > 0 ? personalizedFeed.vibeRow : uniqueTrendingTracks)
               : deduplicateTracks(moodTracks);
             const isFeedLoading = activeMood === 'trending'
-              ? (isLoadingTrending && uniqueTrendingTracks.length === 0)
+              ? ((personalizedFeed.loading || isLoadingTrending) && feedTracks.length === 0)
               : isLoadingMood;
+            const isSpotlightLoading = (personalizedFeed.loading || isLoadingTrending) && !spotTrack;
 
             return (
               <div className="space-y-6 animate-in fade-in duration-300">
 
-                {/* 1. Interactive "Vibe Spotlight" Hero Card */}
-                {isLoadingTrending && !spotTrack ? (
+                {/* 1. Dynamic Personalized "Vibe Spotlight" Hero Card */}
+                {isSpotlightLoading ? (
                   <div className={`w-full aspect-[16/10] rounded-3xl animate-pulse ${
                     isDark ? 'bg-zinc-900' : 'bg-zinc-200'
                   }`} />
@@ -1062,7 +1124,7 @@ export default function PlayerApp() {
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
 
-                    {/* Top Row: Live Soundwave Visualizer + Swipe Dots */}
+                    {/* Top Row: Live Soundwave Visualizer + Dynamic Mood Label + Swipe Dots */}
                     <div className="absolute top-3.5 left-4 right-4 flex items-center justify-between">
                       <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15">
                         <div className="flex items-end gap-[2.5px] h-3">
@@ -1071,7 +1133,7 @@ export default function PlayerApp() {
                           <span className="w-[2.5px] h-2 bg-white rounded-full animate-eq-3" />
                         </div>
                         <span className="text-[10px] font-bold tracking-wider uppercase text-white/90">
-                          Spotlight
+                          {personalizedFeed.meta?.timeMoodLabel || 'For You'}
                         </span>
                       </div>
 
@@ -1202,12 +1264,90 @@ export default function PlayerApp() {
                   </section>
                 )}
 
-                {/* 4. Clean "Up Next / Fresh Picks" Editorial List */}
+                {/* 3b. Personalized Row: Because You Listen to [Top Artist] */}
+                {activeMood === 'trending' && personalizedFeed.artistRow.length > 0 && (
+                  <section className="space-y-3">
+                    <h3 className={`text-base sm:text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-zinc-950'}`}>
+                      Because You Listen to {personalizedFeed.meta?.topArtist || 'Your Favorites'}
+                    </h3>
+                    <div className="flex items-center gap-3 overflow-x-auto pb-1 scrollbar-none snap-x">
+                      {personalizedFeed.artistRow.slice(0, 8).map((track, idx) => (
+                        <div
+                          key={`pers-artist-${track.id}-${idx}`}
+                          onClick={() => {
+                            triggerHaptic(10);
+                            playTrack(track);
+                          }}
+                          className={`group shrink-0 w-36 sm:w-40 snap-start p-2.5 rounded-2xl border cursor-pointer transition-all space-y-2 ${
+                            isDark
+                              ? 'bg-[#121212] hover:bg-zinc-900 border-white/5'
+                              : 'bg-white hover:bg-zinc-50 border-zinc-200 shadow-sm'
+                          }`}
+                        >
+                          <div className="aspect-square w-full rounded-xl overflow-hidden relative">
+                            <img
+                              src={getHighResThumbnail(track.cover, track.id)}
+                              alt={track.title}
+                              onError={handleCoverImageError}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                              loading="lazy"
+                            />
+                          </div>
+                          <div>
+                            <h4 className={`text-xs font-bold truncate ${isDark ? 'text-white' : 'text-zinc-950'}`}>{track.title}</h4>
+                            <p className={`text-[11px] truncate mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>{track.artist}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* 3c. Personalized Row: [Selected Language] Mix For You */}
+                {activeMood === 'trending' && personalizedFeed.languageRow.length > 0 && (
+                  <section className="space-y-3">
+                    <h3 className={`text-base sm:text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-zinc-950'}`}>
+                      {personalizedFeed.meta?.selectedLanguage || 'Custom'} Mix For You
+                    </h3>
+                    <div className="flex items-center gap-3 overflow-x-auto pb-1 scrollbar-none snap-x">
+                      {personalizedFeed.languageRow.slice(0, 8).map((track, idx) => (
+                        <div
+                          key={`pers-lang-${track.id}-${idx}`}
+                          onClick={() => {
+                            triggerHaptic(10);
+                            playTrack(track);
+                          }}
+                          className={`group shrink-0 w-36 sm:w-40 snap-start p-2.5 rounded-2xl border cursor-pointer transition-all space-y-2 ${
+                            isDark
+                              ? 'bg-[#121212] hover:bg-zinc-900 border-white/5'
+                              : 'bg-white hover:bg-zinc-50 border-zinc-200 shadow-sm'
+                          }`}
+                        >
+                          <div className="aspect-square w-full rounded-xl overflow-hidden relative">
+                            <img
+                              src={getHighResThumbnail(track.cover, track.id)}
+                              alt={track.title}
+                              onError={handleCoverImageError}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                              loading="lazy"
+                            />
+                          </div>
+                          <div>
+                            <h4 className={`text-xs font-bold truncate ${isDark ? 'text-white' : 'text-zinc-950'}`}>{track.title}</h4>
+                            <p className={`text-[11px] truncate mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>{track.artist}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* 4. Clean "Fresh Picks Based on Your Vibe" Editorial List */}
                 <section className="space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className={`text-base sm:text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-zinc-950'}`}>
                       {activeMood === 'trending'
-                        ? 'Fresh Picks'
+                        ? 'Fresh Picks Based on Your Vibe'
                         : `${MOOD_CHIPS.find((c) => c.id === activeMood)?.label.replace(/^[^\w]+/, '').trim()} • Up Next`}
                     </h3>
                   </div>
@@ -2193,9 +2333,22 @@ export default function PlayerApp() {
         onOpenStats={() => setIsStatsOpen(true)}
         onOpenDownload={handleOpenDownload}
         onOpenListenTogether={() => setIsListenTogetherOpen(true)}
+        onOpenTastePicker={() => {
+          setIsTasteMandatory(false);
+          setIsTasteModalOpen(true);
+        }}
         roomCode={roomCode}
         isInstalled={isInstalled}
         showToast={engine.showToast}
+      />
+
+      {/* First-Time & Editable Music Taste Onboarding Modal */}
+      <TasteOnboardingModal
+        isOpen={isTasteModalOpen}
+        initialTaste={userTaste}
+        isMandatory={isTasteMandatory}
+        onSave={handleSaveTaste}
+        onClose={() => setIsTasteModalOpen(false)}
       />
 
       {/* Listen Together Live Sync Room Modal */}

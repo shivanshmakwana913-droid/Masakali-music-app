@@ -36,10 +36,20 @@ export function useBackNavigation({ views, onExitPrompt }) {
     if (!guardInitializedRef.current) {
       guardInitializedRef.current = true;
       try {
-        window.history.replaceState({ masakaliRoot: true }, '');
+        window.history.replaceState({ root: true }, '');
         window.history.pushState({ masakaliGuard: true }, '');
       } catch (_) {}
     }
+
+    // Re-arm sentinel on first user gesture so Chrome/Android History Intervention never ignores it
+    const armGuardOnGesture = () => {
+      try {
+        if (!window.history.state || (!window.history.state.masakaliGuard && !window.history.state.view)) {
+          window.history.pushState({ masakaliGuard: true }, '');
+        }
+      } catch (_) {}
+    };
+    window.addEventListener('pointerdown', armGuardOnGesture, { once: true, passive: true });
 
     const handlePopState = () => {
       if (programmaticBackCountRef.current > 0) {
@@ -94,6 +104,7 @@ export function useBackNavigation({ views, onExitPrompt }) {
     window.addEventListener('popstate', handlePopState);
     return () => {
       window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('pointerdown', armGuardOnGesture);
       if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
     };
   }, []);

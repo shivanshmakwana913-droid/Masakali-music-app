@@ -9,6 +9,10 @@ const CORRUPTIBLE_STORAGE_KEYS = [
   'as_music_liked_tracks',
   'as_music_custom_playlists',
   'as_music_artist_affinity',
+  'masakali_affinity',
+  'masakali_user_taste',
+  'masakali_session',
+  'masakali_history',
   'masakali_user_profile',
   'masakali_theme'
 ];

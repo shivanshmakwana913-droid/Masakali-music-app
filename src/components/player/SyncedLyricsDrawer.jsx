@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  X, Mic2, Edit3, Check, Plus, Trash2, Clock, 
-  RotateCcw, Save, Camera, Search, RefreshCw 
+import {
+  X, Mic2, Edit3, Check, Plus, Trash2, Clock,
+  RotateCcw, Save, Camera, Search, RefreshCw
 } from 'lucide-react';
 import { fetchLyrics } from '../../services/musicApi';
 import { useTheme } from '../../context/ThemeContext';
@@ -9,7 +9,7 @@ import { useTheme } from '../../context/ThemeContext';
 export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyricCard }) {
   const { isDark } = useTheme();
   const { currentTrack, currentTime, seek, formatTime, isKaraokeMode, toggleKaraoke, showToast } = engine;
-  
+
   const [lyricsList, setLyricsList] = useState([]);
   const [isEditMode, setIsEditMode] = useState(false);
   const [activeLineIndex, setActiveLineIndex] = useState(-1);
@@ -37,7 +37,7 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
           if (parsed.source) setLyricsSource(parsed.source);
           return;
         }
-      } catch (e) {}
+      } catch (e) { }
     }
     if (currentTrack.lyrics && currentTrack.lyrics.length > 0) {
       setLyricsList(currentTrack.lyrics);
@@ -54,7 +54,7 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
           localStorage.setItem(storageKey, JSON.stringify(res));
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [currentTrack]);
 
   // Track active line according to currentTime
@@ -151,10 +151,9 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm transition-opacity">
       {/* Sliding Drawer Container */}
-      <div className={`w-full sm:w-[500px] h-full border-l shadow-2xl flex flex-col p-5 sm:p-6 overflow-hidden select-none transition-colors ${
-        isDark ? 'bg-zinc-950 border-zinc-800 text-white' : 'bg-white border-zinc-200 text-zinc-950'
-      }`}>
-        
+      <div className={`w-full sm:w-[500px] h-full border-l shadow-2xl flex flex-col p-5 sm:p-6 overflow-hidden select-none transition-colors ${isDark ? 'bg-zinc-950 border-zinc-800 text-white' : 'bg-white border-zinc-200 text-zinc-950'
+        }`}>
+
         {/* Manual search bar */}
         {isManualSearchOpen ? (
           <form onSubmit={handleManualSearch} className="flex items-center gap-2 pb-3 border-b border-zinc-800 shrink-0">
@@ -163,17 +162,15 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
               value={manualSearchQuery}
               onChange={(e) => setManualSearchQuery(e.target.value)}
               placeholder="Search song title or lyrics..."
-              className={`flex-1 rounded-xl px-3 py-1.5 text-xs border focus:outline-none ${
-                isDark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-zinc-100 border-zinc-200 text-black'
-              }`}
+              className={`flex-1 rounded-xl px-3 py-1.5 text-xs border focus:outline-none ${isDark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-zinc-100 border-zinc-200 text-black'
+                }`}
               autoFocus
             />
             <button
               type="submit"
               disabled={isManualSearching}
-              className={`px-3 py-1.5 rounded-xl font-bold text-xs ${
-                isDark ? 'bg-white text-black' : 'bg-black text-white'
-              }`}
+              className={`px-3 py-1.5 rounded-xl font-bold text-xs ${isDark ? 'bg-white text-black' : 'bg-black text-white'
+                }`}
             >
               {isManualSearching ? <RefreshCw className="w-3 h-3 animate-spin" /> : <span>Search</span>}
             </button>
@@ -186,9 +183,8 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
             </button>
           </form>
         ) : (
-          <div className={`flex items-center justify-between py-2 text-xs border-b shrink-0 ${
-            isDark ? 'border-zinc-800' : 'border-zinc-200'
-          }`}>
+          <div className={`flex items-center justify-between py-2 text-xs border-b shrink-0 ${isDark ? 'border-zinc-800' : 'border-zinc-200'
+            }`}>
             <span className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
               Source: <span className="font-semibold">{lyricsSource}</span>
             </span>
@@ -197,9 +193,8 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
                 setManualSearchQuery(currentTrack?.title || '');
                 setIsManualSearchOpen(true);
               }}
-              className={`text-[11px] font-bold flex items-center gap-1.5 hover:underline ${
-                isDark ? 'text-zinc-300' : 'text-zinc-700'
-              }`}
+              className={`text-[11px] font-bold flex items-center gap-1.5 hover:underline ${isDark ? 'text-zinc-300' : 'text-zinc-700'
+                }`}
             >
               <Search className="w-3 h-3" />
               <span>Search manually</span>
@@ -208,21 +203,18 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
         )}
 
         {/* Drawer Header */}
-        <div className={`flex items-center justify-between py-3 border-b shrink-0 ${
-          isDark ? 'border-zinc-800' : 'border-zinc-200'
-        }`}>
+        <div className={`flex items-center justify-between py-3 border-b shrink-0 ${isDark ? 'border-zinc-800' : 'border-zinc-200'
+          }`}>
           <div className="flex items-center gap-2.5">
-            <div className={`p-2 rounded-xl border ${
-              isDark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-zinc-100 border-zinc-200 text-black'
-            }`}>
+            <div className={`p-2 rounded-xl border ${isDark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-zinc-100 border-zinc-200 text-black'
+              }`}>
               <Mic2 className="w-5 h-5" />
             </div>
             <div>
               <h3 className="text-base font-bold flex items-center gap-2">
                 <span>Lyrics</span>
-                <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-                  isDark ? 'bg-zinc-800 border-zinc-700 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-zinc-700'
-                }`}>
+                <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${isDark ? 'bg-zinc-800 border-zinc-700 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-zinc-700'
+                  }`}>
                   SYNC
                 </span>
               </h3>
@@ -236,11 +228,10 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
             {/* Live Karaoke Mode Vocal Remover Toggle */}
             <button
               onClick={toggleKaraoke}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-all ${
-                isKaraokeMode
-                  ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                  : isDark ? 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:text-white' : 'bg-zinc-100 text-zinc-700 border-zinc-200 hover:text-black'
-              }`}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-all ${isKaraokeMode
+                ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+                : isDark ? 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:text-white' : 'bg-zinc-100 text-zinc-700 border-zinc-200 hover:text-black'
+                }`}
               title="Cancel Lead Vocals (Real-Time Vocal Remover)"
             >
               <Mic2 className="w-3.5 h-3.5" />
@@ -251,9 +242,8 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
             {onOpenLyricCard && (
               <button
                 onClick={() => onOpenLyricCard(activeLineIndex >= 0 ? activeLineIndex : 0)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm hover:scale-105 active:scale-95 transition-all ${
-                  isDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'
-                }`}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm hover:scale-105 active:scale-95 transition-all ${isDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'
+                  }`}
                 title="Generate 9:16 Story Card for WhatsApp / Instagram"
               >
                 <Camera className="w-3.5 h-3.5" />
@@ -263,9 +253,8 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
 
             <button
               onClick={onClose}
-              className={`p-2 rounded-xl transition-colors ${
-                isDark ? 'text-zinc-400 hover:text-white hover:bg-zinc-900' : 'text-zinc-600 hover:text-black hover:bg-zinc-100'
-              }`}
+              className={`p-2 rounded-xl transition-colors ${isDark ? 'text-zinc-400 hover:text-white hover:bg-zinc-900' : 'text-zinc-600 hover:text-black hover:bg-zinc-100'
+                }`}
             >
               <X className="w-5 h-5" />
             </button>
@@ -273,9 +262,9 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
         </div>
 
         {/* Lyrics Scrollable Body */}
-        <div 
+        <div
           ref={scrollContainerRef}
-          className="flex-1 overflow-y-auto py-4 space-y-2 pr-1 scroll-smooth"
+          className="flex-1 overflow-y-auto overscroll-contain py-4 space-y-2 pr-1 pb-20 scroll-smooth"
         >
           {lyricsList.length === 0 ? (
             <div className={`text-center py-20 text-sm ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}>
@@ -289,26 +278,24 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
                   key={idx}
                   ref={isActive ? activeLineRef : null}
                   onClick={() => !isEditMode && seek(line.time)}
-                  className={`transition-all duration-300 rounded-xl p-3 cursor-pointer ${
-                    isActive && !isEditMode
-                      ? isDark 
-                        ? 'bg-zinc-900 border-l-4 border-white pl-4' 
-                        : 'bg-zinc-100 border-l-4 border-black pl-4'
-                      : isDark ? 'hover:bg-zinc-900/50' : 'hover:bg-zinc-50'
-                  }`}
+                  className={`transition-all duration-300 rounded-xl p-3 cursor-pointer ${isActive && !isEditMode
+                    ? isDark
+                      ? 'bg-zinc-900 border-l-4 border-white pl-4'
+                      : 'bg-zinc-100 border-l-4 border-black pl-4'
+                    : isDark ? 'hover:bg-zinc-900/50' : 'hover:bg-zinc-50'
+                    }`}
                 >
                   <div className="flex items-center justify-between group">
                     <div className="flex-1 pr-3">
                       <p
-                        className={`text-base sm:text-lg font-bold transition-all leading-relaxed ${
-                          isActive
-                            ? isDark
-                              ? 'text-white font-black text-xl sm:text-2xl drop-shadow'
-                              : 'text-black font-black text-xl sm:text-2xl'
-                            : isDark
-                              ? 'text-zinc-500 hover:text-zinc-300'
-                              : 'text-zinc-400 hover:text-zinc-600'
-                        }`}
+                        className={`text-base sm:text-lg font-bold transition-all leading-relaxed ${isActive
+                          ? isDark
+                            ? 'text-white font-black text-xl sm:text-2xl drop-shadow'
+                            : 'text-black font-black text-xl sm:text-2xl'
+                          : isDark
+                            ? 'text-zinc-500 hover:text-zinc-300'
+                            : 'text-zinc-400 hover:text-zinc-600'
+                          }`}
                       >
                         {line.text}
                       </p>
@@ -323,9 +310,8 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
                           e.stopPropagation();
                           onOpenLyricCard(idx);
                         }}
-                        className={`p-2 rounded-xl opacity-0 group-hover:opacity-100 transition-all shrink-0 ${
-                          isDark ? 'text-zinc-400 hover:text-white hover:bg-zinc-800' : 'text-zinc-600 hover:text-black hover:bg-zinc-200'
-                        }`}
+                        className={`p-2 rounded-xl opacity-0 group-hover:opacity-100 transition-all shrink-0 ${isDark ? 'text-zinc-400 hover:text-white hover:bg-zinc-800' : 'text-zinc-600 hover:text-black hover:bg-zinc-200'
+                          }`}
                         title="Generate story card for this line"
                       >
                         <Camera className="w-4 h-4" />
@@ -339,9 +325,8 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
         </div>
 
         {/* Footer info */}
-        <div className={`pt-3 border-t text-[11px] flex items-center justify-between shrink-0 ${
-          isDark ? 'border-zinc-800 text-zinc-500' : 'border-zinc-200 text-zinc-500'
-        }`}>
+        <div className={`pt-3 border-t text-[11px] flex items-center justify-between shrink-0 ${isDark ? 'border-zinc-800 text-zinc-500' : 'border-zinc-200 text-zinc-500'
+          }`}>
           <span>Click any line to seek instantly</span>
           <span className="font-mono font-bold">Auto-Scroll Active</span>
         </div>
