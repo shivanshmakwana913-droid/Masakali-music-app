@@ -505,29 +505,49 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+function phoneticNormalize(str = '') {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/aa/g, 'a')
+    .replace(/ee/g, 'i')
+    .replace(/oo/g, 'u')
+    .replace(/ph/g, 'f')
+    .replace(/sh/g, 's')
+    .replace(/kh/g, 'k')
+    .replace(/gh/g, 'g')
+    .replace(/bh/g, 'b')
+    .replace(/th/g, 't')
+    .replace(/dh/g, 'd')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+async function fetchYouTubeSuggestList(query, timeoutMs = 1500) {
+  try {
+    const gUrl = `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${encodeURIComponent(query)}`;
+    const gRes = await fetch(gUrl, { signal: AbortSignal.timeout(timeoutMs) });
+    if (gRes.ok) {
+      const gData = await gRes.json();
+      if (Array.isArray(gData?.[1])) {
+        return gData[1].map((s) => String(s || '').trim()).filter(Boolean);
+      }
+    }
+  } catch (_) {}
+  return [];
+}
+
 // 2. Smart Search Suggestions & Typo / Hinglish Correction (/api/suggest)
-// Ultra-fast Google Suggestion API (50ms response, zero cloud IP restrictions)
+// Ultra-fast Google/YouTube Suggestion API (50ms response, zero cloud IP restrictions)
 app.get('/api/suggest', async (req, res) => {
   const query = req.query.q;
   if (!query || !query.trim()) {
     return res.json({ query: '', suggestions: [] });
   }
 
-  try {
-    const gUrl = `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${encodeURIComponent(query)}`;
-    const gRes = await fetch(gUrl, { signal: AbortSignal.timeout(1800) });
-    if (gRes.ok) {
-      const gData = await gRes.json();
-      if (Array.isArray(gData?.[1]) && gData[1].length > 0) {
-        return res.json({
-          query,
-          suggestions: gData[1].slice(0, 8)
-        });
-      }
-    }
-  } catch (_) {}
-
-  res.json({ query, suggestions: [] });
+  const list = await fetchYouTubeSuggestList(query.trim(), 1500);
+  res.json({
+    query: query.trim(),
+    suggestions: list.slice(0, 5)
+  });
 });
 
 // Helper to normalize raw YouTube Music / Innertube search items into standard Masakali tracks
@@ -609,12 +629,30 @@ app.get('/api/search', async (req, res) => {
   const cleanQuery = query.trim();
   let tracks = [];
   let correctedQuery = null;
+  let effectiveQuery = cleanQuery;
+
+  // Smart Spelling Auto-Correction & YouTube Suggest Query Expander (1.5s timeout)
+  const wantsVariantCheck = /\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore|sanam)\b/i.test(cleanQuery);
+  try {
+    const suggestions = await fetchYouTubeSuggestList(cleanQuery, 1500);
+    const cleanSug = suggestions.find((s) => {
+      const sl = s.toLowerCase();
+      if (!wantsVariantCheck && /\b(lofi|lo-fi|slowed|reverb|remix|cover|mashup|8d|karaoke|status|ringtone|lyrics)\b/i.test(sl)) {
+        return false;
+      }
+      return sl !== cleanQuery.toLowerCase();
+    });
+    if (cleanSug) {
+      correctedQuery = cleanSug;
+      effectiveQuery = cleanSug;
+    }
+  } catch (_) {}
 
   // Tier 1: YouTube Music with strict 2.2-second timeout (prevents cloud IP hang)
   try {
     const client = await getYouTubeClient();
     if (client?.music && typeof client.music.search === 'function') {
-      const musicPromise = client.music.search(cleanQuery, { type: 'song' });
+      const musicPromise = client.music.search(effectiveQuery, { type: 'song' });
       const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('YT search timeout')), 2200));
       const musicRes = await Promise.race([musicPromise, timeoutPromise]);
       const rawItems = musicRes.songs?.contents || musicRes.contents?.[0]?.contents || [];
@@ -623,14 +661,17 @@ app.get('/api/search', async (req, res) => {
       }
     }
   } catch (ytErr) {
-    console.warn(`[Search] YouTube search bypassed/timeout for "${cleanQuery}":`, ytErr.message);
+    console.warn(`[Search] YouTube search bypassed/timeout for "${effectiveQuery}":`, ytErr.message);
   }
 
   // Tier 2: JioSaavn Search (Instant ~120ms, 100% reliable on Render/Cloud IPs)
   if (tracks.length === 0) {
-    console.log(`[Search] Falling back to JioSaavn for "${cleanQuery}"...`);
+    console.log(`[Search] Falling back to JioSaavn for "${effectiveQuery}"...`);
     try {
-      tracks = await searchJioSaavn(cleanQuery, req);
+      tracks = await searchJioSaavn(effectiveQuery, req);
+      if (tracks.length === 0 && effectiveQuery !== cleanQuery) {
+        tracks = await searchJioSaavn(cleanQuery, req);
+      }
     } catch (jErr) {
       console.warn('JioSaavn search error:', jErr.message);
     }
@@ -638,9 +679,9 @@ app.get('/api/search', async (req, res) => {
 
   // Tier 3: Piped Public API Mirrors
   if (tracks.length === 0) {
-    console.log(`[Search] Falling back to Piped mirrors for "${cleanQuery}"...`);
+    console.log(`[Search] Falling back to Piped mirrors for "${effectiveQuery}"...`);
     try {
-      tracks = await searchPipedMirrors(cleanQuery, req);
+      tracks = await searchPipedMirrors(effectiveQuery, req);
     } catch (pErr) {
       console.warn('Piped search error:', pErr.message);
     }
@@ -650,9 +691,11 @@ app.get('/api/search', async (req, res) => {
   const wantsVariant = /\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore|sanam)\b/i.test(cleanQuery);
   tracks = tracks.filter((t) => !isJunkOrShortTrack(t, wantsVariant));
 
-  // Smart Original-Track Ranking Scorer: rank true original soundtrack/playback releases #1, penalize covers & variants
+  // Smart Original-Track + Phonetic Fuzzy Ranking Scorer
   if (!wantsVariant && tracks.length > 1) {
-    const normQuery = cleanQuery.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const normQuery = effectiveQuery.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const phonQuery = phoneticNormalize(cleanQuery);
+    const phonEffQuery = phoneticNormalize(effectiveQuery);
     const variantRegex = /\b(cover|reprise|unplugged|lofi|lo-fi|slowed|reverb|remix|hip\s*hop\s*mix|mashup|version|karaoke|instrumental|8d|sped up|nightcore)\b/i;
     const coverBandRegex = /\b(sanam)\b/i;
     const compilationRegex = /\b(best of bollywood|world music day|trending love songs|1 min insta|viral mix|jukebox|top hits|evergreen hits|nonstop|non-stop|compilation|playlist|collection|hits of)\b/i;
@@ -666,6 +709,8 @@ app.get('/api/search', async (req, res) => {
         const artistLower = String(t.artist || '').toLowerCase();
         const albumLower = String(t.album || '').toLowerCase();
         const normTitle = titleLower.replace(/[^a-z0-9]/g, '');
+        const phonTitle = phoneticNormalize(t.title);
+        const phonCombined = `${phonTitle}${phoneticNormalize(t.artist)}`;
         let score = Math.max(0, 25 - idx); // Preserve base relevance
 
         if (
@@ -679,6 +724,13 @@ app.get('/api/search', async (req, res) => {
         } else if (compilationRegex.test(albumLower) || compilationRegex.test(titleLower)) {
           score -= 55;
         } else {
+          // Phonetic / Hinglish fuzzy match boost (+55)
+          if (
+            (phonQuery && (phonTitle === phonQuery || phonTitle.includes(phonQuery) || phonCombined.includes(phonQuery))) ||
+            (phonEffQuery && (phonTitle === phonEffQuery || phonTitle.includes(phonEffQuery)))
+          ) {
+            score += 55;
+          }
           // Strong boost (+60) for original soundtrack, official labels, or original playback singers
           if (
             soundtrackRegex.test(titleLower) ||

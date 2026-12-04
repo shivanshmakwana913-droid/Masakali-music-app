@@ -69,7 +69,7 @@ export function saveUserTaste(taste) {
       }
     }
     localStorage.setItem(STORAGE_KEY_AFFINITY, JSON.stringify(map));
-  } catch (_) {}
+  } catch (_) { }
   return clean;
 }
 
@@ -103,7 +103,7 @@ export function recordArtistAffinity(track, delta) {
       map[artist] = Math.max(-40, Math.min(100, current + delta));
     }
     localStorage.setItem(STORAGE_KEY_AFFINITY, JSON.stringify(map));
-  } catch (_) {}
+  } catch (_) { }
 }
 
 /** +4 affinity when user searches an artist/query */
@@ -116,7 +116,7 @@ export function recordSearchArtistAffinity(queryStr) {
     const current = Number(map[clean] || 0);
     map[clean] = Math.max(-40, Math.min(100, current + 4));
     localStorage.setItem(STORAGE_KEY_AFFINITY, JSON.stringify(map));
-  } catch (_) {}
+  } catch (_) { }
 }
 
 /**
@@ -148,10 +148,16 @@ export function getTopAffinityArtists(limit = 5) {
  */
 export function getTimeOfDayMood() {
   const hour = new Date().getHours();
-  if (hour >= 5 && hour < 11) return { label: 'Morning Fresh', keyword: 'morning fresh acoustic' };
-  if (hour >= 11 && hour < 17) return { label: 'Afternoon Groove', keyword: 'upbeat hits' };
-  if (hour >= 17 && hour < 22) return { label: 'Evening Chill', keyword: 'evening chill romantic' };
-  return { label: 'Late Night Vibe', keyword: 'late night lofi chill' };
+  if (hour >= 5 && hour < 12) {
+    return { label: 'Morning Serenity', keyword: 'acoustic peaceful devotional melodies' };
+  }
+  if (hour >= 12 && hour < 18) {
+    return { label: 'Afternoon Focus & Flow', keyword: 'chill indie feel good hits' };
+  }
+  if (hour >= 18 && hour < 22) {
+    return { label: 'Evening Unwind', keyword: 'romantic trending evergreen favorites' };
+  }
+  return { label: 'Late Night Drive', keyword: 'lofi slowed soulful ballads' };
 }
 
 /**
@@ -187,14 +193,14 @@ export function buildPersonalizedHomeQueries() {
   let lastSeed = '';
   try {
     lastSeed = sessionStorage.getItem('last_home_seed') || '';
-  } catch (_) {}
+  } catch (_) { }
 
   const freshSpotlightPool = spotlightPool.filter((q) => q !== lastSeed);
   const spotlightQuery = pickRandom(freshSpotlightPool.length > 0 ? freshSpotlightPool : spotlightPool);
 
   try {
     sessionStorage.setItem('last_home_seed', spotlightQuery);
-  } catch (_) {}
+  } catch (_) { }
 
   const primaryArtist = topArtists.length > 0 ? pickRandom(topArtists.slice(0, 4)) : 'Arijit Singh';
   const secondaryArtist = topArtists.length > 1
@@ -292,7 +298,7 @@ export function getRecentPlayedIds(extraIds = [], limit = MAX_RECENT_EXCLUSIONS)
         }
       }
     }
-  } catch (_) {}
+  } catch (_) { }
 
   try {
     const rawHist = localStorage.getItem(STORAGE_KEY_HISTORY);
@@ -305,7 +311,7 @@ export function getRecentPlayedIds(extraIds = [], limit = MAX_RECENT_EXCLUSIONS)
         }
       }
     }
-  } catch (_) {}
+  } catch (_) { }
 
   return new Set(ids);
 }

@@ -20,7 +20,8 @@ import {
   syncRoomState,
   API_BASE,
   getHighResThumbnail,
-  handleCoverImageError
+  handleCoverImageError,
+  predictiveWarmTrack
 } from '../services/musicApi';
 import { extractCoverGlowColor } from '../utils/colorExtractor';
 import { getAllOfflineTracks } from '../utils/offlineStorage';
@@ -281,13 +282,27 @@ export default function PlayerApp() {
     );
   };
 
-  // Greeting based on time of day
+  // Greeting + Time-of-Day dynamic mood context
   const greeting = useMemo(() => {
     const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 18) return 'Good afternoon';
-    return 'Good evening';
+    if (hour >= 5 && hour < 12) return 'Good morning • Morning Serenity';
+    if (hour >= 12 && hour < 18) return 'Good afternoon • Afternoon Focus & Flow';
+    if (hour >= 18 && hour < 22) return 'Good evening • Evening Unwind';
+    return 'Late Night Drive';
   }, []);
+
+  // Load recent session for the one-tap "Continue Listening" pill
+  const [resumeSession, setResumeSession] = useState(() => {
+    try {
+      const raw = localStorage.getItem('masakali_session');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed?.track?.id && (!parsed.savedAt || Date.now() - parsed.savedAt < 3600000)) {
+        return parsed;
+      }
+    } catch (_) {}
+    return null;
+  });
 
   // Listen Together Room Handlers & Real-Time SSE Sync
   const handleCreateRoom = async () => {
@@ -667,14 +682,14 @@ export default function PlayerApp() {
       return;
     }
 
-    // Fetch search suggestions quickly
+    // Fetch search suggestions quickly (200ms debounce)
     if (suggestionDebounceRef.current) clearTimeout(suggestionDebounceRef.current);
     suggestionDebounceRef.current = setTimeout(async () => {
       if (searchQuery.trim().length >= 2) {
         const sugs = await fetchSearchSuggestions(searchQuery.trim());
         setSearchSuggestions(sugs);
       }
-    }, 150);
+    }, 200);
 
     // Debounce full music search
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
@@ -910,6 +925,8 @@ export default function PlayerApp() {
       <div
         key={rowKey}
         {...getRowSwipeHandlers(rowKey, track)}
+        onPointerEnter={() => predictiveWarmTrack(track.id)}
+        onTouchStart={() => predictiveWarmTrack(track.id)}
         onClick={() => {
           triggerHaptic(10);
           if (searchQuery.trim()) saveRecentSearch(searchQuery.trim());
@@ -1237,6 +1254,67 @@ export default function PlayerApp() {
                   </section>
                 )}
 
+                {/* 1b. One-Tap "Continue Listening" Pill */}
+                {resumeSession?.track?.id && !(engine.isPlaying && currentTrack?.id === resumeSession.track.id) && (
+                  <div
+                    onPointerEnter={() => predictiveWarmTrack(resumeSession.track.id)}
+                    onTouchStart={() => predictiveWarmTrack(resumeSession.track.id)}
+                    onClick={() => {
+                      triggerHaptic(10);
+                      const targetTrack = resumeSession.track;
+                      const targetSec = Number(resumeSession.currentTime || 0);
+                      playTrack(targetTrack);
+                      if (targetSec > 1) {
+                        setTimeout(() => engine.seek(targetSec), 450);
+                      }
+                      setResumeSession(null);
+                    }}
+                    className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl border backdrop-blur-md cursor-pointer transition-all active:scale-[0.99] ${
+                      isDark
+                        ? 'bg-zinc-900/75 border-white/10 hover:bg-zinc-900 text-white'
+                        : 'bg-white/85 border-zinc-200 hover:bg-zinc-50 text-zinc-950 shadow-sm'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <img
+                        src={getHighResThumbnail(resumeSession.track.cover, resumeSession.track.id)}
+                        alt={resumeSession.track.title}
+                        onError={handleCoverImageError}
+                        className="w-10 h-10 rounded-xl object-cover shrink-0 border border-white/10"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className={`text-[10px] font-bold uppercase tracking-wider ${
+                            isDark ? 'text-zinc-400' : 'text-zinc-500'
+                          }`}>
+                            Continue Listening
+                          </span>
+                          {Number(resumeSession.currentTime) > 0 && (
+                            <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
+                              isDark ? 'bg-white/10 text-zinc-300' : 'bg-zinc-100 text-zinc-700'
+                            }`}>
+                              {engine.formatTime(resumeSession.currentTime)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs sm:text-sm font-bold truncate mt-0.5">
+                          {resumeSession.track.title}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      aria-label="Resume track"
+                      className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-transform hover:scale-105 active:scale-95 ${
+                        isDark ? 'bg-white text-black' : 'bg-black text-white'
+                      }`}
+                    >
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    </button>
+                  </div>
+                )}
+
                 {/* 2. Tactile Mood Pills (Clean Horizontal Strip) */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
                   {MOOD_CHIPS.map((chip) => {
@@ -1331,6 +1409,8 @@ export default function PlayerApp() {
                       {personalizedFeed.artistRow.slice(0, 8).map((track, idx) => (
                         <div
                           key={`pers-artist-${track.id}-${idx}`}
+                          onPointerEnter={() => predictiveWarmTrack(track.id)}
+                          onTouchStart={() => predictiveWarmTrack(track.id)}
                           onClick={() => {
                             triggerHaptic(10);
                             playTrack(track);
@@ -1370,6 +1450,8 @@ export default function PlayerApp() {
                       {personalizedFeed.languageRow.slice(0, 8).map((track, idx) => (
                         <div
                           key={`pers-lang-${track.id}-${idx}`}
+                          onPointerEnter={() => predictiveWarmTrack(track.id)}
+                          onTouchStart={() => predictiveWarmTrack(track.id)}
                           onClick={() => {
                             triggerHaptic(10);
                             playTrack(track);
@@ -1460,6 +1542,8 @@ export default function PlayerApp() {
                           <div
                             key={rowKey}
                             {...getRowSwipeHandlers(rowKey, t)}
+                            onPointerEnter={() => predictiveWarmTrack(t.id)}
+                            onTouchStart={() => predictiveWarmTrack(t.id)}
                             onClick={() => {
                               triggerHaptic(10);
                               playTrack(t);
@@ -1592,7 +1676,7 @@ export default function PlayerApp() {
                 {/* Smart Search Suggestion Pills */}
                 {searchSuggestions.length > 0 && (
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none pt-0.5">
-                    {searchSuggestions.slice(0, 6).map((sug, i) => (
+                    {searchSuggestions.slice(0, 5).map((sug, i) => (
                       <button
                         key={`sug-${sug}-${i}`}
                         onClick={() => {

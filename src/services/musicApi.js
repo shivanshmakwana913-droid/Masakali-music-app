@@ -467,3 +467,23 @@ export async function warmTrack(videoId) {
     }).catch(() => {});
   } catch (_) {}
 }
+
+const predictivelyWarmedIds = new Set();
+let predictiveWarmTimer = null;
+
+/**
+ * Zero-Wait Predictive Pre-Loading: 150ms debounced hover/touch stream warming.
+ * Never warms the same track ID twice in a session.
+ */
+export function predictiveWarmTrack(videoId) {
+  if (!videoId || typeof videoId !== 'string') return;
+  if (videoId.startsWith('track-') || videoId.startsWith('local-') || predictivelyWarmedIds.has(videoId)) {
+    return;
+  }
+  if (predictiveWarmTimer) clearTimeout(predictiveWarmTimer);
+  predictiveWarmTimer = setTimeout(() => {
+    if (predictivelyWarmedIds.has(videoId)) return;
+    predictivelyWarmedIds.add(videoId);
+    warmTrack(videoId);
+  }, 150);
+}
