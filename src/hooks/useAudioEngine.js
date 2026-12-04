@@ -588,9 +588,9 @@ export function useAudioEngine(initialTracks = []) {
     setCurrentTrackIndex(targetIndex);
     crossfadedTrackIdRef.current = null;
 
-    // Clear old unrelated auto-queue items and populate freshly matched Up Next tracks when user picks a new song
+    // Clear old unrelated Up Next queue and populate freshly matched tracks when user taps a new song
     if (!options?.isAutoAdvance && autoPlayRadioRef.current && track?.id && !String(track.id).startsWith('local-')) {
-      setQueue((prev) => prev.filter((q) => !q.isAutoRadio && q.id !== track.id));
+      setQueue([]);
       const seq = ++radioFetchSeqRef.current;
       const excludeList = [...new Set([...playedHistoryIdsRef.current, track.id])].slice(-30);
 
@@ -601,10 +601,7 @@ export function useAudioEngine(initialTracks = []) {
             .filter((t) => t && t.id && t.id !== track.id)
             .slice(0, 12)
             .map((t) => ({ ...t, isAutoRadio: true }));
-          setQueue((prev) => {
-            const existingIds = new Set(prev.map((q) => q.id));
-            return [...prev, ...tagged.filter((t) => !existingIds.has(t.id))];
-          });
+          setQueue(tagged);
         })
         .catch(() => {});
     }
@@ -790,7 +787,7 @@ export function useAudioEngine(initialTracks = []) {
     return rankNextTracks({
       currentTrack: baseTrack,
       candidates: mixCandidates || [],
-      trendingCandidates: trendingCacheRef.current,
+      trendingCandidates: (mixCandidates && mixCandidates.length > 0) ? [] : trendingCacheRef.current,
       recentIds: playedHistoryIdsRef.current,
       queueIds: queue.map((q) => q.id),
       songsSinceDiscovery: songsSinceDiscoveryRef.current,

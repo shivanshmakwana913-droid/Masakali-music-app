@@ -86,6 +86,19 @@ const lyricsMemoryCache = new Map();
 // Blocked keywords regex to eliminate full movies, trailers, teasers, episodes, and jukeboxes
 const BLOCKED_KEYWORDS_REGEX = /\b(full\s*movie|trailer|teaser|episode|jukebox|movie\s*scene)\b/i;
 
+// Junk / short / viral clip regex to eliminate 1-min clips, insta viral mixes, status videos, and mashups
+const JUNK_TRACK_REGEX = /\b(1\s*min(?:ute)?|insta\s*viral|viral\s*mix|trending\s*version|whatsapp\s*status|status\s*video|ringtone|short\s*version|30\s*sec(?:ond)?s?|mashup|tiktok\s*version|reels?\s*audio)\b/i;
+
+function isJunkOrShortTrack(track, allowVariant = false) {
+  if (!track) return true;
+  const title = String(track.title || '');
+  if (BLOCKED_KEYWORDS_REGEX.test(title)) return true;
+  if (!allowVariant && JUNK_TRACK_REGEX.test(title)) return true;
+  const dur = Number(track.duration || 0);
+  if (dur > 0 && dur < 90) return true;
+  return false;
+}
+
 /**
  * Fetch YouTube built-in Captions / TimedText or YouTube Music lyrics as a high-fidelity fallback
  */
@@ -615,8 +628,11 @@ app.get('/api/search', async (req, res) => {
     }
   }
 
-  // Smart Original-Track Ranking Scorer: rank official original tracks #1, demote lo-fi/slowed/covers unless explicitly requested
+  // Filter out junk viral clips, status videos, mashups, and < 90s tracks unless explicitly requested
   const wantsVariant = /\b(lofi|lo-fi|slowed|reverb|remix|cover|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore)\b/i.test(cleanQuery);
+  tracks = tracks.filter((t) => !isJunkOrShortTrack(t, wantsVariant));
+
+  // Smart Original-Track Ranking Scorer: rank official original tracks #1, demote lo-fi/slowed/covers unless explicitly requested
   if (!wantsVariant && tracks.length > 1) {
     const normQuery = cleanQuery.toLowerCase().replace(/[^a-z0-9]/g, '');
     const variantRegex = /\b(lofi|lo-fi|slowed|reverb|remix|cover|mashup|8d|instrumental|karaoke|sped up|nightcore)\b/i;
@@ -898,15 +914,15 @@ function analyzeTrackVibe(title = '', artist = '') {
     };
   }
 
-  // 4. Punjabi
-  if (/punjabi|sidhu moose|diljit dosanjh|ap dhillon|karan aujla|shubh|gurdas maan|ammy virk|jass manak|guru randhawa|hardy sandhu|b praak|jaani|parmish|gippy|babbu maan|talwiinder|sukha|cheema/i.test(combined)) {
+  // 4. Punjabi & Desi Hip-Hop
+  if (/punjabi|sidhu moose|moosewala|moose wala|diljit dosanjh|ap dhillon|karan aujla|aujla|shubh|gurdas maan|ammy virk|jass manak|guru randhawa|hardy sandhu|harrdy sandhu|b praak|jaani|parmish|gippy|babbu maan|talwiinder|sukha|cheema|ikky|navaan sandhu|arjan dhillon|prem dhillon|garry sandhu|jordan sandhu|mankirt aulakh|amrit maan|sharry mann|satinder sartaj|jazzy b|ranjit bawa|jassi gill|prabh gill|nimrat khaira|sunanda sharma/i.test(combined)) {
     return {
       mood: 'punjabi',
       language: 'punjabi',
       era: 'modern',
       primaryArtist,
-      query: primaryArtist ? `latest punjabi hit songs ${primaryArtist}` : 'latest punjabi hit songs',
-      rejectRegex: /\b(bhajan|aarti|bhojpuri|ghazal|90s retro)\b/i
+      query: primaryArtist ? `${primaryArtist} punjabi songs` : 'latest punjabi hit songs',
+      rejectRegex: /\b(bhajan|aarti|bhojpuri|ghazal|90s retro|arijit singh|shreya ghoshal|udit narayan|alka yagnik|kumar sanu|kishore kumar|lata mangeshkar|mohammed rafi|sonu nigam|jubin nautiyal|atif aslam|darshan raval|armaan malik|vishal mishra|mohit chauhan|jagjit singh|anuradha paudwal|sachet|jugraafiya|samjhawan)\b/i
     };
   }
 
@@ -1087,7 +1103,7 @@ app.get('/api/radio/:videoId', async (req, res) => {
       } catch (_) {}
     }
 
-    // 4. Strict Vibe Scoring, Genre Mismatch Rejection & Last-25 Exclusion
+    // 4. Strict Vibe Scoring, Language/Scene Lock, Junk Rejection & Last-25 Exclusion
     const seenIds = new Set(excludedSet);
     const seenTitles = new Set();
     const currentNormTitle = String(title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -1096,31 +1112,68 @@ app.get('/api/radio/:videoId', async (req, res) => {
     const primaryArtistLower = vibe.primaryArtist.toLowerCase();
     const ranked = [];
 
-    for (const { track, sourceBoost } of candidates) {
-      if (!track?.id || seenIds.has(track.id)) continue;
-      const normTitle = (track.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (normTitle && seenTitles.has(normTitle)) continue;
-
-      const textToCheck = `${track.title || ''} ${track.artist || ''} ${track.genre || ''}`;
-      if (vibe.rejectRegex && vibe.rejectRegex.test(textToCheck)) {
-        continue;
+    const isCompatibleVibe = (candVibe) => {
+      if (vibe.language === 'punjabi') {
+        return candVibe.mood === 'punjabi' || candVibe.mood === 'party' || candVibe.mood === 'general';
       }
-
-      seenIds.add(track.id);
-      if (normTitle) seenTitles.add(normTitle);
-
-      let score = sourceBoost;
-      if (primaryArtistLower && (track.artist || '').toLowerCase().includes(primaryArtistLower)) {
-        score += 30;
+      if (vibe.language === 'bhojpuri') {
+        return candVibe.mood === 'bhojpuri' || candVibe.mood === 'general';
       }
-      const candVibe = analyzeTrackVibe(track.title, track.artist);
-      if (candVibe.mood === vibe.mood) score += 20;
-      if (candVibe.era === vibe.era) score += 10;
-      if (candVibe.language === vibe.language) score += 10;
-      // Add subtle randomization so repeated seeds produce fresh non-repeating Up Next lists
-      score += Math.random() * 12;
+      if (vibe.language === 'english') {
+        return candVibe.mood === 'english_pop' || candVibe.mood === 'general';
+      }
+      if (vibe.mood === 'devotional') {
+        return candVibe.mood === 'devotional' || candVibe.mood === 'general';
+      }
+      if (vibe.mood === 'retro_90s' || vibe.mood === 'ghazal') {
+        return candVibe.mood === 'retro_90s' || candVibe.mood === 'ghazal' || candVibe.mood === 'general';
+      }
+      return true;
+    };
 
-      ranked.push({ track, score });
+    const scoreAndPushCandidates = (items) => {
+      for (const { track, sourceBoost } of items) {
+        if (!track?.id || seenIds.has(track.id)) continue;
+        if (isJunkOrShortTrack(track, false)) continue;
+
+        const normTitle = (track.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (normTitle && seenTitles.has(normTitle)) continue;
+
+        const textToCheck = `${track.title || ''} ${track.artist || ''} ${track.genre || ''}`;
+        if (vibe.rejectRegex && vibe.rejectRegex.test(textToCheck)) {
+          continue;
+        }
+
+        const candVibe = analyzeTrackVibe(track.title, track.artist);
+        if (!isCompatibleVibe(candVibe)) {
+          continue;
+        }
+
+        seenIds.add(track.id);
+        if (normTitle) seenTitles.add(normTitle);
+
+        let score = sourceBoost;
+        if (primaryArtistLower && (track.artist || '').toLowerCase().includes(primaryArtistLower)) {
+          score += 35;
+        }
+        if (candVibe.mood === vibe.mood) score += 25;
+        if (candVibe.era === vibe.era) score += 10;
+        if (candVibe.language === vibe.language) score += 15;
+        // Add subtle randomization so repeated seeds produce fresh non-repeating Up Next lists
+        score += Math.random() * 10;
+
+        ranked.push({ track, score });
+      }
+    };
+
+    scoreAndPushCandidates(candidates);
+
+    // If strict language/vibe filtering left fewer than 8 tracks, fetch targeted JioSaavn tracks
+    if (ranked.length < 8) {
+      try {
+        const jioTracks = await searchJioSaavn(vibe.query || `${vibe.primaryArtist} songs` || title, req);
+        scoreAndPushCandidates(jioTracks.map((jt) => ({ track: jt, sourceBoost: 14 })));
+      } catch (_) {}
     }
 
     ranked.sort((a, b) => b.score - a.score);
