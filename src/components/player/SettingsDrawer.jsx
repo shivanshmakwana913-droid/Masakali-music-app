@@ -438,40 +438,51 @@ export default function SettingsDrawer({
                   <h4 className={`text-xs sm:text-sm font-black tracking-tight leading-snug ${
                     isDark ? 'text-white' : 'text-zinc-950'
                   }`}>
-                    How I Built a Free, Spotify-Style &ldquo;Up Next&rdquo; Recommendation Engine Using AI
+                    How I Built Masakali: A ₹0 Ad-Free Music Streaming &amp; Audio Studio Under 1MB
                   </h4>
 
                   <p className="opacity-85">
-                    One of the best parts of Spotify and YouTube Music is what happens the second your song ends: the next track matches your exact mood, language, and energy. I wanted that same effortless auto-play experience—without paying for expensive recommendation APIs or hosting heavy ML servers.
+                    Most modern music apps lock basic controls behind subscriptions, flood listeners with ads, or ship bloated 50MB+ bundles. I built <strong>Masakali 🕊️</strong> solo with one goal: deliver a complete, pro-grade music streaming &amp; audio engineering experience for <strong>₹0</strong> in under <strong>1MB</strong>.
                   </p>
 
                   <div className="space-y-1">
-                    <p className="font-bold">The Challenge</p>
+                    <p className="font-bold">1. Zero-Wait Streaming &amp; Phonetic Hinglish Search</p>
                     <p className="opacity-85">
-                      Restricted third-party APIs and costly vector databases push indie developers toward smarter, zero-budget architectures. Our goal was an engine that costs <strong>₹0/month</strong>, works offline, and reacts in real time.
+                      Even misspelled or partial searches (like &ldquo;kesriya&rdquo; or &ldquo;arjith sing&rdquo;) auto-correct via live 200ms autocomplete pills and phonetic fuzzy ranking so the true original track ranks #1. Hovering or touching any song card pre-warms the audio stream in 150ms for instant playback, backed by an 8-second stall watchdog.
                     </p>
                   </div>
 
                   <div className="space-y-1">
-                    <p className="font-bold">The 3-Step Hybrid Logic</p>
-                    <ul className="list-disc pl-4 space-y-1 opacity-85">
-                      <li><strong>Metadata &amp; Vibe Matching:</strong> Extracts primary/featured artists, regional scenes (Punjabi, Hindi, 90s, Bhakti, English), and mood tags locally in &lt;1ms while blocking same-song covers or remixes.</li>
-                      <li><strong>Community Data Enrichment:</strong> Pairs free radio candidates with optional Last.fm <code className="font-mono">track.getSimilar</code> signals, falling back cleanly if offline.</li>
-                      <li><strong>Real-Time Skip Reinforcement:</strong> Skipping within <strong>15 seconds</strong> penalizes that artist (-25) and mood tags (-15) and re-ranks Up Next immediately; liking or finishing (&ge;75%) boosts similar vibes (+20 / +15).</li>
-                    </ul>
+                    <p className="font-bold">2. Zero-Cost Real-Time &ldquo;Up Next&rdquo; Engine</p>
+                    <p className="opacity-85">
+                      Instead of paid ML APIs, Masakali runs a hybrid scoring engine in the browser with strict regional/language locking and core-title deduplication. Skipping a song under <strong>15 seconds</strong> penalizes its artist (-25) and mood tags (-15) and re-ranks Up Next live; liking or finishing boosts similar vibes.
+                    </p>
                   </div>
 
                   <pre className={`p-2.5 rounded-lg border font-mono text-[10px] overflow-x-auto ${
                     isDark ? 'bg-zinc-950 border-zinc-800 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-800'
-                  }`}>{`// Weighted Scoring Formula
-score = sameArtist(50) + sameGenre(30)
+                  }`}>{`score = sameArtist(50) + sameGenre(30)
       + sameLanguage(25) + sharedTags * 15
       + sessionRLWeights + random(0..10);`}</pre>
 
                   <div className="space-y-1">
-                    <p className="font-bold">Key Takeaways</p>
+                    <p className="font-bold">3. Built-In Web Audio DSP Studio</p>
                     <p className="opacity-85">
-                      Transparent heuristics + live session feedback (&lt;15s skip penalties &amp; background pre-warming) deliver instant, personalized auto-play on zero budget.
+                      Inside the player, a full Web Audio pipeline powers a <strong>10-Band Equalizer</strong> with presets, <strong>Slowed + Reverb</strong>, <strong>8D Spatial Audio</strong>, <strong>Live Karaoke Vocal Remover</strong>, <strong>Auto-Volume Leveler</strong>, <strong>Rain &amp; Vinyl Ambience</strong>, and <strong>Bass Haptics</strong>.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="font-bold">4. 30s Ringtone Clipper, Synced Lyrics &amp; Listen Together</p>
+                    <p className="opacity-85">
+                      Cut and export a <strong>30-second WAV ringtone</strong> with your active studio effects baked in, follow artist-verified <strong>Synced Karaoke Lyrics</strong>, generate 9:16 Lyric Story Cards, sync playback with friends via 4-digit <strong>Listen Together</strong> rooms, save tracks to your offline vault, and resume anytime with 1-hour session memory.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="font-bold">Key Takeaway</p>
+                    <p className="opacity-85">
+                      You don&rsquo;t need expensive cloud APIs or heavy frameworks to build a world-class music app—clean browser APIs, smart scoring, and fast feedback loops can fly completely free.
                     </p>
                   </div>
                 </article>
