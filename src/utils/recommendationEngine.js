@@ -263,34 +263,35 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
     const candArtists = extractArtists(cand.artist);
     const candTags = extractTrackTags(cand);
 
-    // 1. Artist & Collaboration Affinity (35% weight -> up to 35 pts)
+    // 1. Same Artist & Collaboration Affinity (+50 same artist, +15 shared collab)
     let artistScore = 0;
     if (seedPrimary && candArtists.some((a) => a === seedPrimary || a.includes(seedPrimary) || seedPrimary.includes(a))) {
-      artistScore += 25;
+      artistScore += 50;
+    } else if (candArtists.some((a) => seedArtists.slice(1).includes(a))) {
+      artistScore += 15;
     }
-    const sharedCollab = candArtists.some((a) => seedArtists.slice(1).includes(a));
-    if (sharedCollab) artistScore += 10;
     if (tasteArtists.some((ta) => candArtists.some((ca) => ca.includes(ta) || ta.includes(ca)))) {
-      artistScore = Math.min(35, artistScore + 10);
+      artistScore += 10;
     }
 
-    // 2. Genre, Mood & Vibe Tags (30% weight -> up to 30 pts)
+    // 2. Genre / Mood & Shared Vibe Tags (+30 same genre/mood, +15 per shared vibe tag)
     let vibeScore = 0;
+    if (seedTrack?.genre && cand.genre && String(seedTrack.genre).toLowerCase() === String(cand.genre).toLowerCase()) {
+      vibeScore += 30;
+    }
     if (seedTags.size > 0 && candTags.length > 0) {
       const overlap = candTags.filter((t) => seedTags.has(t)).length;
-      vibeScore += Math.min(24, overlap * 12);
-    } else if (seedTags.size === 0 && candTags.length === 0) {
-      vibeScore += 10;
+      vibeScore += overlap * 15;
     }
     if (tasteLangs.includes(candScene)) {
-      vibeScore = Math.min(30, vibeScore + 8);
+      vibeScore += 10;
     }
 
-    // 3. Language & Regional Lock (20% weight -> up to 20 pts)
-    let langScore = candScene === seedScene ? 20 : 6;
+    // 3. Language & Regional Lock (+25 same language)
+    const langScore = candScene === seedScene ? 25 : 0;
 
-    // 4. Real-Time Reinforcement Modifier (15% base + live session penalties/boosts)
-    let rlScore = 15;
+    // 4. Real-Time Reinforcement Modifier (live session skip/like weights + persistent affinity)
+    let rlScore = 0;
     for (const a of candArtists) {
       rlScore += Number(session.artistWeights[a] || 0);
       rlScore += Math.min(15, Number(persistentAffinity[a] || 0));
@@ -299,7 +300,8 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
       rlScore += Number(session.tagWeights[t] || 0);
     }
 
-    const jitter = Math.random() * 4;
+    // 5. +0 to +10 random variance so queues stay fresh
+    const jitter = Math.random() * 10;
     const totalScore = artistScore + vibeScore + langScore + rlScore + jitter;
     scored.push({ track: cand, score: totalScore });
   }
