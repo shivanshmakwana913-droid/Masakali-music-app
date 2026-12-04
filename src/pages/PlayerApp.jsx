@@ -14,6 +14,11 @@ import {
   fetchTrendingMusic,
   wakeUpBackend,
   fetchSearchSuggestions,
+  generateMoodMix,
+  createSyncRoom,
+  getSyncRoom,
+  syncRoomState,
+  API_BASE,
   getHighResThumbnail,
   handleCoverImageError
 } from '../services/musicApi';
@@ -25,6 +30,7 @@ import {
   clearListeningHistory
 } from '../utils/musicStats';
 import { recordLikeOrRingtone } from '../utils/nextSongAlgo';
+import { triggerHaptic } from '../utils/haptics';
 import Sidebar from '../components/player/Sidebar';
 import MobileTabBar from '../components/player/MobileTabBar';
 import MiniPlayer from '../components/player/MiniPlayer';
@@ -38,6 +44,7 @@ import LyricStatusCardModal from '../components/player/LyricStatusCardModal';
 import SupportDevModal from '../components/player/SupportDevModal';
 import ListeningStatsModal from '../components/player/ListeningStatsModal';
 import DownloadAppModal from '../components/player/DownloadAppModal';
+import ListenTogetherModal from '../components/player/ListenTogetherModal';
 import SettingsDrawer from '../components/player/SettingsDrawer';
 import MasakaliLogo from '../components/common/MasakaliLogo';
 import MasakaliHeader from '../components/common/MasakaliHeader';
@@ -132,9 +139,27 @@ export default function PlayerApp() {
   const [offlineTracksList, setOfflineTracksList] = useState([]);
   const [listeningHistory, setListeningHistory] = useState(() => getListeningHistory());
 
-  // Support Developer & Listening Stats Modal States
+  // Support Developer, Listening Stats, Listen Together & Mood Mix States
   const [isSupportModalOpen, setIsSupportModalOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
+  const [isListenTogetherOpen, setIsListenTogetherOpen] = useState(false);
+  const [roomCode, setRoomCode] = useState(null);
+  const [isSyncingRoom, setIsSyncingRoom] = useState(false);
+  const [moodPrompt, setMoodPrompt] = useState('');
+  const [isGeneratingMoodMix, setIsGeneratingMoodMix] = useState(false);
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+  const [recentSearches, setRecentSearches] = useState(() => {
+    try {
+      const saved = localStorage.getItem('as_music_recent_searches');
+      return saved ? JSON.parse(saved) : [];
+    } catch (_) {
+      return [];
+    }
+  });
+  const [swipeRow, setSwipeRow] = useState({ key: null, dx: 0 });
+  const swipeStartRef = useRef({ key: null, x: 0, y: 0 });
+  const clientIdRef = useRef(`u-${Math.random().toString(36).slice(2, 9)}`);
+  const isRemoteSyncRef = useRef(false);
 
   // PWA & Native App Installation
   const { canInstall, isInstalled, isIOS, isAndroid, promptInstall } = useInstallPrompt();
@@ -144,6 +169,7 @@ export default function PlayerApp() {
   useBackNavigation({
     views: [
       { id: 'support', isOpen: isSupportModalOpen, close: () => setIsSupportModalOpen(false) },
+      { id: 'listen-together', isOpen: isListenTogetherOpen, close: () => setIsListenTogetherOpen(false) },
       { id: 'download', isOpen: isDownloadModalOpen, close: () => setIsDownloadModalOpen(false) },
       { id: 'stats', isOpen: isStatsOpen, close: () => setIsStatsOpen(false) },
       { id: 'lyric-card', isOpen: isLyricCardOpen, close: () => setIsLyricCardOpen(false) },
@@ -192,6 +218,7 @@ export default function PlayerApp() {
   }, [likedTrackIds]);
 
   const toggleLike = (trackId) => {
+    triggerHaptic(10);
     const isAdding = !likedTrackIds.includes(trackId);
     if (isAdding) {
       const pool = [
@@ -217,6 +244,202 @@ export default function PlayerApp() {
     if (hour < 18) return 'Good afternoon';
     return 'Good evening';
   }, []);
+
+  // Listen Together Room Handlers & Real-Time SSE Sync
+  const handleCreateRoom = async () => {
+    setIsSyncingRoom(true);
+    try {
+      const data = await createSyncRoom({
+        track: currentTrack || null,
+        isPlaying,
+        currentTime: engine.currentTime || 0
+      });
+      if (data?.code) {
+        setRoomCode(data.code);
+        engine.showToast(`Room ${data.code} created!`);
+      }
+    } catch (_) {
+      engine.showToast('Could not create room. Check connection.');
+    } finally {
+      setIsSyncingRoom(false);
+    }
+  };
+
+  const handleJoinRoom = async (code) => {
+    setIsSyncingRoom(true);
+    try {
+      const data = await getSyncRoom(code);
+      setRoomCode(data.code);
+      if (data.state?.track) {
+        isRemoteSyncRef.current = true;
+        playTrack(data.state.track, null, { isAutoAdvance: true });
+        if (typeof data.state.currentTime === 'number' && data.state.currentTime > 1) {
+          setTimeout(() => engine.seek(data.state.currentTime), 350);
+        }
+        setTimeout(() => { isRemoteSyncRef.current = false; }, 500);
+      }
+      engine.showToast(`Joined Room ${data.code}`);
+      setIsListenTogetherOpen(false);
+    } catch (_) {
+      engine.showToast('Room not found or expired');
+    } finally {
+      setIsSyncingRoom(false);
+    }
+  };
+
+  const handleLeaveRoom = () => {
+    setRoomCode(null);
+    engine.showToast('Left Listen Together room');
+  };
+
+  // Auto-join ?room=XXXX if opened via invite link
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const inviteCode = params.get('room');
+    if (inviteCode && /^\d{4}$/.test(inviteCode)) {
+      handleJoinRoom(inviteCode);
+    }
+  }, []);
+
+  // Subscribe to SSE room events when inside a room
+  useEffect(() => {
+    if (!roomCode) return;
+    let es;
+    try {
+      es = new EventSource(`${API_BASE}/rooms/${encodeURIComponent(roomCode)}/events`);
+      es.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data);
+          if (msg.senderId === clientIdRef.current || !msg.state) return;
+          isRemoteSyncRef.current = true;
+          const st = msg.state;
+          if (st.track && st.track.id !== currentTrack?.id) {
+            playTrack(st.track, null, { isAutoAdvance: true });
+          }
+          if (typeof st.currentTime === 'number' && Math.abs((engine.currentTime || 0) - st.currentTime) > 2.5) {
+            engine.seek(st.currentTime);
+          }
+          if (st.isPlaying !== isPlaying) {
+            togglePlay();
+          }
+          setTimeout(() => { isRemoteSyncRef.current = false; }, 450);
+        } catch (_) {}
+      };
+    } catch (_) {}
+    return () => { if (es) es.close(); };
+  }, [roomCode, currentTrack?.id, isPlaying]);
+
+  // Broadcast local track/play changes to active room
+  useEffect(() => {
+    if (!roomCode || isRemoteSyncRef.current) return;
+    syncRoomState(roomCode, {
+      track: currentTrack || null,
+      isPlaying,
+      currentTime: engine.currentTime || 0,
+      senderId: clientIdRef.current
+    }).catch(() => {});
+  }, [roomCode, currentTrack?.id, isPlaying]);
+
+  // 1-Line "Mood-to-Playlist" Smart Generator
+  const handleCreateMoodMix = async (e) => {
+    if (e) e.preventDefault();
+    const prompt = moodPrompt.trim();
+    if (!prompt || isGeneratingMoodMix) return;
+    setIsGeneratingMoodMix(true);
+    engine.showToast('Generating your 15-song Mood Mix...');
+    try {
+      const res = await generateMoodMix(prompt);
+      if (res.tracks && res.tracks.length > 0) {
+        if (res.suggestedPreset === 'Slowed' && !engine.isSlowedReverb) engine.toggleSlowedReverb();
+        else if (res.suggestedPreset === '8D' && !engine.is8DActive) engine.toggle8D();
+        else if (res.suggestedPreset !== 'Slowed' && res.suggestedPreset !== '8D') engine.applyPreset(res.suggestedPreset);
+
+        playTrack(res.tracks[0], null, { isAutoAdvance: true });
+        if (engine.setQueue && res.tracks.length > 1) {
+          engine.setQueue(res.tracks.slice(1, 15));
+        }
+        setSearchResults(res.tracks);
+        engine.showToast(`✨ Playing "${prompt}" (${res.tracks.length} songs)`);
+      } else {
+        engine.showToast('No tracks found for that mood. Try another phrase.');
+      }
+    } catch (_) {
+      engine.showToast('Could not generate mood mix right now.');
+    } finally {
+      setIsGeneratingMoodMix(false);
+    }
+  };
+
+  // Mobile Virtual Keyboard Safety: hide bottom tab bar gracefully while typing
+  useEffect(() => {
+    const onFocusIn = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') {
+        setIsKeyboardOpen(true);
+      }
+    };
+    const onFocusOut = () => {
+      setTimeout(() => {
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
+          setIsKeyboardOpen(false);
+        }
+      }, 120);
+    };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+    };
+  }, []);
+
+  // Persist Recent Searches
+  const saveRecentSearch = (term) => {
+    const clean = String(term || '').trim();
+    if (clean.length < 2) return;
+    setRecentSearches((prev) => {
+      const updated = [clean, ...prev.filter((s) => s.toLowerCase() !== clean.toLowerCase())].slice(0, 8);
+      try { localStorage.setItem('as_music_recent_searches', JSON.stringify(updated)); } catch (_) {}
+      return updated;
+    });
+  };
+
+  const removeRecentSearch = (term) => {
+    setRecentSearches((prev) => {
+      const updated = prev.filter((s) => s !== term);
+      try { localStorage.setItem('as_music_recent_searches', JSON.stringify(updated)); } catch (_) {}
+      return updated;
+    });
+  };
+
+  // Swipe Right to Play Next helper for Track Rows
+  const getRowSwipeHandlers = (rowKey, track) => ({
+    onTouchStart: (e) => {
+      const t = e.touches?.[0];
+      if (!t) return;
+      swipeStartRef.current = { key: rowKey, x: t.clientX, y: t.clientY };
+    },
+    onTouchMove: (e) => {
+      if (swipeStartRef.current.key !== rowKey) return;
+      const t = e.touches?.[0];
+      if (!t) return;
+      const dx = t.clientX - swipeStartRef.current.x;
+      const dy = t.clientY - swipeStartRef.current.y;
+      if (dx > 12 && Math.abs(dx) > Math.abs(dy)) {
+        setSwipeRow({ key: rowKey, dx: Math.min(96, dx) });
+      }
+    },
+    onTouchEnd: () => {
+      if (swipeStartRef.current.key === rowKey && swipeRow.key === rowKey && swipeRow.dx >= 64) {
+        triggerHaptic(10);
+        playNextInQueue(track);
+      }
+      swipeStartRef.current = { key: null, x: 0, y: 0 };
+      setSwipeRow({ key: null, dx: 0 });
+    }
+  });
 
   // Check Backend Server on Mount (with silent Render wake-up ping) & Fetch Trending Songs
   useEffect(() => {
@@ -576,25 +799,39 @@ export default function PlayerApp() {
     earlier: deduplicateTracks(groupedHistory.earlier)
   }), [groupedHistory]);
 
-  // Helper render track item with clean minimalist styling
+  // Helper render track item with clean minimalist styling + Swipe Right to Play Next
   const renderTrackItem = (track, idx, extraClass = '', prefix = 'trk') => {
     const isCurrent = currentTrack?.id === track.id;
     const isTrackLiked = likedTrackIds.includes(track.id);
     const isOffline = cachedTrackIds.includes(track.id);
+    const rowKey = `${prefix}-${track.id}-${idx}`;
+    const rowOffset = swipeRow.key === rowKey ? swipeRow.dx : 0;
 
     return (
       <div
-        key={`${prefix}-${track.id}-${idx}`}
+        key={rowKey}
+        {...getRowSwipeHandlers(rowKey, track)}
         onClick={() => {
+          triggerHaptic(10);
+          if (searchQuery.trim()) saveRecentSearch(searchQuery.trim());
           playTrack(track);
           setIsFullScreenOpen(true);
         }}
-        className={`flex items-center justify-between p-3 sm:p-3.5 transition-colors cursor-pointer group rounded-2xl border ${
+        className={`relative overflow-hidden flex items-center justify-between p-3 sm:p-3.5 transition-colors cursor-pointer group rounded-2xl border ${
           isCurrent 
             ? isDark ? 'bg-zinc-900 border-zinc-700' : 'bg-zinc-100 border-zinc-300'
             : isDark ? 'border-transparent hover:bg-zinc-900/60' : 'border-transparent hover:bg-zinc-100/80'
         } ${extraClass}`}
+        style={{
+          transform: rowOffset ? `translateX(${rowOffset * 0.6}px)` : undefined,
+          transition: rowOffset ? 'none' : 'transform 180ms ease-out'
+        }}
       >
+        {rowOffset > 20 && (
+          <div className="absolute left-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-full bg-emerald-500 text-black text-[10px] font-bold pointer-events-none">
+            Play Next
+          </div>
+        )}
         {/* Left: # or Soundwave + Cover + Title */}
         <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0 pr-3">
           <div className="w-6 text-center text-xs font-mono shrink-0">
@@ -664,13 +901,13 @@ export default function PlayerApp() {
         {/* Actions */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
 
-          {/* Like Heart */}
+          {/* Like Heart (44px touch target) */}
           <button
             onClick={(e) => {
               e.stopPropagation();
               toggleLike(track.id);
             }}
-            className={`p-2 transition-colors ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'}`}
+            className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'}`}
             title="Like"
           >
             <Heart
@@ -678,13 +915,13 @@ export default function PlayerApp() {
             />
           </button>
 
-          {/* 3-Dot Options Menu */}
+          {/* 3-Dot Options Menu (44px touch target) */}
           <button
             onClick={(e) => {
               e.stopPropagation();
               setActionTrack(track);
             }}
-            className={`p-2 transition-colors ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'}`}
+            className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'}`}
             title="More Options"
           >
             <MoreVertical className="w-4 h-4" />
@@ -701,7 +938,7 @@ export default function PlayerApp() {
   };
 
   return (
-    <div className={`relative min-h-screen ${isDark ? 'bg-black text-white' : 'bg-white text-zinc-950'} flex flex-col overflow-x-hidden transition-colors duration-200`}>
+    <div className={`relative min-h-screen ${isDark ? 'bg-[#0A0A0A] text-white' : 'bg-white text-zinc-950'} flex flex-col overflow-x-hidden transition-colors duration-200`}>
 
       {/* Toast Notification Banner */}
       {toastMessage && (
@@ -740,11 +977,11 @@ export default function PlayerApp() {
         />
 
         {/* Central Scrollable Feed */}
-        <main className="flex-1 overflow-y-auto pb-40 md:pb-28 px-4 sm:px-6 lg:px-8 pt-2 sm:pt-4 space-y-8">
+        <main className="flex-1 overflow-y-auto pb-40 md:pb-28 px-5 sm:px-7 lg:px-9 pt-2 sm:pt-4 space-y-6">
 
           {/* Minimal Sticky Top Header: Logo + Search + Settings */}
-          <div className={`sticky top-0 z-30 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-2 backdrop-blur-2xl border-b transition-colors ${
-            isDark ? 'bg-black/85 border-white/5' : 'bg-white/85 border-zinc-200/80'
+          <div className={`sticky top-0 z-30 -mx-5 sm:-mx-7 lg:-mx-9 px-5 sm:px-7 lg:px-9 py-2 backdrop-blur-2xl border-b transition-colors ${
+            isDark ? 'bg-[#0A0A0A]/90 border-white/5' : 'bg-white/90 border-zinc-200/80'
           }`}>
             <div className="flex items-center justify-between gap-3">
               <div className="flex-1">
@@ -905,7 +1142,67 @@ export default function PlayerApp() {
                   })}
                 </div>
 
-                {/* 3. Clean "Up Next / Fresh Picks" Editorial List */}
+                {/* 3. Clean Artist Circles (Spotify-Style Horizontal Scroll) */}
+                {uniqueTrendingTracks.length > 0 && (
+                  <section className="space-y-3">
+                    <h3 className={`text-base sm:text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-zinc-950'}`}>
+                      Artists
+                    </h3>
+                    <div className="flex items-center gap-4 overflow-x-auto pb-1 scrollbar-none snap-x">
+                      {Array.from(
+                        new Map(
+                          uniqueTrendingTracks
+                            .filter((t) => t.artist)
+                            .map((t) => [t.artist.split(',')[0].trim(), t])
+                        ).entries()
+                      )
+                        .slice(0, 8)
+                        .map(([artistName, track]) => {
+                          const isArtistPlaying =
+                            isPlaying &&
+                            currentTrack?.artist &&
+                            currentTrack.artist.toLowerCase().includes(artistName.toLowerCase());
+                          return (
+                            <button
+                              key={`home-artist-${artistName}`}
+                              onClick={() => {
+                                setSearchQuery(artistName);
+                                setCurrentTab('search');
+                              }}
+                              className="group shrink-0 flex flex-col items-center gap-2 w-18 sm:w-20 snap-start text-center focus:outline-none"
+                            >
+                              <div
+                                className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden transition-all duration-300 shadow-md ${
+                                  isArtistPlaying
+                                    ? isDark
+                                      ? 'ring-2 ring-white ring-offset-2 ring-offset-[#0A0A0A]'
+                                      : 'ring-2 ring-black ring-offset-2 ring-offset-white'
+                                    : isDark
+                                      ? 'ring-1 ring-white/10 group-hover:ring-white/30'
+                                      : 'ring-1 ring-black/10 group-hover:ring-black/30'
+                                }`}
+                              >
+                                <img
+                                  src={getHighResThumbnail(track.cover, track.id)}
+                                  alt={artistName}
+                                  onError={handleCoverImageError}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                  loading="lazy"
+                                />
+                              </div>
+                              <span className={`text-[11px] font-semibold truncate w-16 sm:w-20 ${
+                                isDark ? 'text-zinc-300 group-hover:text-white' : 'text-zinc-700 group-hover:text-black'
+                              }`}>
+                                {artistName}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </section>
+                )}
+
+                {/* 4. Clean "Up Next / Fresh Picks" Editorial List */}
                 <section className="space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className={`text-base sm:text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-zinc-950'}`}>
@@ -960,16 +1257,31 @@ export default function PlayerApp() {
                     }`}>
                       {feedTracks.slice(0, 15).map((t, idx) => {
                         const isCurrent = currentTrack?.id === t.id;
+                        const rowKey = `fresh-pick-${t.id}-${idx}`;
+                        const rowOffset = swipeRow.key === rowKey ? swipeRow.dx : 0;
                         return (
                           <div
-                            key={`fresh-pick-${t.id}-${idx}`}
-                            onClick={() => playTrack(t)}
-                            className={`flex items-center justify-between gap-3 px-3.5 py-3 cursor-pointer transition-colors ${
+                            key={rowKey}
+                            {...getRowSwipeHandlers(rowKey, t)}
+                            onClick={() => {
+                              triggerHaptic(10);
+                              playTrack(t);
+                            }}
+                            style={{
+                              transform: rowOffset ? `translateX(${rowOffset * 0.6}px)` : undefined,
+                              transition: rowOffset ? 'none' : 'transform 180ms ease-out'
+                            }}
+                            className={`relative flex items-center justify-between gap-3 px-3.5 py-3 cursor-pointer transition-colors ${
                               isCurrent
                                 ? isDark ? 'bg-white/10' : 'bg-zinc-100'
                                 : isDark ? 'hover:bg-white/5' : 'hover:bg-zinc-50'
                             }`}
                           >
+                            {rowOffset > 20 && (
+                              <span className="absolute left-2 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-full bg-emerald-500 text-black text-[10px] font-bold pointer-events-none z-10">
+                                Play Next
+                              </span>
+                            )}
                             <div className="flex items-center gap-3.5 min-w-0 flex-1">
                               <img
                                 src={getHighResThumbnail(t.cover, t.id)}
@@ -997,7 +1309,7 @@ export default function PlayerApp() {
                                 e.stopPropagation();
                                 setActionTrack(t);
                               }}
-                              className={`p-2 rounded-full shrink-0 transition-colors ${
+                              className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors ${
                                 isDark ? 'text-zinc-400 hover:text-white hover:bg-white/10' : 'text-zinc-500 hover:text-black hover:bg-zinc-200/70'
                               }`}
                               title="Track Options"
@@ -1046,7 +1358,7 @@ export default function PlayerApp() {
                         setSearchSuggestions([]);
                         setCorrectedSearchQuery(null);
                       }}
-                      className={`absolute right-3.5 top-1/2 -translate-y-1/2 p-1 transition-colors ${
+                      className={`absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-full transition-colors ${
                         isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'
                       }`}
                     >
@@ -1054,6 +1366,31 @@ export default function PlayerApp() {
                     </button>
                   )}
                 </div>
+
+                {/* 1-Line "Mood-to-Playlist" Smart Generator */}
+                <form onSubmit={handleCreateMoodMix} className="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={moodPrompt}
+                    onChange={(e) => setMoodPrompt(e.target.value)}
+                    placeholder="Describe a mood (e.g. Late night rain drive Hindi)..."
+                    className={`flex-1 text-xs px-4 py-2.5 rounded-2xl border focus:outline-none ${
+                      isDark
+                        ? 'bg-zinc-900/70 border-zinc-800 text-white placeholder-zinc-500 focus:border-zinc-600'
+                        : 'bg-zinc-100 border-zinc-200 text-zinc-950 placeholder-zinc-400 focus:border-zinc-400'
+                    }`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={isGeneratingMoodMix || !moodPrompt.trim()}
+                    className={`shrink-0 px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-1.5 transition-transform active:scale-95 disabled:opacity-40 ${
+                      isDark ? 'bg-white text-black' : 'bg-black text-white'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{isGeneratingMoodMix ? 'Mixing...' : 'Create Mood Mix'}</span>
+                  </button>
+                </form>
 
                 {/* Smart Search Suggestion Pills */}
                 {searchSuggestions.length > 0 && (
@@ -1098,13 +1435,20 @@ export default function PlayerApp() {
                 )}
               </div>
 
-              {/* Search Status & Masakali Animated Inline Loader */}
+              {/* Search Skeleton Shimmer Loader */}
               {isSearching && (
-                <div className="py-2 animate-in fade-in duration-200">
-                  <MasakaliInlineLoader
-                    message="Searching online catalog..."
-                    size="sm"
-                  />
+                <div className={`rounded-2xl border overflow-hidden divide-y ${
+                  isDark ? 'bg-zinc-950/60 border-white/5 divide-white/5' : 'bg-white border-zinc-200 divide-zinc-100 shadow-sm'
+                }`}>
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <div key={`search-skel-${i}`} className="flex items-center gap-3.5 px-3.5 py-3 animate-pulse">
+                      <div className={`w-12 h-12 rounded-xl shrink-0 ${isDark ? 'bg-zinc-800' : 'bg-zinc-200'}`} />
+                      <div className="flex-1 space-y-2">
+                        <div className={`h-3.5 w-2/3 rounded ${isDark ? 'bg-zinc-800' : 'bg-zinc-200'}`} />
+                        <div className={`h-3 w-1/3 rounded ${isDark ? 'bg-zinc-800/70' : 'bg-zinc-200/70'}`} />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
 
@@ -1134,8 +1478,59 @@ export default function PlayerApp() {
                   )}
                 </div>
               ) : (
-                /* Browse Genre Cards */
-                <div className="space-y-4">
+                /* Frictionless Search: Recent Searches + Popular Right Now + Browse Genres */
+                <div className="space-y-6">
+                  {recentSearches.length > 0 && (
+                    <div className="space-y-2.5">
+                      <h3 className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        Recent Searches
+                      </h3>
+                      <div className="flex flex-wrap gap-2">
+                        {recentSearches.map((term) => (
+                          <div
+                            key={`recent-q-${term}`}
+                            className={`inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 rounded-full border text-xs font-medium ${
+                              isDark ? 'bg-zinc-900 border-zinc-800 text-zinc-200' : 'bg-zinc-100 border-zinc-200 text-zinc-800'
+                            }`}
+                          >
+                            <button onClick={() => setSearchQuery(term)} className="hover:underline">
+                              {term}
+                            </button>
+                            <button
+                              onClick={() => removeRecentSearch(term)}
+                              className="p-1 rounded-full opacity-60 hover:opacity-100"
+                              aria-label={`Remove ${term}`}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2.5">
+                    <h3 className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                      Popular Right Now
+                    </h3>
+                    <div className="flex flex-wrap gap-2">
+                      {['Arijit Singh', 'Kumar Sanu 90s', 'Diljit Dosanjh', 'Hindi Lo-Fi', 'Atif Aslam', 'Punjabi Hits'].map((pop) => (
+                        <button
+                          key={`pop-${pop}`}
+                          onClick={() => {
+                            setSearchQuery(pop);
+                            saveRecentSearch(pop);
+                          }}
+                          className={`px-3.5 py-2 rounded-full border text-xs font-semibold transition-all active:scale-95 ${
+                            isDark ? 'bg-zinc-900/70 border-zinc-800 text-zinc-300 hover:text-white' : 'bg-zinc-100 border-zinc-200 text-zinc-700 hover:text-black'
+                          }`}
+                        >
+                          {pop}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <h3 className={`text-base font-bold flex items-center gap-2 ${isDark ? 'text-white' : 'text-zinc-950'}`}>
                     <Compass className="w-4 h-4 opacity-70" />
                     <span>Browse All Genres & Moods</span>
@@ -1210,6 +1605,31 @@ export default function PlayerApp() {
                   </label>
                 </div>
               </div>
+
+              {/* 1-Line "Mood-to-Playlist" Smart Generator inside Library */}
+              <form onSubmit={handleCreateMoodMix} className="flex items-center gap-2 max-w-2xl">
+                <input
+                  type="text"
+                  value={moodPrompt}
+                  onChange={(e) => setMoodPrompt(e.target.value)}
+                  placeholder="Create Mood Mix (e.g. Gym bass Punjabi, Late night rain drive Hindi)..."
+                  className={`flex-1 text-xs px-4 py-3 rounded-2xl border focus:outline-none ${
+                    isDark
+                      ? 'bg-zinc-900/70 border-zinc-800 text-white placeholder-zinc-500 focus:border-zinc-600'
+                      : 'bg-zinc-100 border-zinc-200 text-zinc-950 placeholder-zinc-400 focus:border-zinc-400'
+                  }`}
+                />
+                <button
+                  type="submit"
+                  disabled={isGeneratingMoodMix || !moodPrompt.trim()}
+                  className={`shrink-0 px-4 py-3 rounded-2xl text-xs font-bold flex items-center gap-1.5 transition-transform active:scale-95 disabled:opacity-40 ${
+                    isDark ? 'bg-white text-black' : 'bg-black text-white'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isGeneratingMoodMix ? 'Mixing...' : 'Create Mood Mix'}</span>
+                </button>
+              </form>
 
               {/* Sub-Tabs: Liked, Offline, Local Audio, History, Playlists */}
               <div className={`flex items-center gap-2 pb-1 border-b overflow-x-auto scrollbar-none ${
@@ -1646,6 +2066,7 @@ export default function PlayerApp() {
         onOpenQueue={() => setIsQueueOpen(true)}
         likedCount={likedTrackIds.length}
         queueCount={queue.length}
+        isHidden={isKeyboardOpen}
       />
 
       {/* Persistent Bottom Mini-Player Bar */}
@@ -1660,8 +2081,10 @@ export default function PlayerApp() {
         onOpenFullScreen={() => setIsFullScreenOpen(true)}
         likedTrackIds={likedTrackIds}
         onToggleLike={toggleLike}
+        onOpenListenTogether={() => setIsListenTogetherOpen(true)}
         onShareApp={handleShareApp}
         onOpenSupport={() => setIsSupportModalOpen(true)}
+        isHiddenOnMobile={isKeyboardOpen}
       />
 
       {/* Full-Screen Now Playing View */}
@@ -1677,6 +2100,7 @@ export default function PlayerApp() {
           setLyricCardInitialIndex(idx);
           setIsLyricCardOpen(true);
         }}
+        onOpenListenTogether={() => setIsListenTogetherOpen(true)}
         onShareApp={handleShareApp}
         onOpenSupport={() => setIsSupportModalOpen(true)}
         onOpenSearch={() => {
@@ -1699,6 +2123,7 @@ export default function PlayerApp() {
           setLyricCardInitialIndex(idx);
           setIsLyricCardOpen(true);
         }}
+        onOpenListenTogether={() => setIsListenTogetherOpen(true)}
         onShareApp={handleShareApp}
         onOpenSupport={() => setIsSupportModalOpen(true)}
       />
@@ -1767,7 +2192,21 @@ export default function PlayerApp() {
         onShareApp={handleShareApp}
         onOpenStats={() => setIsStatsOpen(true)}
         onOpenDownload={handleOpenDownload}
+        onOpenListenTogether={() => setIsListenTogetherOpen(true)}
+        roomCode={roomCode}
         isInstalled={isInstalled}
+        showToast={engine.showToast}
+      />
+
+      {/* Listen Together Live Sync Room Modal */}
+      <ListenTogetherModal
+        isOpen={isListenTogetherOpen}
+        onClose={() => setIsListenTogetherOpen(false)}
+        roomCode={roomCode}
+        onCreateRoom={handleCreateRoom}
+        onJoinRoom={handleJoinRoom}
+        onLeaveRoom={handleLeaveRoom}
+        isSyncing={isSyncingRoom}
         showToast={engine.showToast}
       />
 

@@ -280,6 +280,83 @@ export async function fetchRelatedTracks(videoId, title, artist) {
 }
 
 /**
+ * 1-Line "Mood-to-Playlist" Smart Generator (/api/mood-mix)
+ */
+export async function generateMoodMix(prompt) {
+  if (!prompt || !prompt.trim()) return { tracks: [], suggestedPreset: 'Flat' };
+  try {
+    const res = await fetchWithTimeout(`${API_BASE}/mood-mix?prompt=${encodeURIComponent(prompt.trim())}`, {}, 12000);
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.tracks)) {
+        return {
+          tracks: data.tracks.map(t => ({ ...t, cover: getHighResThumbnail(t.cover, t.id) })),
+          suggestedPreset: data.suggestedPreset || 'Flat'
+        };
+      }
+    }
+  } catch (err) {
+    console.info('Mood mix generation unavailable:', err.message);
+  }
+  return { tracks: [], suggestedPreset: 'Flat' };
+}
+
+/**
+ * Listen Together Live Sync Room APIs
+ */
+export async function createSyncRoom(initialState = {}) {
+  const res = await fetchWithTimeout(`${API_BASE}/rooms`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(initialState)
+  }, 8000);
+  if (!res.ok) throw new Error('Failed to create room');
+  return res.json();
+}
+
+export async function getSyncRoom(code) {
+  const res = await fetchWithTimeout(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {}, 8000);
+  if (!res.ok) throw new Error('Room not found');
+  return res.json();
+}
+
+export async function syncRoomState(code, state) {
+  const res = await fetchWithTimeout(`${API_BASE}/rooms/${encodeURIComponent(code)}/sync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(state)
+  }, 6000);
+  return res.ok ? res.json() : null;
+}
+
+/**
+ * Fetch vibe-matched Up Next Radio tracks from /api/radio/:videoId
+ */
+export async function fetchRadioTracks(videoId, title, artist, excludeIds = []) {
+  try {
+    const params = new URLSearchParams();
+    if (title) params.append('title', title);
+    if (artist) params.append('artist', artist);
+    if (Array.isArray(excludeIds) && excludeIds.length > 0) {
+      params.append('excludeIds', excludeIds.slice(-25).join(','));
+    }
+
+    const vid = videoId ? encodeURIComponent(videoId) : 'auto';
+    const res = await fetchWithTimeout(`${API_BASE}/radio/${vid}?${params.toString()}`, {}, 10000);
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.tracks) && data.tracks.length > 0) {
+        return data.tracks.map(t => ({ ...t, cover: getHighResThumbnail(t.cover, t.id) }));
+      }
+    }
+  } catch (err) {
+    console.info('Backend radio unavailable, falling back to next-mix:', err.message);
+  }
+
+  return fetchNextMix(videoId, title, artist);
+}
+
+/**
  * Fetch vibe-matched Next-Mix candidates from /api/next-mix (with /api/related fallback)
  */
 export async function fetchNextMix(videoId, title, artist, mood = '') {

@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://pages.dev">
+  <a href="https://masakalimusicapp.vercel.app/">
     <img src="https://img.shields.io/badge/🌐_Launch_App-Live_Web_App-06B6D4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Live Web App" />
   </a>
 </p>
@@ -27,7 +27,19 @@
 
 ## 🌟 What is Masakali?
 
-**Masakali 🕊️** is an ultra-fast, zero-bloat music streaming app designed to liberate your music from endless video ads, intrusive tracking, and slow mobile buffering. Engineered with native Web Audio API DSP nodes and progressive web app (PWA) architecture, Masakali delivers an uncompromising audiophile studio experience in **less than 112 kB gzipped** of code.
+**Masakali 🕊️** is an ultra-fast, zero-bloat music streaming app designed to liberate your music from endless video ads, intrusive tracking, and slow mobile buffering. Engineered with native Web Audio API DSP nodes and progressive web app (PWA) architecture, Masakali delivers an uncompromising audiophile studio experience in **under 1 MB** total bundle size (**~112 kB gzipped**).
+
+---
+
+## ⚖️ Masakali vs. Spotify vs. SimpMusic
+
+| Feature | **Masakali 🕊️** | **Spotify (Free)** | **SimpMusic** |
+| :--- | :--- | :--- | :--- |
+| **App / Bundle Size** | `< 1 MB` (`~495 KB` dist / `~112 KB` gzipped) | `~100+ MB` | `~55 MB` |
+| **Ads & Subscriptions** | `100% Ad-Free Forever` | `Ads + Skip Limits` | `100% Ad-Free` |
+| **Platform Support** | `Android, iPhone/iOS, Windows, Mac via Web/PWA` | `All` | `Android/Desktop only` |
+| **Studio Audio Tools** | `10-Band EQ, 8D Audio, Slowed+Reverb, Live Karaoke, 30s Ringtone Cutter` | `Basic EQ` | `10-Band EQ & Crossfade` |
+| **Synced Lyrics & Story Cards** | `LRCLIB + YouTube Captions + 9:16 Lyric Card Export` | `Paid Lyrics Limit` | `Multi-source Synced Lyrics` |
 
 ---
 

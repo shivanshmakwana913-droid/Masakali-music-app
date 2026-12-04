@@ -22,6 +22,14 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
     toggle8D,
     isKaraokeMode,
     toggleKaraoke,
+    isVolumeLeveler,
+    toggleVolumeLeveler,
+    rainLevel = 0,
+    setRainLevel,
+    vinylLevel = 0,
+    setVinylLevel,
+    isBassHaptics,
+    toggleBassHaptics,
     panPosition,
     crossfadeDuration,
     setCrossfadeDuration,
@@ -392,6 +400,87 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
               <span>12s (Club Mix)</span>
             </div>
           </div>
+
+          {/* Studio Auto-Volume Leveler & Bass Haptics */}
+          <div className="grid grid-cols-2 gap-2.5">
+            {toggleVolumeLeveler && (
+              <button
+                onClick={toggleVolumeLeveler}
+                className={`p-3.5 rounded-2xl border text-left transition-all ${
+                  isVolumeLeveler
+                    ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
+                    : isDark ? 'bg-zinc-900/60 border-zinc-800 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-zinc-700'
+                }`}
+              >
+                <div className="text-xs font-bold">🎚️ Auto-Leveler</div>
+                <div className={`text-[10px] mt-0.5 ${isVolumeLeveler ? 'opacity-80' : 'opacity-60'}`}>
+                  {isVolumeLeveler ? 'Balanced Studio Output' : 'Off (Raw Dynamic)'}
+                </div>
+              </button>
+            )}
+
+            {toggleBassHaptics && (
+              <button
+                onClick={toggleBassHaptics}
+                className={`p-3.5 rounded-2xl border text-left transition-all ${
+                  isBassHaptics
+                    ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
+                    : isDark ? 'bg-zinc-900/60 border-zinc-800 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-zinc-700'
+                }`}
+              >
+                <div className="text-xs font-bold">💓 Bass Haptics</div>
+                <div className={`text-[10px] mt-0.5 ${isBassHaptics ? 'opacity-80' : 'opacity-60'}`}>
+                  {isBassHaptics ? 'Android Pulse ON' : 'Off'}
+                </div>
+              </button>
+            )}
+          </div>
+
+          {/* 0-KB Procedural Ambient Rain & Vinyl Crackle Mixer */}
+          {setRainLevel && setVinylLevel && (
+            <div className={`p-4 rounded-2xl border space-y-3 ${
+              isDark ? 'bg-zinc-900/60 border-zinc-800' : 'bg-zinc-100 border-zinc-200'
+            }`}>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold">🌧️ 0-KB Ambient Mixer</span>
+                <span className={`text-[10px] font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                  PROCEDURAL AUDIO
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[11px]">
+                  <span>Rain Ambience</span>
+                  <span className="font-mono font-bold">{Math.round(rainLevel * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={rainLevel}
+                  onChange={(e) => setRainLevel(parseFloat(e.target.value))}
+                  className={`w-full cursor-pointer ${isDark ? 'accent-white' : 'accent-black'}`}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[11px]">
+                  <span>Lo-Fi Vinyl Crackle</span>
+                  <span className="font-mono font-bold">{Math.round(vinylLevel * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={vinylLevel}
+                  onChange={(e) => setVinylLevel(parseFloat(e.target.value))}
+                  className={`w-full cursor-pointer ${isDark ? 'accent-white' : 'accent-black'}`}
+                />
+              </div>
+            </div>
+          )}
 
           {/* 1-Tap Ringtone Clipper Launcher */}
           {onOpenClipper && (

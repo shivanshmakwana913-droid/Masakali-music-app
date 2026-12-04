@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   X, Download, Check, ListPlus, ListMusic, Plus, 
-  FolderPlus, Moon, Sliders, Share2, Heart, Scissors, Mic2, Camera 
+  FolderPlus, Moon, Sliders, Share2, Heart, Scissors, Mic2, Camera, Users 
 } from 'lucide-react';
 import { getHighResThumbnail, handleCoverImageError } from '../../services/musicApi';
 import { useTheme } from '../../context/ThemeContext';
@@ -16,6 +16,7 @@ export default function TrackActionSheet({
   onOpenStudio,
   onOpenClipper,
   onOpenLyricCard,
+  onOpenListenTogether,
   onShareApp,
   onOpenSupport
 }) {
@@ -258,19 +259,17 @@ export default function TrackActionSheet({
                 engine.toggleKaraoke();
                 onClose();
               }}
-              className={`w-full flex items-center justify-between px-3 py-3 rounded-2xl text-sm font-medium transition-colors ${
-                isDark ? 'hover:bg-zinc-900 text-zinc-200' : 'hover:bg-zinc-100 text-zinc-800'
-              }`}
+              className={`w-full flex items-center justify-between px-3 py-3 rounded-2xl text-sm font-medium transition-colors ${isDark ? 'hover:bg-zinc-900 text-zinc-200' : 'hover:bg-zinc-100 text-zinc-800'
+                }`}
             >
               <div className="flex items-center gap-3.5">
                 <Mic2 className="w-5 h-5 text-zinc-400" />
                 <span>Karaoke Vocal Remover</span>
               </div>
-              <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
-                engine.isKaraokeMode
-                  ? isDark ? 'bg-white text-black' : 'bg-black text-white'
-                  : isDark ? 'bg-zinc-800 text-zinc-400' : 'bg-zinc-200 text-zinc-600'
-              }`}>
+              <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ${engine.isKaraokeMode
+                ? isDark ? 'bg-white text-black' : 'bg-black text-white'
+                : isDark ? 'bg-zinc-800 text-zinc-400' : 'bg-zinc-200 text-zinc-600'
+                }`}>
                 {engine.isKaraokeMode ? 'ON' : 'OFF'}
               </span>
             </button>
@@ -282,9 +281,8 @@ export default function TrackActionSheet({
                   onClose();
                   onOpenLyricCard(0);
                 }}
-                className={`w-full flex items-center gap-3.5 px-3 py-3 rounded-2xl text-sm font-medium transition-colors ${
-                  isDark ? 'hover:bg-zinc-900 text-zinc-200' : 'hover:bg-zinc-100 text-zinc-800'
-                }`}
+                className={`w-full flex items-center gap-3.5 px-3 py-3 rounded-2xl text-sm font-medium transition-colors ${isDark ? 'hover:bg-zinc-900 text-zinc-200' : 'hover:bg-zinc-100 text-zinc-800'
+                  }`}
               >
                 <Camera className="w-5 h-5 text-zinc-400" />
                 <span>Create Lyric Story Card</span>
@@ -358,6 +356,21 @@ export default function TrackActionSheet({
               >
                 <Sliders className="w-5 h-5 text-zinc-400" />
                 <span>Audio Studio (10-Band EQ & 8D)</span>
+              </button>
+            )}
+
+            {/* 8b. Listen Together Sync Room */}
+            {onOpenListenTogether && (
+              <button
+                onClick={() => {
+                  onClose();
+                  onOpenListenTogether();
+                }}
+                className={`w-full flex items-center gap-3.5 px-3 py-3 rounded-2xl text-sm font-medium transition-colors ${isDark ? 'hover:bg-zinc-900 text-zinc-200' : 'hover:bg-zinc-100 text-zinc-800'
+                  }`}
+              >
+                <Users className="w-5 h-5 text-zinc-400" />
+                <span>Listen Together (Live Sync Room)</span>
               </button>
             )}
 

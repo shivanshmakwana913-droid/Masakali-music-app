@@ -8,6 +8,8 @@ import {
 import { EQ_FREQUENCIES, EQ_PRESETS } from '../../hooks/useAudioEngine';
 import { fetchLyrics, getHighResThumbnail, handleCoverImageError } from '../../services/musicApi';
 import { useTheme } from '../../context/ThemeContext';
+import { useSwipeGestures } from '../../hooks/useSwipeGestures';
+import { triggerHaptic } from '../../utils/haptics';
 import TrackActionSheet from './TrackActionSheet';
 
 export default function FullScreenPlayer({
@@ -18,6 +20,7 @@ export default function FullScreenPlayer({
   onToggleLike,
   onOpenClipper,
   onOpenLyricCard,
+  onOpenListenTogether,
   onShareApp,
   onOpenSupport,
   onOpenSearch
@@ -51,6 +54,14 @@ export default function FullScreenPlayer({
     toggle8D,
     isKaraokeMode,
     toggleKaraoke,
+    isVolumeLeveler,
+    toggleVolumeLeveler,
+    rainLevel = 0,
+    setRainLevel,
+    vinylLevel = 0,
+    setVinylLevel,
+    isBassHaptics,
+    toggleBassHaptics,
     eqGains,
     setEqBand,
     activePreset,
@@ -69,11 +80,36 @@ export default function FullScreenPlayer({
   const [dragPercent, setDragPercent] = useState(0);
   const [isActionSheetOpen, setIsActionSheetOpen] = useState(false);
   const [lyricsList, setLyricsList] = useState(currentTrack?.lyrics || []);
+  const [bassEnergy, setBassEnergy] = useState(0);
 
   const activeLyricRef = useRef(null);
   const canvasRef = useRef(null);
   const animationRef = useRef(null);
+  const auraAnimRef = useRef(null);
+  const lastHapticRef = useRef(0);
   const seekbarRef = useRef(null);
+
+  // Swipe Down on header/cover to minimize; Swipe Left/Right on artwork to change tracks
+  const { handlers: minimizeSwipeHandlers } = useSwipeGestures({
+    onSwipeDown: () => {
+      triggerHaptic(10);
+      onClose();
+    },
+    threshold: 55
+  });
+
+  const { offset: artSwipeOffset, handlers: artSwipeHandlers } = useSwipeGestures({
+    onSwipeLeft: () => {
+      triggerHaptic(10);
+      nextTrack();
+    },
+    onSwipeRight: () => {
+      triggerHaptic(10);
+      prevTrack();
+    },
+    threshold: 45,
+    trackAxis: 'x'
+  });
 
   const effectiveDuration = (duration && Number.isFinite(duration) && duration > 0)
     ? duration
@@ -211,6 +247,36 @@ export default function FullScreenPlayer({
     };
   }, [isOpen, activeTab, analyserNode, isPlaying, isDark]);
 
+  // Beat-Reactive Cover Aura (20Hz-120Hz Bass Energy) & Optional Android Bass Haptics
+  useEffect(() => {
+    if (!isOpen || !isPlaying || !analyserNode) {
+      setBassEnergy(0);
+      return;
+    }
+
+    const freqData = new Uint8Array(analyserNode.frequencyBinCount);
+    const tick = () => {
+      auraAnimRef.current = requestAnimationFrame(tick);
+      analyserNode.getByteFrequencyData(freqData);
+      // Low-frequency bins (20Hz-120Hz)
+      const bassAvg = (freqData[0] + freqData[1] + (freqData[2] || 0)) / (3 * 255);
+      setBassEnergy(bassAvg);
+
+      if (isBassHaptics && bassAvg > 0.78 && typeof navigator !== 'undefined' && navigator.vibrate) {
+        const now = performance.now();
+        if (now - lastHapticRef.current > 220) {
+          lastHapticRef.current = now;
+          try { navigator.vibrate(18); } catch (_) {}
+        }
+      }
+    };
+
+    tick();
+    return () => {
+      if (auraAnimRef.current) cancelAnimationFrame(auraAnimRef.current);
+    };
+  }, [isOpen, isPlaying, analyserNode, isBassHaptics]);
+
   if (!isOpen || !currentTrack) return null;
 
   const coverUrl = getHighResThumbnail(currentTrack.cover, currentTrack.id);
@@ -232,7 +298,7 @@ export default function FullScreenPlayer({
           className="w-full h-full object-cover scale-125 transition-all duration-1000"
           style={{
             filter: isDark
-              ? 'blur(70px) saturate(180%) brightness(0.45)'
+              ? 'blur(70px) saturate(160%) brightness(0.35)'
               : 'blur(70px) saturate(150%) brightness(1.1)',
             opacity: isDark ? 0.95 : 0.22
           }}
@@ -247,11 +313,11 @@ export default function FullScreenPlayer({
         />
       </div>
 
-      {/* 1. Top Header Bar */}
-      <header className="px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between shrink-0 z-10">
+      {/* 1. Top Header Bar (Swipe Down to minimize, 44px+ touch targets) */}
+      <header {...minimizeSwipeHandlers} className="px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between shrink-0 z-10">
         <button
           onClick={onClose}
-          className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-md border transition-all active:scale-90 ${
+          className={`w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-md border transition-all active:scale-90 ${
             isDark
               ? 'bg-white/10 border-white/10 text-white hover:bg-white/20'
               : 'bg-black/5 border-black/10 text-zinc-900 hover:bg-black/10'
@@ -280,7 +346,7 @@ export default function FullScreenPlayer({
               onClose();
               if (onOpenSearch) onOpenSearch();
             }}
-            className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-md border transition-all active:scale-90 ${
+            className={`w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-md border transition-all active:scale-90 ${
               isDark
                 ? 'bg-white/10 border-white/10 text-white hover:bg-white/20'
                 : 'bg-black/5 border-black/10 text-zinc-900 hover:bg-black/10'
@@ -291,7 +357,7 @@ export default function FullScreenPlayer({
           </button>
           <button
             onClick={() => setIsActionSheetOpen(true)}
-            className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-md border transition-all active:scale-90 ${
+            className={`w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-md border transition-all active:scale-90 ${
               isDark
                 ? 'bg-white/10 border-white/10 text-white hover:bg-white/20'
                 : 'bg-black/5 border-black/10 text-zinc-900 hover:bg-black/10'
@@ -309,21 +375,43 @@ export default function FullScreenPlayer({
         {/* TAB 1: Hero Player View */}
         {activeTab === 'cover' && (
           <div className="w-full max-w-sm sm:max-w-md flex flex-col items-center my-auto space-y-7">
-            {/* Hero Album Artwork */}
+            {/* Hero Album Artwork with Beat-Reactive Aura & Swipe Left/Right to Skip */}
             <div
-              className={`relative w-64 h-64 sm:w-80 sm:h-80 rounded-2xl overflow-hidden transition-transform duration-700 ease-out ${
-                isPlaying
-                  ? 'scale-105 shadow-[0_28px_70px_-12px_rgba(0,0,0,0.85)]'
-                  : 'scale-95 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.55)]'
-              }`}
+              {...artSwipeHandlers}
+              {...minimizeSwipeHandlers}
+              className="relative flex items-center justify-center touch-pan-y"
+              style={{
+                transform: artSwipeOffset.x ? `translateX(${artSwipeOffset.x * 0.45}px)` : undefined,
+                transition: artSwipeOffset.x ? 'none' : 'transform 220ms ease-out'
+              }}
             >
-              <img
-                src={coverUrl}
-                alt={currentTrack.title}
-                onError={handleCoverImageError}
-                className="w-full h-full object-cover"
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 rounded-3xl pointer-events-none transition-transform duration-75 will-change-transform"
+                style={{
+                  transform: `scale(${isPlaying ? 1.03 + bassEnergy * 0.09 : 0.96})`,
+                  opacity: isPlaying ? 0.35 + bassEnergy * 0.45 : 0,
+                  background: isDark
+                    ? 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, transparent 72%)'
+                    : 'radial-gradient(circle, rgba(0,0,0,0.16) 0%, transparent 72%)',
+                  filter: 'blur(20px)'
+                }}
               />
-              <div className="absolute inset-0 ring-1 ring-inset ring-white/15 rounded-2xl pointer-events-none" />
+              <div
+                className={`relative w-64 h-64 sm:w-80 sm:h-80 rounded-2xl overflow-hidden transition-transform duration-700 ease-out ${
+                  isPlaying
+                    ? 'scale-105 shadow-[0_28px_70px_-12px_rgba(0,0,0,0.85)]'
+                    : 'scale-95 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.55)]'
+                }`}
+              >
+                <img
+                  src={coverUrl}
+                  alt={currentTrack.title}
+                  onError={handleCoverImageError}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 ring-1 ring-inset ring-white/15 rounded-2xl pointer-events-none" />
+              </div>
             </div>
 
             {/* Editorial Typography & Quick Like */}
@@ -346,8 +434,11 @@ export default function FullScreenPlayer({
               </div>
 
               <button
-                onClick={() => onToggleLike(currentTrack.id)}
-                className={`p-2.5 rounded-full transition-all active:scale-125 shrink-0 ${
+                onClick={() => {
+                  triggerHaptic(10);
+                  onToggleLike(currentTrack.id);
+                }}
+                className={`w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-125 shrink-0 ${
                   isDark ? 'hover:bg-white/10' : 'hover:bg-black/5'
                 }`}
                 title={isLiked ? 'Unlike' : 'Like'}
@@ -399,8 +490,15 @@ export default function FullScreenPlayer({
 
             <div className="flex-1 overflow-y-auto py-6 space-y-6 text-center scroll-smooth px-2 scrollbar-none">
               {lyricsList.length === 0 ? (
-                <div className={`py-20 text-sm ${isDark ? 'text-white/50' : 'text-zinc-500'}`}>
-                  Searching for synced lyrics...
+                <div className="py-10 space-y-5 max-w-sm mx-auto">
+                  {[0, 1, 2, 3, 4, 5].map((i) => (
+                    <div
+                      key={`lyric-skel-${i}`}
+                      className={`h-5 rounded-full mx-auto animate-pulse ${
+                        i % 2 === 0 ? 'w-3/4' : 'w-1/2'
+                      } ${isDark ? 'bg-white/15' : 'bg-black/10'}`}
+                    />
+                  ))}
                 </div>
               ) : (
                 lyricsList.map((line, idx) => {
@@ -561,6 +659,67 @@ export default function FullScreenPlayer({
               <span className="font-mono font-bold tabular-nums">{playbackSpeed.toFixed(2)}x</span>
             </div>
 
+            {/* Auto-Leveler, Bass Haptics & 0-KB Rain/Vinyl Mixer */}
+            <div className="grid grid-cols-2 gap-2">
+              {toggleVolumeLeveler && (
+                <button
+                  onClick={toggleVolumeLeveler}
+                  className={`p-2.5 rounded-2xl border text-xs font-bold transition-all ${
+                    isVolumeLeveler
+                      ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+                      : isDark ? 'bg-white/10 text-white/80 border-white/10' : 'bg-black/5 text-zinc-700 border-black/10'
+                  }`}
+                >
+                  🎚️ Leveler: {isVolumeLeveler ? 'ON' : 'OFF'}
+                </button>
+              )}
+              {toggleBassHaptics && (
+                <button
+                  onClick={toggleBassHaptics}
+                  className={`p-2.5 rounded-2xl border text-xs font-bold transition-all ${
+                    isBassHaptics
+                      ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+                      : isDark ? 'bg-white/10 text-white/80 border-white/10' : 'bg-black/5 text-zinc-700 border-black/10'
+                  }`}
+                >
+                  💓 Haptics: {isBassHaptics ? 'ON' : 'OFF'}
+                </button>
+              )}
+            </div>
+
+            {setRainLevel && setVinylLevel && (
+              <div className={`p-3.5 rounded-2xl border space-y-2.5 text-xs backdrop-blur-md ${
+                isDark ? 'bg-white/5 border-white/10 text-white/85' : 'bg-black/5 border-black/10 text-zinc-800'
+              }`}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-semibold w-24">🌧️ Rain</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={rainLevel}
+                    onChange={(e) => setRainLevel(parseFloat(e.target.value))}
+                    className={`flex-1 cursor-pointer ${isDark ? 'accent-white' : 'accent-black'}`}
+                  />
+                  <span className="font-mono font-bold w-9 text-right tabular-nums">{Math.round(rainLevel * 100)}%</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-semibold w-24">📻 Vinyl</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={vinylLevel}
+                    onChange={(e) => setVinylLevel(parseFloat(e.target.value))}
+                    className={`flex-1 cursor-pointer ${isDark ? 'accent-white' : 'accent-black'}`}
+                  />
+                  <span className="font-mono font-bold w-9 text-right tabular-nums">{Math.round(vinylLevel * 100)}%</span>
+                </div>
+              </div>
+            )}
+
             {onOpenClipper && (
               <button
                 onClick={() => onOpenClipper(currentTrack)}
@@ -664,7 +823,7 @@ export default function FullScreenPlayer({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="relative w-full h-6 flex items-center cursor-pointer group touch-none"
+            className="relative w-full h-11 flex items-center cursor-pointer group touch-none"
           >
             <div className={`w-full h-1.5 group-hover:h-2.5 rounded-full overflow-hidden transition-all duration-150 pointer-events-none ${
               isDragging ? 'h-2.5' : ''
@@ -774,8 +933,8 @@ export default function FullScreenPlayer({
         <div className="flex items-center justify-center gap-6 sm:gap-8 pt-2">
           {[
             { id: 'lyrics', label: 'Lyrics', icon: Mic2 },
-            { id: 'studio', label: 'Audio Effects', icon: Sliders },
-            { id: 'queue', label: queue.length > 0 ? `Up Next (${queue.length})` : 'Up Next', icon: ListMusic }
+            { id: 'studio', label: 'Audio Studio', icon: Sliders },
+            { id: 'queue', label: queue.length > 0 ? `Queue (${queue.length})` : 'Queue', icon: ListMusic }
           ].map((tab) => {
             const Icon = tab.icon;
             const isSelected = activeTab === tab.id;
@@ -808,6 +967,7 @@ export default function FullScreenPlayer({
         onOpenStudio={() => setActiveTab('studio')}
         onOpenClipper={onOpenClipper}
         onOpenLyricCard={onOpenLyricCard}
+        onOpenListenTogether={onOpenListenTogether}
         onShareApp={onShareApp}
         onOpenSupport={onOpenSupport}
       />

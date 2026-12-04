@@ -810,6 +810,462 @@ app.get('/api/related', async (req, res) => {
   }
 });
 
+// 4c. Smart Track Vibe & Context Analyzer + Hybrid Up Next Radio Generator (/api/radio/:videoId)
+function analyzeTrackVibe(title = '', artist = '') {
+  const rawTitle = String(title || '').trim();
+  const rawArtist = String(artist || '').trim();
+  const combined = `${rawTitle} ${rawArtist}`.toLowerCase();
+  const primaryArtist = rawArtist.split(/,|&|feat\.|ft\.|\|/i)[0].trim();
+
+  // 1. Devotional / Bhakti
+  if (/bhajan|aarti|chalisa|mantra|stotra|bhakti|hanuman|shiva|krishna|ram|ganesh|durga|mata|kirtan|devotional|anup jalota|lakhbir|gulshan kumar/i.test(combined)) {
+    return {
+      mood: 'devotional',
+      language: 'hindi',
+      era: 'classic',
+      primaryArtist,
+      query: primaryArtist ? `hindi bhajan devotional ${primaryArtist}` : 'hindi bhajan devotional songs',
+      rejectRegex: /\b(edm|club|dj|remix|rap|hip hop|bhojpuri|party|trap|taylor swift|drake|eminem|weekend)\b/i
+    };
+  }
+
+  // 2. 90s Retro / Old Hindi / Ghazals
+  if (/kumar sanu|udit narayan|alka yagnik|kishore kumar|lata mangeshkar|asha bhosle|mohammed rafi|mohammad rafi|mukesh|jagjit singh|anuradha paudwal|kavita krishnamurthy|abhijeet|sonu nigam|90s|80s|retro|old hindi|evergreen|ghazal/i.test(combined)) {
+    const isGhazal = /ghazal|jagjit singh/i.test(combined);
+    return {
+      mood: isGhazal ? 'ghazal' : 'retro_90s',
+      language: 'hindi',
+      era: '90s',
+      primaryArtist,
+      query: isGhazal
+        ? `best hindi ghazals ${primaryArtist || 'jagjit singh'}`
+        : `90s romantic hindi songs ${primaryArtist || 'Kumar Sanu Alka Yagnik'}`.trim(),
+      rejectRegex: /\b(edm|club|dj|remix|rap|hip hop|bhojpuri|party|trap|phonk|dubstep|taylor swift|drake|eminem)\b/i
+    };
+  }
+
+  // 3. Bhojpuri
+  if (/bhojpuri|pawan singh|khesari lal|nirahua|ritesh pandey|shilpi raj|pramod premi|arvind akela|neelkamal/i.test(combined)) {
+    return {
+      mood: 'bhojpuri',
+      language: 'bhojpuri',
+      era: 'modern',
+      primaryArtist,
+      query: primaryArtist ? `bhojpuri hit songs ${primaryArtist}` : 'latest bhojpuri hit songs',
+      rejectRegex: /\b(ghazal|bhajan|aarti|english|taylor swift|coldplay|lofi|classical)\b/i
+    };
+  }
+
+  // 4. Punjabi
+  if (/punjabi|sidhu moose|diljit dosanjh|ap dhillon|karan aujla|shubh|gurdas maan|ammy virk|jass manak|guru randhawa|hardy sandhu|b praak|jaani|parmish|gippy|babbu maan|talwiinder|sukha|cheema/i.test(combined)) {
+    return {
+      mood: 'punjabi',
+      language: 'punjabi',
+      era: 'modern',
+      primaryArtist,
+      query: primaryArtist ? `latest punjabi hit songs ${primaryArtist}` : 'latest punjabi hit songs',
+      rejectRegex: /\b(bhajan|aarti|bhojpuri|ghazal|90s retro)\b/i
+    };
+  }
+
+  // 5. Lo-Fi / Slowed + Reverb
+  if (/lo-?fi|slowed|reverb|chill|mashup|night drive/i.test(combined)) {
+    return {
+      mood: 'lofi',
+      language: 'hindi',
+      era: 'modern',
+      primaryArtist,
+      query: primaryArtist ? `hindi lofi chill songs ${primaryArtist}` : 'hindi lofi chill songs',
+      rejectRegex: /\b(dj|remix|club|party|bass boosted|bhojpuri|bhajan|aarti)\b/i
+    };
+  }
+
+  // 6. Acoustic / Unplugged / Sufi
+  if (/acoustic|unplugged|guitar|piano|coke studio|sufi/i.test(combined)) {
+    return {
+      mood: 'acoustic',
+      language: 'hindi',
+      era: 'modern',
+      primaryArtist,
+      query: primaryArtist ? `hindi acoustic unplugged songs ${primaryArtist}` : 'hindi acoustic unplugged songs',
+      rejectRegex: /\b(dj|remix|club|party|bass boosted|bhojpuri|rap|hip hop)\b/i
+    };
+  }
+
+  // 7. Party / Club / Bass / Rap
+  if (/party|club|bass|dj|remix|dance|edm|trap|hip hop|rap|badshah|honey singh|raftaar|divine|krsna|emiway|mc stan/i.test(combined)) {
+    return {
+      mood: 'party',
+      language: 'hindi',
+      era: 'modern',
+      primaryArtist,
+      query: primaryArtist ? `hindi party dance songs ${primaryArtist}` : 'bollywood party dance hits',
+      rejectRegex: /\b(bhajan|aarti|ghazal|lofi|slowed|sad)\b/i
+    };
+  }
+
+  // 8. Romantic / Sad Hindi
+  if (/romantic|love|ishq|pyar|mohabbat|dil|sad|dard|heartbreak|judai|tanhai|arijit singh|jubin nautiyal|atif aslam|darshan raval|armaan malik|shreya ghoshal|vishal mishra|sachet|pritam|mithoon|kk|mohit chauhan/i.test(combined)) {
+    return {
+      mood: 'romantic',
+      language: 'hindi',
+      era: 'modern',
+      primaryArtist,
+      query: primaryArtist ? `hindi romantic songs ${primaryArtist}` : 'best hindi romantic songs',
+      rejectRegex: /\b(bhojpuri|bhajan|aarti|edm|dubstep|trap)\b/i
+    };
+  }
+
+  // 9. English / Western Pop
+  if (/taylor swift|the weeknd|weeknd|drake|ed sheeran|justin bieber|dua lipa|billie eilish|ariana grande|coldplay|imagine dragons|eminem|bruno mars|shawn mendes|post malone|charlie puth|maroon 5|english|billboard/i.test(combined)) {
+    return {
+      mood: 'english_pop',
+      language: 'english',
+      era: 'modern',
+      primaryArtist,
+      query: primaryArtist ? `english pop hits ${primaryArtist}` : 'top english pop hits',
+      rejectRegex: /\b(bhajan|aarti|bhojpuri|90s hindi|kumar sanu|udit narayan|punjabi)\b/i
+    };
+  }
+
+  // 10. General Fallback
+  return {
+    mood: 'general',
+    language: 'hindi',
+    era: 'modern',
+    primaryArtist,
+    query: primaryArtist ? `${primaryArtist} hit songs` : `${rawTitle} similar songs`.trim(),
+    rejectRegex: null
+  };
+}
+
+app.get('/api/radio/:videoId', async (req, res) => {
+  const { videoId } = req.params;
+  const { title = '', artist = '', excludeIds = '' } = req.query;
+  const baseUrl = getPublicBaseUrl(req);
+
+  const vibe = analyzeTrackVibe(title, artist);
+  const excludedSet = new Set(
+    String(excludeIds || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  if (videoId && videoId !== 'auto') {
+    excludedSet.add(videoId);
+  }
+
+  const normalizeRadioTrack = (item, tagLabel = 'Up Next') => {
+    const id = item.id || item.video_id;
+    if (!id) return null;
+    const rawTitle = item.title?.text || item.title || 'Song';
+    if (BLOCKED_KEYWORDS_REGEX.test(rawTitle)) return null;
+
+    const rawArtist = (Array.isArray(item.artists) ? item.artists.map((a) => a.name).join(', ') : item.author?.name) || artist || 'Various Artists';
+    const cleaned = sanitizeTrackInfo(rawTitle, rawArtist);
+    const finalTitle = cleaned.title || cleanHtmlEntities(rawTitle);
+    const finalArtist = cleaned.artist || cleanHtmlEntities(rawArtist);
+    const durationSeconds = item.duration?.seconds || item.lengthSeconds || 180;
+    const thumbs = item.thumbnail || item.thumbnails || [];
+    const rawCover = (Array.isArray(thumbs) ? (thumbs[thumbs.length - 1]?.url || thumbs[0]?.url) : thumbs?.url) || '';
+    const cover = getHighResThumbnail(rawCover, id);
+
+    return {
+      id,
+      title: finalTitle,
+      artist: finalArtist,
+      album: 'Up Next Radio',
+      duration: durationSeconds,
+      durationFormatted: formatDuration(durationSeconds),
+      cover,
+      thumbnail: cover,
+      audioUrl: `${baseUrl}/api/stream/${id}?title=${encodeURIComponent(finalTitle)}`,
+      directAudioUrl: null,
+      source: 'youtube',
+      genre: vibe.mood,
+      tags: ['Smart Radio', vibe.mood, vibe.language, tagLabel],
+      lyrics: []
+    };
+  };
+
+  try {
+    const client = await getYouTubeClient();
+    const candidates = [];
+
+    if (client) {
+      const tasks = [];
+      const isValidYtId = typeof videoId === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(videoId);
+
+      // 1. Official YouTube Music getUpNext(videoId)
+      if (isValidYtId && client.music && typeof client.music.getUpNext === 'function') {
+        tasks.push(
+          Promise.race([
+            client.music.getUpNext(videoId),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('getUpNext timeout')), 3500))
+          ])
+            .then((upNextRes) => {
+              const items = upNextRes?.contents || upNextRes?.playlist?.contents || [];
+              for (const item of items) {
+                const normalized = normalizeRadioTrack(item, 'YT UpNext');
+                if (normalized) candidates.push({ track: normalized, sourceBoost: 14 });
+              }
+            })
+            .catch(() => {})
+        );
+      }
+
+      // 2. Targeted Vibe & Artist Match Search
+      if (vibe.query && client.music && typeof client.music.search === 'function') {
+        tasks.push(
+          Promise.race([
+            client.music.search(vibe.query, { type: 'song' }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('vibe search timeout')), 3500))
+          ])
+            .then((mRes) => {
+              const mItems = mRes?.songs?.contents || mRes?.contents?.[0]?.contents || [];
+              for (const item of mItems) {
+                const normalized = normalizeRadioTrack(item, 'Vibe Match');
+                if (normalized) candidates.push({ track: normalized, sourceBoost: 18 });
+              }
+            })
+            .catch(() => {})
+        );
+      }
+
+      await Promise.allSettled(tasks);
+    }
+
+    // 3. JioSaavn fallback if fewer than 8 candidates
+    if (candidates.length < 8) {
+      try {
+        const jioTracks = await searchJioSaavn(vibe.query || title || artist, req);
+        for (const jt of jioTracks) {
+          candidates.push({ track: jt, sourceBoost: 10 });
+        }
+      } catch (_) {}
+    }
+
+    // 4. Strict Vibe Scoring, Genre Mismatch Rejection & Last-25 Exclusion
+    const seenIds = new Set(excludedSet);
+    const seenTitles = new Set();
+    const currentNormTitle = String(title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (currentNormTitle) seenTitles.add(currentNormTitle);
+
+    const primaryArtistLower = vibe.primaryArtist.toLowerCase();
+    const ranked = [];
+
+    for (const { track, sourceBoost } of candidates) {
+      if (!track?.id || seenIds.has(track.id)) continue;
+      const normTitle = (track.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (normTitle && seenTitles.has(normTitle)) continue;
+
+      const textToCheck = `${track.title || ''} ${track.artist || ''} ${track.genre || ''}`;
+      if (vibe.rejectRegex && vibe.rejectRegex.test(textToCheck)) {
+        continue;
+      }
+
+      seenIds.add(track.id);
+      if (normTitle) seenTitles.add(normTitle);
+
+      let score = sourceBoost;
+      if (primaryArtistLower && (track.artist || '').toLowerCase().includes(primaryArtistLower)) {
+        score += 30;
+      }
+      const candVibe = analyzeTrackVibe(track.title, track.artist);
+      if (candVibe.mood === vibe.mood) score += 20;
+      if (candVibe.era === vibe.era) score += 10;
+      if (candVibe.language === vibe.language) score += 10;
+
+      ranked.push({ track, score });
+    }
+
+    ranked.sort((a, b) => b.score - a.score);
+    const top12 = ranked.slice(0, 12).map((r) => r.track);
+
+    res.json({
+      targetVideoId: videoId || null,
+      vibe: {
+        mood: vibe.mood,
+        language: vibe.language,
+        era: vibe.era,
+        primaryArtist: vibe.primaryArtist,
+        query: vibe.query
+      },
+      tracks: top12
+    });
+  } catch (err) {
+    console.error('Radio Up Next Error:', err.message);
+    res.json({ targetVideoId: videoId || null, vibe, tracks: [] });
+  }
+});
+
+// 4d. 1-Line "Mood-to-Playlist" Smart Generator (/api/mood-mix?prompt=...)
+app.get('/api/mood-mix', async (req, res) => {
+  const prompt = String(req.query.prompt || '').trim();
+  const baseUrl = getPublicBaseUrl(req);
+  if (!prompt) {
+    return res.status(400).json({ error: 'prompt query parameter is required' });
+  }
+
+  const lower = prompt.toLowerCase();
+  let suggestedPreset = 'Flat';
+  if (/lofi|lo-fi|slowed|rain|night|chill|sleep|study/.test(lower)) suggestedPreset = 'Slowed';
+  else if (/8d|spatial|headphone|immersive/.test(lower)) suggestedPreset = '8D';
+  else if (/bass|gym|workout|party|club|phonk|trap|pump/.test(lower)) suggestedPreset = 'Bass Boost';
+  else if (/acoustic|unplugged|romantic|vocal|sad|ghazal/.test(lower)) suggestedPreset = 'Vocal';
+
+  const cleanQuery = prompt
+    .replace(/\b(create|make|give me|play|a|the|playlist|mix|for|songs?|music|vibe|mood)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim() || prompt;
+
+  try {
+    const client = await getYouTubeClient();
+    const candidates = [];
+
+    if (client && client.music && typeof client.music.search === 'function') {
+      const mRes = await Promise.race([
+        client.music.search(`${cleanQuery} songs`, { type: 'song' }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('mood-mix timeout')), 4500))
+      ]).catch(() => null);
+
+      const items = mRes?.songs?.contents || mRes?.contents?.[0]?.contents || [];
+      for (const item of items) {
+        const id = item.id || item.video_id;
+        if (!id) continue;
+        const rawTitle = item.title?.text || item.title || 'Song';
+        if (BLOCKED_KEYWORDS_REGEX.test(rawTitle)) continue;
+        const rawArtist = (Array.isArray(item.artists) ? item.artists.map((a) => a.name).join(', ') : item.author?.name) || 'Various Artists';
+        const cleaned = sanitizeTrackInfo(rawTitle, rawArtist);
+        const finalTitle = cleaned.title || cleanHtmlEntities(rawTitle);
+        const finalArtist = cleaned.artist || cleanHtmlEntities(rawArtist);
+        const durationSeconds = item.duration?.seconds || item.lengthSeconds || 180;
+        const thumbs = item.thumbnail || item.thumbnails || [];
+        const rawCover = (Array.isArray(thumbs) ? (thumbs[thumbs.length - 1]?.url || thumbs[0]?.url) : thumbs?.url) || '';
+        const cover = getHighResThumbnail(rawCover, id);
+        candidates.push({
+          id,
+          title: finalTitle,
+          artist: finalArtist,
+          album: prompt,
+          duration: durationSeconds,
+          durationFormatted: formatDuration(durationSeconds),
+          cover,
+          thumbnail: cover,
+          audioUrl: `${baseUrl}/api/stream/${id}?title=${encodeURIComponent(finalTitle)}`,
+          directAudioUrl: null,
+          source: 'youtube',
+          genre: suggestedPreset,
+          tags: ['Mood Mix', suggestedPreset],
+          lyrics: []
+        });
+      }
+    }
+
+    if (candidates.length < 10) {
+      try {
+        const jioTracks = await searchJioSaavn(cleanQuery, req);
+        for (const jt of jioTracks) candidates.push(jt);
+      } catch (_) {}
+    }
+
+    const seen = new Set();
+    const unique15 = [];
+    for (const t of candidates) {
+      if (!t?.id || seen.has(t.id)) continue;
+      seen.add(t.id);
+      unique15.push(t);
+      if (unique15.length >= 15) break;
+    }
+
+    res.json({ prompt, query: cleanQuery, suggestedPreset, tracks: unique15 });
+  } catch (err) {
+    res.status(500).json({ error: err.message, tracks: [] });
+  }
+});
+
+// 4e. Listen Together Live Sync Rooms (Zero-Cost SSE + Polling Sync)
+const syncRooms = new Map();
+
+function cleanupExpiredRooms() {
+  const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+  for (const [code, room] of syncRooms.entries()) {
+    if (room.updatedAt < cutoff && room.clients.size === 0) {
+      syncRooms.delete(code);
+    }
+  }
+}
+
+app.post('/api/rooms', (req, res) => {
+  cleanupExpiredRooms();
+  let code = String(Math.floor(1000 + Math.random() * 9000));
+  while (syncRooms.has(code)) {
+    code = String(Math.floor(1000 + Math.random() * 9000));
+  }
+  const { track = null, isPlaying = false, currentTime = 0 } = req.body || {};
+  const state = { track, isPlaying: Boolean(isPlaying), currentTime: Number(currentTime) || 0, updatedAt: Date.now() };
+  syncRooms.set(code, { ...state, clients: new Set() });
+  res.json({ code, state });
+});
+
+app.get('/api/rooms/:code', (req, res) => {
+  const room = syncRooms.get(String(req.params.code || '').trim());
+  if (!room) return res.status(404).json({ error: 'Room not found' });
+  const { track, isPlaying, currentTime, updatedAt } = room;
+  res.json({ code: req.params.code, state: { track, isPlaying, currentTime, updatedAt } });
+});
+
+app.post('/api/rooms/:code/sync', (req, res) => {
+  const code = String(req.params.code || '').trim();
+  let room = syncRooms.get(code);
+  if (!room) {
+    room = { track: null, isPlaying: false, currentTime: 0, updatedAt: Date.now(), clients: new Set() };
+    syncRooms.set(code, room);
+  }
+  const { track, isPlaying, currentTime, senderId } = req.body || {};
+  if (track !== undefined) room.track = track;
+  if (isPlaying !== undefined) room.isPlaying = Boolean(isPlaying);
+  if (currentTime !== undefined) room.currentTime = Number(currentTime) || 0;
+  room.updatedAt = Date.now();
+
+  const payload = JSON.stringify({
+    code,
+    senderId: senderId || null,
+    state: { track: room.track, isPlaying: room.isPlaying, currentTime: room.currentTime, updatedAt: room.updatedAt }
+  });
+
+  for (const clientRes of room.clients) {
+    try {
+      clientRes.write(`data: ${payload}\n\n`);
+    } catch (_) {}
+  }
+
+  res.json({ ok: true, state: { track: room.track, isPlaying: room.isPlaying, currentTime: room.currentTime, updatedAt: room.updatedAt } });
+});
+
+app.get('/api/rooms/:code/events', (req, res) => {
+  const code = String(req.params.code || '').trim();
+  const room = syncRooms.get(code);
+  if (!room) return res.status(404).json({ error: 'Room not found' });
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  room.clients.add(res);
+  res.write(`data: ${JSON.stringify({ code, state: { track: room.track, isPlaying: room.isPlaying, currentTime: room.currentTime, updatedAt: room.updatedAt } })}\n\n`);
+
+  const keepAlive = setInterval(() => {
+    try { res.write(': ping\n\n'); } catch (_) {}
+  }, 20000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    room.clients.delete(res);
+  });
+});
+
 // 4b. Smart Vibe-Matched Next-Mix endpoint (/api/next-mix)
 // Combines yt.music.getUpNext(videoId) with artist+mood candidates, deduplicates, and returns top 10 ranked tracks
 app.get('/api/next-mix', async (req, res) => {

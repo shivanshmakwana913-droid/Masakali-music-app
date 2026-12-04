@@ -6,6 +6,8 @@ import {
 import TrackActionSheet from './TrackActionSheet';
 import { useTheme } from '../../context/ThemeContext';
 import { getHighResThumbnail, FALLBACK_COVER_SVG } from '../../services/musicApi';
+import { useSwipeGestures } from '../../hooks/useSwipeGestures';
+import { triggerHaptic } from '../../utils/haptics';
 
 export default function MiniPlayer({
   engine,
@@ -18,8 +20,10 @@ export default function MiniPlayer({
   onOpenFullScreen,
   likedTrackIds,
   onToggleLike,
+  onOpenListenTogether,
   onShareApp,
-  onOpenSupport
+  onOpenSupport,
+  isHiddenOnMobile = false
 }) {
   const { isDark } = useTheme();
   const {
@@ -54,6 +58,28 @@ export default function MiniPlayer({
   const [dragPercent, setDragPercent] = useState(0);
   const [isActionSheetOpen, setIsActionSheetOpen] = useState(false);
   const seekbarRef = useRef(null);
+
+  // One-Thumb Swipe Gestures: Swipe Up to expand, Swipe Left/Right on track info to skip
+  const { handlers: capsuleSwipeHandlers } = useSwipeGestures({
+    onSwipeUp: () => {
+      triggerHaptic(10);
+      if (onOpenFullScreen) onOpenFullScreen();
+    },
+    threshold: 36
+  });
+
+  const { offset: trackSwipeOffset, handlers: trackSwipeHandlers } = useSwipeGestures({
+    onSwipeLeft: () => {
+      triggerHaptic(10);
+      nextTrack();
+    },
+    onSwipeRight: () => {
+      triggerHaptic(10);
+      prevTrack();
+    },
+    threshold: 42,
+    trackAxis: 'x'
+  });
 
   const displayTrack = currentTrack || {
     id: 'masakali-init',
@@ -111,7 +137,8 @@ export default function MiniPlayer({
   return (
     <>
       <footer
-        className={`fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[64px] md:h-[74px] backdrop-blur-xl rounded-2xl border px-3 sm:px-5 flex items-center justify-between select-none shadow-xl overflow-hidden transition-all duration-200 ${
+        {...capsuleSwipeHandlers}
+        className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[66px] md:h-[74px] backdrop-blur-xl rounded-2xl border px-3 sm:px-5 items-center justify-between select-none shadow-xl overflow-hidden transition-all duration-200 ${
           isDark
             ? 'bg-zinc-900/85 border-white/10 text-white shadow-black/60'
             : 'bg-white/90 border-zinc-200/90 text-zinc-950 shadow-zinc-300/60'
@@ -167,8 +194,14 @@ export default function MiniPlayer({
             </div>
           </div>
 
-          {/* Title & Artist */}
-          <div onClick={onOpenFullScreen} className="min-w-0 flex-1 cursor-pointer" title="Open Full-Screen Player">
+          {/* Title & Artist (Swipe Left/Right to skip) */}
+          <div
+            {...trackSwipeHandlers}
+            onClick={onOpenFullScreen}
+            style={{ transform: trackSwipeOffset.x ? `translateX(${trackSwipeOffset.x * 0.35}px)` : undefined }}
+            className="min-w-0 flex-1 cursor-pointer transition-transform duration-150"
+            title="Open Full-Screen Player"
+          >
             <div className="flex items-center gap-1.5">
               <h4 className={`text-xs sm:text-sm font-bold truncate ${isDark ? 'text-white' : 'text-zinc-950'}`}>
                 {displayTrack.title}
@@ -216,15 +249,18 @@ export default function MiniPlayer({
           </div>
         </div>
 
-        {/* Mobile Quick Controls: Heart + Play/Pause + Next */}
-        <div className="flex md:hidden items-center gap-1 shrink-0 pl-2">
+        {/* Mobile Quick Controls: Heart + Play/Pause + Next (44px+ touch targets) */}
+        <div className="flex md:hidden items-center gap-0.5 shrink-0 pl-1">
           <button
-            onClick={() => currentTrack && onToggleLike(currentTrack.id)}
-            className={`p-2 rounded-full transition-all active:scale-125 ${isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-100'}`}
+            onClick={() => {
+              triggerHaptic(10);
+              if (currentTrack) onToggleLike(currentTrack.id);
+            }}
+            className={`w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-125 ${isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-100'}`}
             title={isLiked ? 'Unlike' : 'Like'}
           >
             <Heart
-              className={`w-4 h-4 ${
+              className={`w-4.5 h-4.5 ${
                 isLiked ? 'fill-rose-500 text-rose-500' : isDark ? 'text-zinc-400' : 'text-zinc-500'
               }`}
             />
@@ -232,26 +268,29 @@ export default function MiniPlayer({
 
           <button
             onClick={togglePlay}
-            className={`w-9 h-9 rounded-full flex items-center justify-center active:scale-90 transition-all shadow-md ${
+            className={`w-11 h-11 rounded-full flex items-center justify-center active:scale-90 transition-all shadow-md ${
               isDark ? 'bg-white text-black' : 'bg-black text-white'
             }`}
             title={isPlaying ? 'Pause' : 'Play'}
           >
             {isBuffering && isPlaying ? (
-              <Loader2 className={`w-4 h-4 animate-spin ${isDark ? 'text-black' : 'text-white'}`} />
+              <Loader2 className={`w-4.5 h-4.5 animate-spin ${isDark ? 'text-black' : 'text-white'}`} />
             ) : isPlaying ? (
-              <Pause className={`w-4 h-4 ${isDark ? 'fill-black' : 'fill-white'}`} />
+              <Pause className={`w-4.5 h-4.5 ${isDark ? 'fill-black' : 'fill-white'}`} />
             ) : (
-              <Play className={`w-4 h-4 translate-x-0.5 ${isDark ? 'fill-black' : 'fill-white'}`} />
+              <Play className={`w-4.5 h-4.5 translate-x-0.5 ${isDark ? 'fill-black' : 'fill-white'}`} />
             )}
           </button>
 
           <button
-            onClick={nextTrack}
-            className={`p-2 rounded-full active:scale-90 transition-transform ${isDark ? 'text-zinc-200' : 'text-zinc-700'}`}
+            onClick={() => {
+              triggerHaptic(10);
+              nextTrack();
+            }}
+            className={`w-11 h-11 rounded-full flex items-center justify-center active:scale-90 transition-transform ${isDark ? 'text-zinc-200' : 'text-zinc-700'}`}
             title="Next Track"
           >
-            <SkipForward className="w-4 h-4" />
+            <SkipForward className="w-4.5 h-4.5" />
           </button>
         </div>
 
@@ -467,6 +506,7 @@ export default function MiniPlayer({
         isLiked={isLiked}
         onToggleLike={onToggleLike}
         onOpenStudio={() => setIsStudioOpen(true)}
+        onOpenListenTogether={onOpenListenTogether}
         onShareApp={onShareApp}
         onOpenSupport={onOpenSupport}
       />

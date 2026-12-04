@@ -5,7 +5,9 @@ import {
   getAllOfflineTracks, 
   isTrackOffline 
 } from '../utils/offlineStorage';
-import { fetchNextMix, fetchTrendingMusic, warmTrack, API_BASE } from '../services/musicApi';
+import { fetchRadioTracks, fetchNextMix, fetchTrendingMusic, warmTrack, API_BASE } from '../services/musicApi';
+import { createRainNoiseBuffer, createVinylCrackleBuffer } from '../utils/proceduralAudio';
+import { triggerHaptic } from '../utils/haptics';
 import { recordTrackPlay, recordListeningSeconds } from '../utils/musicStats';
 import { rankNextTracks, recordFullListen, recordEarlySkip } from '../utils/nextSongAlgo';
 
@@ -21,13 +23,48 @@ export const EQ_PRESETS = {
   Rock: [5, 4, 2, -1, -2, 0, 2, 4, 5, 5]
 };
 
+const SESSION_STORAGE_KEY = 'as_music_last_session';
+
 export function useAudioEngine(initialTracks = []) {
-  const [tracks, setTracks] = useState(initialTracks);
+  const [tracks, setTracks] = useState(() => {
+    try {
+      const saved = localStorage.getItem(SESSION_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.track?.id) {
+          return [parsed.track, ...initialTracks.filter((t) => t.id !== parsed.track.id)];
+        }
+      }
+    } catch (_) {}
+    return initialTracks;
+  });
   const [currentTrackIndex, setCurrentTrackIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(180);
+  const [currentTime, setCurrentTime] = useState(() => {
+    try {
+      const saved = localStorage.getItem(SESSION_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (typeof parsed?.currentTime === 'number' && parsed.currentTime > 0) {
+          return parsed.currentTime;
+        }
+      }
+    } catch (_) {}
+    return 0;
+  });
+  const [duration, setDuration] = useState(() => {
+    try {
+      const saved = localStorage.getItem(SESSION_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (typeof parsed?.track?.duration === 'number' && parsed.track.duration > 0) {
+          return parsed.track.duration;
+        }
+      }
+    } catch (_) {}
+    return 180;
+  });
   const [volume, setVolume] = useState(0.85);
   const [isMuted, setIsMuted] = useState(false);
   const [isShuffle, setIsShuffle] = useState(false);
@@ -40,12 +77,49 @@ export function useAudioEngine(initialTracks = []) {
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0); // 0.5x to 2.0x
   const [is8DActive, setIs8DActive] = useState(false);
   const [isKaraokeMode, setIsKaraokeMode] = useState(false);
+  const [isVolumeLeveler, setIsVolumeLeveler] = useState(true);
+  const [rainLevel, setRainLevel] = useState(0); // 0 to 1
+  const [vinylLevel, setVinylLevel] = useState(0); // 0 to 1
+  const [isBassHaptics, setIsBassHaptics] = useState(false);
   const [crossfadeDuration, setCrossfadeDuration] = useState(2); // in seconds
+  const crossfadeDurationRef = useRef(2);
+  const crossfadedTrackIdRef = useRef(null);
+  const handleTrackEndedRef = useRef(null);
+
+  useEffect(() => {
+    crossfadeDurationRef.current = crossfadeDuration;
+  }, [crossfadeDuration]);
   const [panPosition, setPanPosition] = useState(0); // -1 (L) to +1 (R) for 8D UI
 
   // Smart Queue & Auto-Radio
-  const [queue, setQueue] = useState([]);
+  const [queue, setQueue] = useState(() => {
+    try {
+      const saved = localStorage.getItem(SESSION_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed?.queue)) return parsed.queue;
+      }
+    } catch (_) {}
+    return [];
+  });
+  const pendingResumeTimeRef = useRef((() => {
+    try {
+      const saved = localStorage.getItem(SESSION_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return typeof parsed?.currentTime === 'number' && parsed.currentTime > 1 ? parsed.currentTime : 0;
+      }
+    } catch (_) {}
+    return 0;
+  })());
+  const lastSessionSaveRef = useRef(0);
   const [autoPlayRadio, setAutoPlayRadio] = useState(true);
+  const autoPlayRadioRef = useRef(true);
+  const radioFetchSeqRef = useRef(0);
+
+  useEffect(() => {
+    autoPlayRadioRef.current = autoPlayRadio;
+  }, [autoPlayRadio]);
 
   // Sleep Timer (in minutes or 'end_of_track')
   const [sleepTimerSetting, setSleepTimerSetting] = useState(null);
@@ -85,6 +159,12 @@ export function useAudioEngine(initialTracks = []) {
   const karaokeGainRef = useRef(null);
   const karaokeVocalCutRef = useRef(null);
   const karaokeBassCompRef = useRef(null);
+  const compressorRef = useRef(null);
+  const rainGainRef = useRef(null);
+  const vinylGainRef = useRef(null);
+  const rainSrcRef = useRef(null);
+  const vinylSrcRef = useRef(null);
+  const ambientStartedRef = useRef(false);
   const animationFrame8DRef = useRef(null);
   const isWebAudioInitializedRef = useRef(false);
   const panAngleRef = useRef(0);
@@ -274,15 +354,40 @@ export function useAudioEngine(initialTracks = []) {
       vocalCutFilter.connect(bassCompFilter);
       bassCompFilter.connect(karaokeGain);
 
-      // Connect both paths into spatial panner and delay effects
+      // Connect both paths into spatial panner and delay effects -> DynamicsCompressor -> MasterGain -> Analyser
+      const compressor = ctx.createDynamicsCompressor();
+      if (isVolumeLeveler) {
+        compressor.threshold.value = -24;
+        compressor.knee.value = 24;
+        compressor.ratio.value = 6;
+        compressor.attack.value = 0.003;
+        compressor.release.value = 0.25;
+      } else {
+        compressor.threshold.value = 0;
+        compressor.ratio.value = 1;
+      }
+      compressorRef.current = compressor;
+
+      // 8. Procedural 0-KB Rain & Vinyl Crackle Gain Nodes (started lazily on slider > 0)
+      const rainGain = ctx.createGain();
+      rainGain.gain.value = rainLevel * 0.35;
+      rainGain.connect(masterGain);
+      rainGainRef.current = rainGain;
+
+      const vinylGain = ctx.createGain();
+      vinylGain.gain.value = vinylLevel * 0.45;
+      vinylGain.connect(masterGain);
+      vinylGainRef.current = vinylGain;
+
       normalGain.connect(panner);
       karaokeGain.connect(panner);
 
       normalGain.connect(delayNode);
       karaokeGain.connect(delayNode);
-      reverbGain.connect(masterGain);
+      reverbGain.connect(compressor);
 
-      panner.connect(masterGain);
+      panner.connect(compressor);
+      compressor.connect(masterGain);
       masterGain.connect(analyser);
       analyser.connect(ctx.destination);
 
@@ -290,7 +395,62 @@ export function useAudioEngine(initialTracks = []) {
     } catch (error) {
       console.warn('Web Audio initialization fallback:', error);
     }
-  }, [eqGains, volume, isKaraokeMode]);
+  }, [eqGains, volume, isKaraokeMode, isVolumeLeveler, rainLevel, vinylLevel]);
+
+  // Synchronize Studio Auto-Volume Leveler (DynamicsCompressorNode)
+  useEffect(() => {
+    const comp = compressorRef.current;
+    const ctx = audioCtxRef.current;
+    if (!comp || !ctx) return;
+    const t = ctx.currentTime;
+    if (isVolumeLeveler) {
+      comp.threshold.setTargetAtTime(-24, t, 0.05);
+      comp.knee.setTargetAtTime(24, t, 0.05);
+      comp.ratio.setTargetAtTime(6, t, 0.05);
+      comp.attack.setTargetAtTime(0.003, t, 0.05);
+      comp.release.setTargetAtTime(0.25, t, 0.05);
+    } else {
+      comp.threshold.setTargetAtTime(0, t, 0.05);
+      comp.ratio.setTargetAtTime(1, t, 0.05);
+    }
+  }, [isVolumeLeveler]);
+
+  // Synchronize 0-KB Procedural Ambient Rain & Vinyl Crackle Mixer
+  useEffect(() => {
+    const ctx = audioCtxRef.current;
+    if (!ctx) return;
+    if ((rainLevel > 0 || vinylLevel > 0) && !ambientStartedRef.current && rainGainRef.current && vinylGainRef.current) {
+      try {
+        const rainSrc = ctx.createBufferSource();
+        rainSrc.buffer = createRainNoiseBuffer(ctx);
+        rainSrc.loop = true;
+        const rainFilter = ctx.createBiquadFilter();
+        rainFilter.type = 'lowpass';
+        rainFilter.frequency.value = 950;
+        rainSrc.connect(rainFilter);
+        rainFilter.connect(rainGainRef.current);
+        rainSrc.start(0);
+        rainSrcRef.current = rainSrc;
+
+        const vinylSrc = ctx.createBufferSource();
+        vinylSrc.buffer = createVinylCrackleBuffer(ctx);
+        vinylSrc.loop = true;
+        const vinylFilter = ctx.createBiquadFilter();
+        vinylFilter.type = 'bandpass';
+        vinylFilter.frequency.value = 2200;
+        vinylFilter.Q.value = 0.7;
+        vinylSrc.connect(vinylFilter);
+        vinylFilter.connect(vinylGainRef.current);
+        vinylSrc.start(0);
+        vinylSrcRef.current = vinylSrc;
+
+        ambientStartedRef.current = true;
+      } catch (_) {}
+    }
+    const t = ctx.currentTime;
+    if (rainGainRef.current) rainGainRef.current.gain.setTargetAtTime(rainLevel * 0.35, t, 0.08);
+    if (vinylGainRef.current) vinylGainRef.current.gain.setTargetAtTime(vinylLevel * 0.45, t, 0.08);
+  }, [rainLevel, vinylLevel]);
 
   // Synchronize Live Karaoke Toggle (Smooth crossfade & adaptive filter modulation)
   useEffect(() => {
@@ -397,7 +557,7 @@ export function useAudioEngine(initialTracks = []) {
   }, [sleepTimerRemaining, showToast]);
 
   // Play Specific Track (ensures crossOrigin is set BEFORE src & records recently played)
-  const playTrack = useCallback((track, index = null) => {
+  const playTrack = useCallback((track, index = null, options = {}) => {
     initWebAudio();
     let targetIndex = index;
     if (targetIndex === null) {
@@ -409,6 +569,28 @@ export function useAudioEngine(initialTracks = []) {
     }
 
     setCurrentTrackIndex(targetIndex);
+    crossfadedTrackIdRef.current = null;
+
+    // Clear old unrelated auto-queue items and populate freshly matched Up Next tracks when user picks a new song
+    if (!options?.isAutoAdvance && autoPlayRadioRef.current && track?.id && !String(track.id).startsWith('local-')) {
+      setQueue((prev) => prev.filter((q) => !q.isAutoRadio && q.id !== track.id));
+      const seq = ++radioFetchSeqRef.current;
+      const excludeList = [...new Set([...playedHistoryIdsRef.current, track.id])].slice(-25);
+
+      fetchRadioTracks(track.id, track.title, track.artist, excludeList)
+        .then((radioList) => {
+          if (radioFetchSeqRef.current !== seq || !Array.isArray(radioList) || radioList.length === 0) return;
+          const tagged = radioList
+            .filter((t) => t && t.id && t.id !== track.id)
+            .slice(0, 12)
+            .map((t) => ({ ...t, isAutoRadio: true }));
+          setQueue((prev) => {
+            const existingIds = new Set(prev.map((q) => q.id));
+            return [...prev, ...tagged.filter((t) => !existingIds.has(t.id))];
+          });
+        })
+        .catch(() => {});
+    }
 
     // Immediately seed duration from track object if finite & positive
     if (track.duration && Number.isFinite(track.duration) && track.duration > 0) {
@@ -469,8 +651,29 @@ export function useAudioEngine(initialTracks = []) {
       }
 
       audioRef.current.src = targetAudioUrl;
-      audioRef.current.currentTime = 0;
+      const resumeSec = typeof options?.resumeAt === 'number' && options.resumeAt > 1 ? options.resumeAt : 0;
+      audioRef.current.currentTime = resumeSec;
       audioRef.current.load();
+
+      // Smooth Gapless Crossfade incoming volume ramp
+      const cfDur = crossfadeDurationRef.current;
+      if (cfDur > 0 && masterGainRef.current && audioCtxRef.current && !isMuted) {
+        try {
+          const now = audioCtxRef.current.currentTime;
+          masterGainRef.current.gain.cancelScheduledValues(now);
+          masterGainRef.current.gain.setValueAtTime(0.02, now);
+          masterGainRef.current.gain.linearRampToValueAtTime(volume, now + Math.min(2.0, Math.max(0.25, cfDur * 0.45)));
+        } catch (_) {}
+      } else if (masterGainRef.current && audioCtxRef.current) {
+        masterGainRef.current.gain.setTargetAtTime(isMuted ? 0 : volume, audioCtxRef.current.currentTime, 0.02);
+      }
+
+      if (resumeSec > 0) {
+        const applyResumeSeek = () => {
+          try { audioRef.current.currentTime = resumeSec; } catch (_) {}
+        };
+        audioRef.current.addEventListener('loadedmetadata', applyResumeSeek, { once: true });
+      }
       audioRef.current.play()
         .then(() => {
           setIsPlaying(true);
@@ -510,7 +713,7 @@ export function useAudioEngine(initialTracks = []) {
 
   const buildSmartMix = useCallback(async (baseTrack) => {
     const [mixCandidates, trendingList] = await Promise.all([
-      fetchNextMix(baseTrack.id, baseTrack.title, baseTrack.artist),
+      fetchRadioTracks(baseTrack.id, baseTrack.title, baseTrack.artist, playedHistoryIdsRef.current.slice(-25)),
       trendingCacheRef.current.length > 0
         ? Promise.resolve(trendingCacheRef.current)
         : fetchTrendingMusic().catch(() => [])
@@ -527,7 +730,7 @@ export function useAudioEngine(initialTracks = []) {
       recentIds: playedHistoryIdsRef.current,
       queueIds: queue.map((q) => q.id),
       songsSinceDiscovery: songsSinceDiscoveryRef.current,
-      limit: 10
+      limit: 12
     });
   }, [queue]);
 
@@ -541,8 +744,8 @@ export function useAudioEngine(initialTracks = []) {
       if (ranked.length > 0) {
         setQueue((prev) => {
           const existingIds = new Set(prev.map((q) => q.id));
-          const fresh = ranked.filter((t) => !existingIds.has(t.id));
-          return [...prev, ...fresh.slice(0, 4)];
+          const fresh = ranked.filter((t) => !existingIds.has(t.id)).map((t) => ({ ...t, isAutoRadio: true }));
+          return [...prev, ...fresh.slice(0, 6)];
         });
       }
     } catch (e) {
@@ -564,7 +767,7 @@ export function useAudioEngine(initialTracks = []) {
       const nextQueueTrack = queue[0];
       songsSinceDiscoveryRef.current = nextQueueTrack.isDiscoveryPick ? 0 : (songsSinceDiscoveryRef.current + 1) % 4;
       setQueue((prev) => prev.slice(1));
-      playTrack(nextQueueTrack);
+      playTrack(nextQueueTrack, null, { isAutoAdvance: true });
       return;
     }
 
@@ -631,7 +834,7 @@ export function useAudioEngine(initialTracks = []) {
       const nextQueueTrack = queue[0];
       songsSinceDiscoveryRef.current = nextQueueTrack.isDiscoveryPick ? 0 : (songsSinceDiscoveryRef.current + 1) % 4;
       setQueue((prev) => prev.slice(1));
-      playTrack(nextQueueTrack);
+      playTrack(nextQueueTrack, null, { isAutoAdvance: true });
       return;
     }
 
@@ -667,6 +870,10 @@ export function useAudioEngine(initialTracks = []) {
     handleNextTrack();
   }, [sleepTimerSetting, repeatMode, queue, autoPlayRadio, currentTrack, tracks, clearSleepTimer, showToast, playTrack, handleNextTrack, buildSmartMix]);
 
+  useEffect(() => {
+    handleTrackEndedRef.current = handleTrackEnded;
+  }, [handleTrackEnded]);
+
   // Audio Event Listeners with Preload & Smart Buffering Tracker
   useEffect(() => {
     if (!audioRef.current) {
@@ -701,16 +908,36 @@ export function useAudioEngine(initialTracks = []) {
         } catch (_) {}
       }
 
-      // Background Stream Pre-Warming at 50% Playback
+      // Background Stream Pre-Warming at 60% Playback for seamless 0ms transition
       const effDur = (audio.duration && Number.isFinite(audio.duration) && audio.duration > 0)
         ? audio.duration
         : (currentTrack?.duration || 180);
 
-      if (effDur > 0 && audio.currentTime / effDur >= 0.5) {
+      if (effDur > 0 && audio.currentTime / effDur >= 0.6) {
         const nextCandidate = (queue.length > 0 ? queue[0] : tracks[(currentTrackIndex + 1) % tracks.length]);
         if (nextCandidate?.id && !prewarmedIdsRef.current.has(nextCandidate.id)) {
           prewarmedIdsRef.current.add(nextCandidate.id);
           warmTrack(nextCandidate.id);
+        }
+      }
+
+      // True Gapless Crossfade (0s-12s): smooth outgoing ramp & early transition before dead silence
+      const cfDur = crossfadeDurationRef.current;
+      if (
+        cfDur > 0 &&
+        effDur > cfDur + 2 &&
+        repeatMode !== 'one' &&
+        sleepTimerSetting !== 'end_of_track' &&
+        currentTrack?.id
+      ) {
+        const remaining = effDur - audio.currentTime;
+        if (remaining <= cfDur && remaining > 0.35 && masterGainRef.current && audioCtxRef.current) {
+          masterGainRef.current.gain.setTargetAtTime(0.02, audioCtxRef.current.currentTime, Math.max(0.15, cfDur / 3));
+        } else if (remaining <= 0.35 && crossfadedTrackIdRef.current !== currentTrack.id) {
+          crossfadedTrackIdRef.current = currentTrack.id;
+          if (typeof handleTrackEndedRef.current === 'function') {
+            handleTrackEndedRef.current();
+          }
         }
       }
     };
@@ -820,14 +1047,34 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [isSlowedReverb, playbackSpeed]);
 
-  // Real-time periodic listening time accumulation for Music Stats & Analytics
+  // Save Session State (last active track, queue, exact currentTime) for Pick-Up-Where-You-Left-Off
+  const saveSessionSnapshot = useCallback((timeOverride = null) => {
+    if (!currentTrack?.id || String(currentTrack.id).startsWith('local-')) return;
+    try {
+      const pos = typeof timeOverride === 'number' ? timeOverride : (audioRef.current?.currentTime ?? currentTime ?? 0);
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
+        track: currentTrack,
+        queue: queue.slice(0, 12),
+        currentTime: Math.floor(pos),
+        savedAt: Date.now()
+      }));
+    } catch (_) {}
+  }, [currentTrack, queue, currentTime]);
+
   useEffect(() => {
-    if (!isPlaying) return;
+    if (!isPlaying || !currentTrack?.id) return;
     const interval = setInterval(() => {
       recordListeningSeconds(3);
+      saveSessionSnapshot();
     }, 3000);
     return () => clearInterval(interval);
-  }, [isPlaying]);
+  }, [isPlaying, currentTrack?.id, saveSessionSnapshot]);
+
+  useEffect(() => {
+    if (!isPlaying && currentTrack?.id) {
+      saveSessionSnapshot();
+    }
+  }, [isPlaying, currentTrack?.id, saveSessionSnapshot]);
 
   // 8D Audio Continuous Panning LFO Animation
   useEffect(() => {
@@ -882,8 +1129,17 @@ export function useAudioEngine(initialTracks = []) {
 
   // Play / Pause Toggle
   const togglePlay = useCallback(() => {
+    triggerHaptic(10);
     if (!audioRef.current) return;
     initWebAudio();
+
+    // If resuming from a restored session where <audio>.src is not loaded yet
+    if (!audioRef.current.src && currentTrack?.audioUrl) {
+      const resumeAt = pendingResumeTimeRef.current || currentTime || 0;
+      pendingResumeTimeRef.current = 0;
+      playTrack(currentTrack, currentTrackIndex, { isAutoAdvance: true, resumeAt });
+      return;
+    }
 
     if (isPlaying) {
       audioRef.current.pause();
@@ -900,7 +1156,7 @@ export function useAudioEngine(initialTracks = []) {
           }
         });
     }
-  }, [isPlaying, initWebAudio]);
+  }, [isPlaying, initWebAudio, currentTrack, currentTrackIndex, currentTime, playTrack]);
 
   // Proactively pre-populate Up-Next queue when autoPlayRadio is ON and queue is running low
   useEffect(() => {
@@ -911,6 +1167,7 @@ export function useAudioEngine(initialTracks = []) {
 
   // Previous Track
   const handlePrevTrack = useCallback(() => {
+    triggerHaptic(10);
     if (currentTime > 3) {
       if (audioRef.current) audioRef.current.currentTime = 0;
       setCurrentTime(0);
@@ -963,6 +1220,19 @@ export function useAudioEngine(initialTracks = []) {
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', handleVisibilityChange);
+    };
+  }, []);
+
+  // Clean up procedural noise nodes & AudioContext on unmount to prevent memory leaks
+  useEffect(() => {
+    return () => {
+      try { rainSrcRef.current?.stop(); rainSrcRef.current?.disconnect(); } catch (_) {}
+      try { vinylSrcRef.current?.stop(); vinylSrcRef.current?.disconnect(); } catch (_) {}
+      try {
+        if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+          audioCtxRef.current.close().catch(() => {});
+        }
+      } catch (_) {}
     };
   }, []);
 
@@ -1153,6 +1423,10 @@ export function useAudioEngine(initialTracks = []) {
     playbackSpeed,
     is8DActive,
     isKaraokeMode,
+    isVolumeLeveler,
+    rainLevel,
+    vinylLevel,
+    isBassHaptics,
     crossfadeDuration,
     panPosition,
     analyserNode: analyserRef.current,
@@ -1197,6 +1471,10 @@ export function useAudioEngine(initialTracks = []) {
     setPlaybackSpeed,
     toggle8D: () => setIs8DActive((prev) => !prev),
     toggleKaraoke: () => setIsKaraokeMode((prev) => !prev),
+    toggleVolumeLeveler: () => setIsVolumeLeveler((prev) => !prev),
+    setRainLevel,
+    setVinylLevel,
+    toggleBassHaptics: () => setIsBassHaptics((prev) => !prev),
     setCrossfadeDuration,
     formatTime,
     initWebAudio

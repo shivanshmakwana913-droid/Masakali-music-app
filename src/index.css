@@ -5,9 +5,9 @@
 @layer base {
   :root {
     color-scheme: dark;
-    --bg-main: #000000;
-    --bg-surface: #0A0A0A;
-    --bg-card: #141414;
+    --bg-main: #0A0A0A;
+    --bg-surface: #121212;
+    --bg-card: #181818;
     --border-subtle: #262626;
     --text-primary: #FFFFFF;
     --text-muted: #A1A1AA;
@@ -139,10 +139,13 @@
 }
 
 @keyframes eqBar {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: scaleY(0.25);
     opacity: 0.65;
   }
+
   50% {
     transform: scaleY(1);
     opacity: 1;
@@ -150,10 +153,14 @@
 }
 
 @keyframes marqueeScroll {
-  0%, 15% {
+
+  0%,
+  15% {
     transform: translateX(0%);
   }
-  85%, 100% {
+
+  85%,
+  100% {
     transform: translateX(-35%);
   }
 }
@@ -181,6 +188,7 @@
 .scrollbar-none::-webkit-scrollbar {
   display: none;
 }
+
 .scrollbar-none {
   -ms-overflow-style: none;
   scrollbar-width: none;

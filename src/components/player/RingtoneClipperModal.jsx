@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  X, Scissors, Play, Pause, Download, RefreshCw, 
-  Sparkles, Music, Waves, Sliders, Check, Volume2 
+import {
+  X, Scissors, Play, Pause, Download, RefreshCw,
+  Sparkles, Music, Waves, Sliders, Check, Volume2
 } from 'lucide-react';
 import { renderClippedAudio } from '../../utils/audioClipper';
-import { recordLikeOrRingtone } from '../../utils/nextSongAlgo';
 import { useTheme } from '../../context/ThemeContext';
 
 export default function RingtoneClipperModal({
@@ -23,6 +22,8 @@ export default function RingtoneClipperModal({
     activePreset,
     isSlowedReverb,
     playbackSpeed,
+    rainLevel = 0,
+    vinylLevel = 0,
     showToast
   } = engine;
 
@@ -77,6 +78,7 @@ export default function RingtoneClipperModal({
 
   // Render & Download Ringtone with active live effects baked in
   const handleExportRingtone = async () => {
+    triggerHaptic(10);
     setIsExporting(true);
     showToast('Rendering ringtone with studio effects...');
 
@@ -87,7 +89,9 @@ export default function RingtoneClipperModal({
         duration: clipDuration,
         eqGains,
         playbackSpeed,
-        isSlowedReverb
+        isSlowedReverb,
+        rainLevel,
+        vinylLevel
       });
 
       // Trigger native download
@@ -103,7 +107,6 @@ export default function RingtoneClipperModal({
       URL.revokeObjectURL(url);
 
       showToast(`Saved "${filename}" (Ready for Ringtone/Status)`);
-      recordLikeOrRingtone(track);
       onClose();
     } catch (err) {
       console.error('Ringtone render error:', err);
@@ -115,31 +118,27 @@ export default function RingtoneClipperModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-      
+
       {/* Tap backdrop to close */}
       <div className="absolute inset-0" onClick={onClose} />
 
       {/* Modal Dialog */}
-      <div className={`relative w-full max-w-lg border rounded-3xl p-5 sm:p-6 shadow-2xl z-10 space-y-5 transition-colors ${
-        isDark ? 'bg-zinc-950 border-zinc-800 text-white' : 'bg-white border-zinc-200 text-zinc-950'
-      }`}>
-        
-        {/* Header */}
-        <div className={`flex items-center justify-between pb-3 border-b ${
-          isDark ? 'border-zinc-800' : 'border-zinc-200'
+      <div className={`relative w-full max-w-lg border rounded-3xl p-5 sm:p-6 shadow-2xl z-10 space-y-5 transition-colors ${isDark ? 'bg-zinc-950 border-zinc-800 text-white' : 'bg-white border-zinc-200 text-zinc-950'
         }`}>
+
+        {/* Header */}
+        <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-zinc-800' : 'border-zinc-200'
+          }`}>
           <div className="flex items-center gap-3">
-            <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${
-              isDark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-zinc-100 border-zinc-200 text-black'
-            }`}>
+            <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${isDark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-zinc-100 border-zinc-200 text-black'
+              }`}>
               <Scissors className="w-5 h-5" />
             </div>
             <div>
               <h3 className="text-base font-bold flex items-center gap-2">
                 <span>Ringtone & Status Clipper</span>
-                <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-                  isDark ? 'bg-zinc-800 border-zinc-700 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-zinc-700'
-                }`}>
+                <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${isDark ? 'bg-zinc-800 border-zinc-700 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-zinc-700'
+                  }`}>
                   30s HD
                 </span>
               </h3>
@@ -151,41 +150,48 @@ export default function RingtoneClipperModal({
 
           <button
             onClick={onClose}
-            className={`p-2 rounded-full transition-colors ${
-              isDark ? 'hover:bg-zinc-900 text-zinc-400 hover:text-white' : 'hover:bg-zinc-100 text-zinc-600 hover:text-black'
-            }`}
+            className={`p-2 rounded-full transition-colors ${isDark ? 'hover:bg-zinc-900 text-zinc-400 hover:text-white' : 'hover:bg-zinc-100 text-zinc-600 hover:text-black'
+              }`}
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Live Studio Effects Baked-In Notification */}
-        <div className={`p-3 rounded-2xl border flex items-center justify-between text-xs ${
-          isDark ? 'bg-zinc-900/60 border-zinc-800' : 'bg-zinc-100 border-zinc-200'
-        }`}>
+        <div className={`p-3 rounded-2xl border flex items-center justify-between text-xs ${isDark ? 'bg-zinc-900/60 border-zinc-800' : 'bg-zinc-100 border-zinc-200'
+          }`}>
           <div className="flex items-center gap-2">
             <span className="font-semibold">Effects included:</span>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
             {isSlowedReverb && (
-              <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
-                isDark ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-zinc-200 border-zinc-300 text-black'
-              }`}>
+              <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${isDark ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-zinc-200 border-zinc-300 text-black'
+                }`}>
                 Slowed + Reverb
               </span>
             )}
             {playbackSpeed !== 1.0 && (
-              <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
-                isDark ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-zinc-200 border-zinc-300 text-black'
-              }`}>
+              <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${isDark ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-zinc-200 border-zinc-300 text-black'
+                }`}>
                 {playbackSpeed}x
               </span>
             )}
-            <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
-              isDark ? 'bg-zinc-800 border-zinc-700 text-zinc-300' : 'bg-zinc-200 border-zinc-300 text-zinc-700'
-            }`}>
+            <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${isDark ? 'bg-zinc-800 border-zinc-700 text-zinc-300' : 'bg-zinc-200 border-zinc-300 text-zinc-700'
+              }`}>
               EQ: {activePreset}
             </span>
+            {rainLevel > 0 && (
+              <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${isDark ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-zinc-200 border-zinc-300 text-black'
+                }`}>
+                🌧️ Rain {Math.round(rainLevel * 100)}%
+              </span>
+            )}
+            {vinylLevel > 0 && (
+              <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${isDark ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-zinc-200 border-zinc-300 text-black'
+                }`}>
+                📻 Vinyl {Math.round(vinylLevel * 100)}%
+              </span>
+            )}
           </div>
         </div>
 
@@ -197,14 +203,12 @@ export default function RingtoneClipperModal({
             <span>End: <strong className={isDark ? 'text-white' : 'text-black'}>{formatTime(endTime)}</strong></span>
           </div>
 
-          <div className={`relative w-full h-8 rounded-xl overflow-hidden border flex items-center ${
-            isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-zinc-100 border-zinc-200'
-          }`}>
+          <div className={`relative w-full h-8 rounded-xl overflow-hidden border flex items-center ${isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-zinc-100 border-zinc-200'
+            }`}>
             {/* Range highlight window */}
             <div
-              className={`absolute top-0 bottom-0 border-l-2 border-r-2 transition-all rounded ${
-                isDark ? 'bg-white/20 border-white' : 'bg-black/20 border-black'
-              }`}
+              className={`absolute top-0 bottom-0 border-l-2 border-r-2 transition-all rounded ${isDark ? 'bg-white/20 border-white' : 'bg-black/20 border-black'
+                }`}
               style={{
                 left: `${(startTime / totalDuration) * 100}%`,
                 width: `${(clipDuration / totalDuration) * 100}%`
@@ -220,10 +224,9 @@ export default function RingtoneClipperModal({
         </div>
 
         {/* Sliders Control */}
-        <div className={`space-y-4 p-4 rounded-2xl border ${
-          isDark ? 'bg-zinc-900/40 border-zinc-800' : 'bg-zinc-50 border-zinc-200'
-        }`}>
-          
+        <div className={`space-y-4 p-4 rounded-2xl border ${isDark ? 'bg-zinc-900/40 border-zinc-800' : 'bg-zinc-50 border-zinc-200'
+          }`}>
+
           {/* Start Position Slider */}
           <div className="space-y-1.5">
             <div className="flex justify-between text-xs">
@@ -267,13 +270,12 @@ export default function RingtoneClipperModal({
 
         {/* Action Buttons */}
         <div className="flex items-center gap-3 pt-2">
-          
+
           {/* Preview Button */}
           <button
             onClick={handleTogglePreview}
-            className={`flex-1 py-3 px-4 rounded-2xl border font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-95 ${
-              isDark ? 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-white' : 'bg-zinc-100 hover:bg-zinc-200 border-zinc-200 text-zinc-900'
-            }`}
+            className={`flex-1 py-3 px-4 rounded-2xl border font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-95 ${isDark ? 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-white' : 'bg-zinc-100 hover:bg-zinc-200 border-zinc-200 text-zinc-900'
+              }`}
           >
             {isPreviewing ? (
               <>
@@ -292,9 +294,8 @@ export default function RingtoneClipperModal({
           <button
             onClick={handleExportRingtone}
             disabled={isExporting}
-            className={`flex-1 py-3 px-4 rounded-2xl font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 ${
-              isDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'
-            }`}
+            className={`flex-1 py-3 px-4 rounded-2xl font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 ${isDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'
+              }`}
           >
             {isExporting ? (
               <>

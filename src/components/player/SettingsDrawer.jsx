@@ -3,7 +3,7 @@ import {
   X, Moon, Sun, Check, User, Video, Smartphone, 
   Heart, RotateCcw, ExternalLink, ShieldCheck, Sparkles, 
   LogOut, Edit3, Save, ChevronRight, Github, AlertTriangle,
-  Share2, BarChart2, Download
+  Share2, BarChart2, Download, Users
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { clearOfflineDatabase } from '../../utils/offlineStorage';
@@ -18,6 +18,8 @@ export default function SettingsDrawer({
   onShareApp,
   onOpenStats,
   onOpenDownload,
+  onOpenListenTogether,
+  roomCode = null,
   isInstalled = false,
   showToast
 }) {
@@ -478,8 +480,38 @@ export default function SettingsDrawer({
             </div>
           </section>
 
-          {/* 5. QUICK ACTIONS (Install, Share, Stats, Support) */}
+          {/* 5. QUICK ACTIONS (Listen Together, Install, Share, Stats, Support) */}
           <section className="space-y-2">
+            {onOpenListenTogether && (
+              <button
+                onClick={() => {
+                  onClose();
+                  onOpenListenTogether();
+                }}
+                className={`w-full p-3.5 rounded-2xl border flex items-center justify-between transition-all group ${
+                  isDark
+                    ? 'bg-zinc-900 border-zinc-800 hover:border-zinc-700 text-white'
+                    : 'bg-zinc-50 border-zinc-200 hover:border-zinc-300 text-zinc-950'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                    isDark ? 'bg-black border-zinc-700 text-white' : 'bg-white border-zinc-200 text-black'
+                  }`}>
+                    <Users className="w-4 h-4" />
+                  </div>
+                  <div className="text-left">
+                    <div className="text-xs font-bold tracking-tight">
+                      {roomCode ? `Listen Together (Room ${roomCode})` : 'Listen Together'}
+                    </div>
+                    <p className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                      Sync live playback with a friend via 4-digit code
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />
+              </button>
+            )}
             {!isInstalled && onOpenDownload && (
               <button
                 onClick={() => {
