@@ -90,6 +90,15 @@ function shuffleList(arr) {
   return copy;
 }
 
+// Prioritize tracks NOT in prev_home_ids and Fisher-Yates shuffle so every refresh is fresh
+function prioritizeUnseenAndShuffle(trackList, prevIdsSet) {
+  const deduped = deduplicateTracks(trackList);
+  if (!prevIdsSet || prevIdsSet.size === 0) return shuffleList(deduped);
+  const unseen = shuffleList(deduped.filter((t) => !prevIdsSet.has(t.id)));
+  const seen = shuffleList(deduped.filter((t) => prevIdsSet.has(t.id)));
+  return [...unseen, ...seen];
+}
+
 export default function PlayerApp() {
   const engine = useAudioEngine([]);
   const {
@@ -479,19 +488,43 @@ export default function PlayerApp() {
     const queries = buildPersonalizedHomeQueries();
     setPersonalizedFeed((prev) => ({ ...prev, meta: queries, loading: true }));
 
+    let prevHomeIds = new Set();
+    try {
+      const rawPrev = sessionStorage.getItem('prev_home_ids');
+      const parsedPrev = rawPrev ? JSON.parse(rawPrev) : [];
+      if (Array.isArray(parsedPrev)) prevHomeIds = new Set(parsedPrev);
+    } catch (_) {}
+
     try {
       const [spotRes, artistRes, langRes, vibeRes] = await Promise.all([
-        searchMusic(queries.spotlightQuery).catch(() => ({ tracks: [] })),
-        searchMusic(queries.artistRowQuery).catch(() => ({ tracks: [] })),
-        searchMusic(queries.languageRowQuery).catch(() => ({ tracks: [] })),
-        searchMusic(queries.vibeRowQuery).catch(() => ({ tracks: [] }))
+        searchMusic(queries.spotlightQuery, true).catch(() => ({ tracks: [] })),
+        searchMusic(queries.artistRowQuery, true).catch(() => ({ tracks: [] })),
+        searchMusic(queries.languageRowQuery, true).catch(() => ({ tracks: [] })),
+        searchMusic(queries.vibeRowQuery, true).catch(() => ({ tracks: [] }))
       ]);
 
+      const nextSpotlight = prioritizeUnseenAndShuffle(spotRes?.tracks || [], prevHomeIds).slice(0, 6);
+      const nextArtistRow = prioritizeUnseenAndShuffle(artistRes?.tracks || [], prevHomeIds).slice(0, 8);
+      const nextLangRow = prioritizeUnseenAndShuffle(langRes?.tracks || [], prevHomeIds).slice(0, 8);
+      const nextVibeRow = prioritizeUnseenAndShuffle(vibeRes?.tracks || [], prevHomeIds).slice(0, 15);
+
+      try {
+        const shownIds = [...new Set([
+          ...nextSpotlight.map((t) => t.id),
+          ...nextArtistRow.map((t) => t.id),
+          ...nextLangRow.map((t) => t.id),
+          ...nextVibeRow.map((t) => t.id)
+        ])].slice(0, 60);
+        if (shownIds.length > 0) {
+          sessionStorage.setItem('prev_home_ids', JSON.stringify(shownIds));
+        }
+      } catch (_) {}
+
       setPersonalizedFeed({
-        spotlight: shuffleList(deduplicateTracks(spotRes?.tracks || [])).slice(0, 6),
-        artistRow: shuffleList(deduplicateTracks(artistRes?.tracks || [])).slice(0, 8),
-        languageRow: shuffleList(deduplicateTracks(langRes?.tracks || [])).slice(0, 8),
-        vibeRow: shuffleList(deduplicateTracks(vibeRes?.tracks || [])).slice(0, 15),
+        spotlight: nextSpotlight,
+        artistRow: nextArtistRow,
+        languageRow: nextLangRow,
+        vibeRow: nextVibeRow,
         meta: queries,
         loading: false
       });

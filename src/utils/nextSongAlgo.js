@@ -164,8 +164,37 @@ export function buildPersonalizedHomeQueries() {
   const tod = getTimeOfDayMood();
 
   const pickRandom = (arr) => arr[Math.floor(Math.random() * arr.length)];
-  const VARIATION_TAGS = ['hits', 'top songs', 'best of', 'trending', 'evergreen'];
-  const variation = pickRandom(VARIATION_TAGS);
+  const DISCOVERY_POOL = [
+    'latest hindi hits 2026',
+    'romantic tracks',
+    'acoustic unplugged',
+    'new chartbusters',
+    'chill songs',
+    'evergreen melodies'
+  ];
+
+  // Build candidate spotlight queries from user's taste & avoid repeating last_home_seed
+  const spotlightPool = [];
+  topArtists.forEach((artist) => {
+    spotlightPool.push(`${artist} ${tod.keyword}`.trim());
+    spotlightPool.push(`${artist} ${pickRandom(DISCOVERY_POOL)}`.trim());
+  });
+  languages.forEach((lang) => {
+    spotlightPool.push(`${lang} ${pickRandom(DISCOVERY_POOL)}`.trim());
+  });
+  if (spotlightPool.length === 0) spotlightPool.push('latest hindi hits 2026');
+
+  let lastSeed = '';
+  try {
+    lastSeed = sessionStorage.getItem('last_home_seed') || '';
+  } catch (_) {}
+
+  const freshSpotlightPool = spotlightPool.filter((q) => q !== lastSeed);
+  const spotlightQuery = pickRandom(freshSpotlightPool.length > 0 ? freshSpotlightPool : spotlightPool);
+
+  try {
+    sessionStorage.setItem('last_home_seed', spotlightQuery);
+  } catch (_) {}
 
   const primaryArtist = topArtists.length > 0 ? pickRandom(topArtists.slice(0, 4)) : 'Arijit Singh';
   const secondaryArtist = topArtists.length > 1
@@ -177,9 +206,9 @@ export function buildPersonalizedHomeQueries() {
     topArtist: primaryArtist,
     selectedLanguage: primaryLang,
     timeMoodLabel: tod.label,
-    spotlightQuery: `${primaryArtist} ${tod.keyword}`.trim(),
-    artistRowQuery: `${secondaryArtist} ${variation}`.trim(),
-    languageRowQuery: `${primaryLang} ${variation}`.trim(),
+    spotlightQuery,
+    artistRowQuery: `${secondaryArtist} ${pickRandom(DISCOVERY_POOL)}`.trim(),
+    languageRowQuery: `${primaryLang} ${pickRandom(DISCOVERY_POOL)}`.trim(),
     vibeRowQuery: `${primaryLang} ${tod.keyword}`.trim()
   };
 }

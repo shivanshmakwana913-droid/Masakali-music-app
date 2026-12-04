@@ -188,13 +188,14 @@ export async function wakeUpBackend(onWakingChange) {
 /**
  * Search real tracks via YouTube Music backend
  */
-export async function searchMusic(query) {
+export async function searchMusic(query, bustCache = false) {
   if (!query || !query.trim()) {
     return { tracks: [], correctedQuery: null, isRealBackend: false };
   }
 
   try {
-    const res = await fetchWithTimeout(`${API_BASE}/search?q=${encodeURIComponent(query)}`, {}, 15000);
+    const cacheSuffix = bustCache ? `&_t=${Date.now()}` : '';
+    const res = await fetchWithTimeout(`${API_BASE}/search?q=${encodeURIComponent(query)}${cacheSuffix}`, {}, 15000);
 
     if (res.ok) {
       const data = await res.json();
@@ -240,9 +241,10 @@ export async function fetchSearchSuggestions(query) {
 /**
  * Fetch top trending songs from backend
  */
-export async function fetchTrendingMusic() {
+export async function fetchTrendingMusic(bustCache = true) {
   try {
-    const res = await fetchWithTimeout(`${API_BASE}/trending`, {}, 20000);
+    const cacheSuffix = bustCache ? `?_t=${Date.now()}` : '';
+    const res = await fetchWithTimeout(`${API_BASE}/trending${cacheSuffix}`, {}, 20000);
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data.tracks) && data.tracks.length > 0) {

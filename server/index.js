@@ -569,6 +569,7 @@ function normalizeYouTubeRawItems(rawItems, req) {
 // 3. Multi-Source Music Search (YouTube Music -> JioSaavn -> Piped)
 // Non-blocking & ultra-fast: guarantees results on Render cloud IPs without 503 or timeout hangs!
 app.get('/api/search', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const query = req.query.q;
   if (!query || !query.trim()) {
     return res.status(400).json({ error: 'Search query parameter "q" is required' });
@@ -657,11 +658,20 @@ app.get('/api/search', async (req, res) => {
 
 // 3. Trending Now endpoint (/api/trending)
 app.get('/api/trending', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const baseUrl = getPublicBaseUrl(req);
+  const TRENDING_SEEDS = [
+    'trending hindi songs top hits',
+    'latest bollywood hits 2026',
+    'new punjabi chartbusters',
+    'hindi romantic hits',
+    'indie hindi chill songs'
+  ];
+  const trendingSeed = TRENDING_SEEDS[Math.floor(Math.random() * TRENDING_SEEDS.length)];
 
   // Tier 1: JioSaavn trending hits (120ms instant response, 100% reliable on Render/Cloud IPs)
   try {
-    const jioTrending = await searchJioSaavn('trending hindi songs top hits', req);
+    const jioTrending = await searchJioSaavn(trendingSeed, req);
     if (jioTrending.length > 0) {
       return res.json({ count: jioTrending.length, tracks: jioTrending.slice(0, 16) });
     }
