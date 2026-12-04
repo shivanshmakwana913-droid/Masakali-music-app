@@ -543,39 +543,53 @@ export default function FullScreenPlayer({
           </div>
         )}
 
-        {/* TAB 3: Audio Studio (EQ, Slowed+Reverb, 8D, Speed, Karaoke, Ringtone) */}
+        {/* TAB 3: Audio Studio (EQ, Slowed+Reverb, 8D, Speed, Karaoke, Ambience, Ringtone) */}
         {activeTab === 'studio' && (
-          <div className="w-full max-w-lg space-y-4 my-auto py-2">
+          <div className="w-full max-w-lg max-h-[52vh] overflow-y-auto overscroll-contain pr-1 space-y-4 py-2 scrollbar-none">
             <div className={`p-3 rounded-2xl border backdrop-blur-md ${
               isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
             }`}>
               <canvas
                 ref={canvasRef}
                 width={400}
-                height={56}
-                className="w-full h-14 rounded-lg"
+                height={52}
+                className="w-full h-13 rounded-lg"
               />
             </div>
 
-            <div className="flex flex-wrap gap-1.5 justify-center">
-              {Object.keys(EQ_PRESETS).map((pName) => (
-                <button
-                  key={pName}
-                  onClick={() => applyPreset(pName)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-                    activePreset === pName
-                      ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-                      : isDark ? 'bg-white/10 text-white/75 border-white/10 hover:text-white' : 'bg-black/5 text-zinc-700 border-black/10 hover:text-black'
-                  }`}
-                >
-                  {pName}
-                </button>
-              ))}
-            </div>
-
-            <div className={`p-4 rounded-2xl border backdrop-blur-md ${
+            {/* EQ Card with Preset Chips right above the 10-Band Sliders */}
+            <div className={`p-4 rounded-2xl border backdrop-blur-md space-y-3.5 ${
               isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
             }`}>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                {[
+                  { label: 'Flat', preset: 'Flat' },
+                  { label: 'Bass Boost', preset: 'Bass Boost' },
+                  { label: 'Vocal', preset: 'Vocal' },
+                  { label: 'Lo-Fi Chill', preset: 'Vocal', isLofi: true },
+                  { label: 'Pop / Party', preset: 'Pop' }
+                ].map(({ label, preset, isLofi }) => {
+                  const isActive = isLofi ? (isSlowedReverb && activePreset === preset) : (activePreset === preset && !isSlowedReverb);
+                  return (
+                    <button
+                      key={label}
+                      onClick={() => {
+                        applyPreset(preset);
+                        if (isLofi && !isSlowedReverb) toggleSlowedReverb();
+                        else if (!isLofi && isSlowedReverb && label === 'Flat') toggleSlowedReverb();
+                      }}
+                      className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                        isActive
+                          ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
+                          : isDark ? 'bg-white/10 text-white/75 border-white/10 hover:text-white' : 'bg-black/5 text-zinc-700 border-black/10 hover:text-black'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="grid grid-cols-10 gap-1 sm:gap-2 items-center">
                 {EQ_FREQUENCIES.map((freq, idx) => {
                   const gain = eqGains[idx] || 0;
@@ -692,7 +706,7 @@ export default function FullScreenPlayer({
                 isDark ? 'bg-white/5 border-white/10 text-white/85' : 'bg-black/5 border-black/10 text-zinc-800'
               }`}>
                 <div className="flex items-center justify-between gap-3">
-                  <span className="font-semibold w-24">🌧️ Rain</span>
+                  <span className="font-semibold w-28">🌧️ Rain Ambience</span>
                   <input
                     type="range"
                     min="0"
@@ -705,7 +719,7 @@ export default function FullScreenPlayer({
                   <span className="font-mono font-bold w-9 text-right tabular-nums">{Math.round(rainLevel * 100)}%</span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
-                  <span className="font-semibold w-24">📻 Vinyl</span>
+                  <span className="font-semibold w-28">📀 Vinyl Crackle</span>
                   <input
                     type="range"
                     min="0"
@@ -723,18 +737,18 @@ export default function FullScreenPlayer({
             {onOpenClipper && (
               <button
                 onClick={() => onOpenClipper(currentTrack)}
-                className={`w-full p-3.5 rounded-2xl border font-bold text-xs flex items-center justify-between hover:scale-[1.01] transition-all shadow-sm ${
-                  isDark ? 'bg-white/10 hover:bg-white/15 border-white/15 text-white' : 'bg-black/5 hover:bg-black/10 border-black/10 text-zinc-900'
+                className={`w-full p-4 rounded-2xl border font-bold text-xs flex items-center justify-between hover:scale-[1.01] active:scale-95 transition-all shadow-md ${
+                  isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
                 }`}
               >
                 <div className="flex items-center gap-2.5">
                   <Scissors className="w-4 h-4" />
-                  <span>Cut Ringtone / 30s Status Clip</span>
+                  <span>✂️ Cut 30s Ringtone (With Active FX)</span>
                 </div>
                 <span className={`text-[10px] font-mono px-2.5 py-0.5 rounded-full font-bold ${
-                  isDark ? 'bg-white text-black' : 'bg-black text-white'
+                  isDark ? 'bg-black text-white' : 'bg-white text-black'
                 }`}>
-                  CUT 30s
+                  WAV
                 </span>
               </button>
             )}
