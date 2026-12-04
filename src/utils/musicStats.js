@@ -163,7 +163,8 @@ export function recordListeningSeconds(seconds = 5) {
 export function getListeningHistory() {
   try {
     const raw = localStorage.getItem('masakali_history') || localStorage.getItem(STORAGE_KEY_HISTORY);
-    return raw ? JSON.parse(raw) : [];
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }

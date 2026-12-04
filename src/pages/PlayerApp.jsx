@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Search, Play, Pause, Heart, Sparkles, Sliders, Mic2,
   Disc3, Radio, Waves, Music, X, ListPlus, Download, Check,
@@ -178,7 +178,8 @@ export default function PlayerApp() {
   const [recentSearches, setRecentSearches] = useState(() => {
     try {
       const saved = localStorage.getItem('as_music_recent_searches');
-      return saved ? JSON.parse(saved) : [];
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
     } catch (_) {
       return [];
     }
@@ -233,7 +234,8 @@ export default function PlayerApp() {
   const [likedTrackIds, setLikedTrackIds] = useState(() => {
     try {
       const saved = localStorage.getItem('as_music_liked_tracks');
-      return saved ? JSON.parse(saved) : [];
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
     } catch (e) {
       return [];
     }
@@ -551,7 +553,8 @@ export default function PlayerApp() {
     try {
       const storedPl = localStorage.getItem('as_music_custom_playlists');
       if (storedPl) {
-        setCustomPlaylists(JSON.parse(storedPl));
+        const parsedPl = JSON.parse(storedPl);
+        setCustomPlaylists(Array.isArray(parsedPl) ? parsedPl : []);
       } else {
         const defaults = [
           { id: 'pl-favs', title: 'Favorites', trackIds: [] },

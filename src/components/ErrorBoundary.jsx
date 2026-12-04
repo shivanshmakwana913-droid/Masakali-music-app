@@ -52,36 +52,34 @@ export function clearCorruptedStorage(forceAll = false) {
 }
 
 /**
- * React Error Boundary with automatic mobile boot recovery.
- * Clears corrupted localStorage data on startup crashes instead of rendering a blank screen.
+ * React Error Boundary with silent single-shot auto-recovery and visible diagnostics.
  */
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false, recovered: false };
-    // Proactively purge malformed JSON entries before children mount
+    this.state = { hasError: false, errorMessage: null };
     clearCorruptedStorage(false);
   }
 
-  static getDerivedStateFromError() {
-    return { hasError: true };
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      errorMessage: error?.message || 'Unexpected application error'
+    };
   }
 
   componentDidCatch(error, info) {
     console.error('Masakali ErrorBoundary caught:', error, info);
     clearCorruptedStorage(true);
 
-    // Attempt one automatic clean reload per session to recover mobile boots seamlessly
+    // Silently auto-recover once per session by resetting error state after clearing corrupted keys
     try {
       const alreadyRecovered = sessionStorage.getItem('masakali_boot_recovered');
       if (!alreadyRecovered) {
         sessionStorage.setItem('masakali_boot_recovered', '1');
-        window.location.reload();
-        return;
+        this.setState({ hasError: false, errorMessage: null });
       }
     } catch (_) {}
-
-    this.setState({ recovered: true });
   }
 
   handleManualReset = () => {
@@ -107,6 +105,11 @@ export default class ErrorBoundary extends React.Component {
               <p className="text-xs text-zinc-400 leading-relaxed">
                 Cleared stale local cache so the app can boot cleanly on your device.
               </p>
+              {this.state.errorMessage && (
+                <p className="text-[11px] font-mono text-rose-400/90 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2 break-words">
+                  {this.state.errorMessage}
+                </p>
+              )}
             </div>
             <button
               type="button"
