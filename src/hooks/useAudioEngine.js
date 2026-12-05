@@ -9,6 +9,7 @@ import {
   fetchRadioTracks,
   fetchNextMix,
   fetchTrendingMusic,
+  searchMusic,
   warmTrack,
   getCachedStreamUrl,
   resolveDirectStreamUrl,
@@ -369,6 +370,7 @@ export function useAudioEngine(initialTracks = []) {
   const sponsorSegmentsRef = useRef([]);
   const skippedSponsorKeysRef = useRef(new Set());
   const lastBgTimeUpdateRef = useRef(0);
+  const titleFallbackAttemptedRef = useRef(new Set());
 
   // Refs for Web Audio API nodes & HTMLAudioElement
   const audioRef = useRef(null);
@@ -907,9 +909,9 @@ export function useAudioEngine(initialTracks = []) {
       setIsPlaying(true);    // Instant optimistic visual feedback
       setIsBuffering(true);  // Smart micro-spinner until audio starts flowing
 
-      // 5-second Stall Watchdog: retry fallback CDN stream or auto-skip if stuck at 0:00
+      // 15-second Stall Watchdog: try backup CDN or title+artist fallback before ever skipping
       if (stallWatchdogRef.current) clearTimeout(stallWatchdogRef.current);
-      stallWatchdogRef.current = setTimeout(() => {
+      stallWatchdogRef.current = setTimeout(async () => {
         const audioEl = audioRef.current;
         if (!shouldAutoPlayRef.current || !audioEl || audioEl.currentTime >= 0.3) return;
 
@@ -924,6 +926,23 @@ export function useAudioEngine(initialTracks = []) {
           return;
         }
 
+        if (track?.id && !titleFallbackAttemptedRef.current.has(track.id) && track.title) {
+          titleFallbackAttemptedRef.current.add(track.id);
+          try {
+            const q = `${track.title} ${track.artist || ''}`.trim();
+            const res = await searchMusic(q);
+            const alt = res?.tracks?.find((t) => t && (t.streamUrl || t.previewUrl || t.directAudioUrl || t.audioUrl));
+            const altUrl = alt?.streamUrl || alt?.previewUrl || alt?.directAudioUrl || alt?.audioUrl;
+            if (altUrl && audioRef.current) {
+              audioRef.current.removeAttribute('crossorigin');
+              audioRef.current.src = altUrl;
+              audioRef.current.load();
+              audioRef.current.play().catch(() => {});
+              return;
+            }
+          } catch (_) {}
+        }
+
         if (consecutiveErrorsRef.current < 3) {
           consecutiveErrorsRef.current += 1;
           showToast('Skipping unavailable stream...');
@@ -931,7 +950,7 @@ export function useAudioEngine(initialTracks = []) {
             handleNextTrackRef.current();
           }
         }
-      }, 5000);
+      }, 15000);
 
       // Only attach crossOrigin="anonymous" when Web Audio DSP graph is active; direct hardware path avoids CDN CORS blocks
       if (isWebAudioInitializedRef.current && track.audioUrl && !track.audioUrl.startsWith('blob:')) {
@@ -941,7 +960,16 @@ export function useAudioEngine(initialTracks = []) {
       }
       audioRef.current.preload = 'auto';
 
-      let targetAudioUrl = track.audioUrl;
+      // Direct Instant Stream First: use direct streamUrl/previewUrl/directAudioUrl or 5h cached URL immediately
+      const cachedDirect = getCachedStreamUrl(track.id)?.url;
+      const instantDirectUrl = track.streamUrl || track.previewUrl || track.directAudioUrl || cachedDirect;
+      let targetAudioUrl = instantDirectUrl || track.audioUrl;
+
+      // Preserve proxy endpoint as fallbackUrl if playing instant direct CDN URL
+      if (instantDirectUrl && track.audioUrl && track.audioUrl !== instantDirectUrl && !track.fallbackUrl) {
+        track.fallbackUrl = track.audioUrl;
+      }
+
       // Seamlessly resolve remote Render stream URL when running on Vercel or cloud web host
       if (targetAudioUrl && typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
         if (targetAudioUrl.includes('localhost:5000/api')) {
@@ -950,9 +978,14 @@ export function useAudioEngine(initialTracks = []) {
           targetAudioUrl = `${API_BASE.replace(/\/api\/?$/, '')}${targetAudioUrl}`;
         }
       }
-      // If it's our backend stream endpoint, append title query parameter for robust fallback
-      if (targetAudioUrl && targetAudioUrl.includes('/api/stream/') && track.title && !targetAudioUrl.includes('title=')) {
-        targetAudioUrl += (targetAudioUrl.includes('?') ? '&' : '?') + `title=${encodeURIComponent(track.title)}`;
+      // If it's our backend stream endpoint, append title & artist query parameters for robust fallback
+      if (targetAudioUrl && targetAudioUrl.includes('/api/stream/')) {
+        if (track.title && !targetAudioUrl.includes('title=')) {
+          targetAudioUrl += (targetAudioUrl.includes('?') ? '&' : '?') + `title=${encodeURIComponent(track.title)}`;
+        }
+        if (track.artist && !targetAudioUrl.includes('artist=')) {
+          targetAudioUrl += (targetAudioUrl.includes('?') ? '&' : '?') + `artist=${encodeURIComponent(track.artist)}`;
+        }
       }
 
       audioRef.current.src = targetAudioUrl;
@@ -1235,7 +1268,6 @@ export function useAudioEngine(initialTracks = []) {
       audio.playsInline = true;
       audio.setAttribute('playsinline', 'true');
       audio.setAttribute('webkit-playsinline', 'true');
-      audio.crossOrigin = 'anonymous';
       audio.preload = 'auto';
       audioRef.current = audio;
     } else {
@@ -1336,7 +1368,7 @@ export function useAudioEngine(initialTracks = []) {
     const startStallRecovery = () => {
       setIsBuffering(true);
       if (stallWatchdogRef.current) return;
-      stallWatchdogRef.current = setTimeout(() => {
+      stallWatchdogRef.current = setTimeout(async () => {
         stallWatchdogRef.current = null;
         if (!shouldAutoPlayRef.current || !audioRef.current) return;
         const backupUrl = currentTrack?.directAudioUrl || currentTrack?.fallbackUrl;
@@ -1351,12 +1383,30 @@ export function useAudioEngine(initialTracks = []) {
           audioRef.current.play().catch(() => {});
           return;
         }
+        if (currentTrack?.id && !titleFallbackAttemptedRef.current.has(currentTrack.id) && currentTrack.title) {
+          titleFallbackAttemptedRef.current.add(currentTrack.id);
+          try {
+            const q = `${currentTrack.title} ${currentTrack.artist || ''}`.trim();
+            const res = await searchMusic(q);
+            const alt = res?.tracks?.find((t) => t && (t.streamUrl || t.previewUrl || t.directAudioUrl || t.audioUrl));
+            const altUrl = alt?.streamUrl || alt?.previewUrl || alt?.directAudioUrl || alt?.audioUrl;
+            if (altUrl && audioRef.current) {
+              const resumeAt = audioRef.current.currentTime || 0;
+              audioRef.current.removeAttribute('crossorigin');
+              audioRef.current.src = altUrl;
+              audioRef.current.load();
+              if (resumeAt > 0.5) audioRef.current.currentTime = resumeAt;
+              audioRef.current.play().catch(() => {});
+              return;
+            }
+          } catch (_) {}
+        }
         if (consecutiveErrorsRef.current < 3 && typeof handleNextTrackRef.current === 'function') {
           consecutiveErrorsRef.current += 1;
           showToast('Connection stalled. Skipping to next track...');
           handleNextTrackRef.current();
         }
-      }, 5000);
+      }, 15000);
     };
     const clearStallRecovery = () => {
       if (stallWatchdogRef.current) {
@@ -1413,7 +1463,7 @@ export function useAudioEngine(initialTracks = []) {
       }
     };
 
-    const handleError = () => {
+    const handleError = async () => {
       setIsBuffering(false);
       const mediaErr = audioRef.current?.error;
       console.warn('Audio playback error encountered:', mediaErr?.code, mediaErr?.message);
@@ -1430,14 +1480,32 @@ export function useAudioEngine(initialTracks = []) {
         return;
       }
 
-      showToast('Stream interrupted. Retrying with backup...');
       const backupUrl = currentTrack?.directAudioUrl || currentTrack?.fallbackUrl;
       if (backupUrl && audio.src !== backupUrl) {
+        showToast('Stream interrupted. Retrying with backup...');
         audio.removeAttribute('crossorigin');
         audio.src = backupUrl;
         audio.load();
         if (shouldAutoPlayRef.current) audio.play().catch(() => {});
         return;
+      }
+
+      // Smart stream fallback via title + artist search before ever skipping
+      if (currentTrack?.id && !titleFallbackAttemptedRef.current.has(currentTrack.id) && currentTrack.title) {
+        titleFallbackAttemptedRef.current.add(currentTrack.id);
+        try {
+          const q = `${currentTrack.title} ${currentTrack.artist || ''}`.trim();
+          const res = await searchMusic(q);
+          const alt = res?.tracks?.find((t) => t && (t.streamUrl || t.previewUrl || t.directAudioUrl || t.audioUrl));
+          const altUrl = alt?.streamUrl || alt?.previewUrl || alt?.directAudioUrl || alt?.audioUrl;
+          if (altUrl && audioRef.current) {
+            audioRef.current.removeAttribute('crossorigin');
+            audioRef.current.src = altUrl;
+            audioRef.current.load();
+            if (shouldAutoPlayRef.current) audioRef.current.play().catch(() => {});
+            return;
+          }
+        } catch (_) {}
       }
 
       // Skip broken/blocked stream automatically so continuous playback never stalls

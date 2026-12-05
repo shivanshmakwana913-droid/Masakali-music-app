@@ -1859,71 +1859,29 @@ async function getStreamFormat(videoId, songTitle = '', skipInnertube = false) {
     }
   }
 
-  // 3. SmartTube / SimpMusic Innertube clients in order: IOS -> ANDROID_VR -> TV_EMBEDDED with 1.5s timeout
-  const client = skipInnertube ? null : await getYouTubeClient();
-  if (client) {
-    const clientsToTry = ['IOS', 'ANDROID_VR', 'TV_EMBEDDED'];
-    for (const c of clientsToTry) {
-      try {
-        const infoPromise = client.getInfo(videoId, { client: c });
-        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('YT getInfo timeout')), 1500));
-        const info = await Promise.race([infoPromise, timeoutPromise]);
-        const formats = info.streaming_data?.adaptive_formats || [];
-        const best = pickFastAudioFormat(formats);
-
-        if (best && best.url) {
-          const contentLength = parseInt(best.content_length, 10) || 3500000;
-          const mimeType = best.mime_type || 'audio/mp4; codecs="mp4a.40.2"';
-          const result = {
-            url: best.url,
-            contentLength,
-            mimeType,
-            itag: best.itag,
-            bitrate: best.bitrate,
-            isSaavn: false,
-            expiresAt: Date.now() + STREAM_CACHE_TTL
-          };
-
-          // LRU Eviction: cap cache size at 500 items
-          if (streamUrlCache.size >= 500) {
-            const oldestKey = streamUrlCache.keys().next().value;
-            streamUrlCache.delete(oldestKey);
-          }
-          streamUrlCache.set(videoId, result);
-          return result;
-        }
-      } catch (err) {
-        console.warn(`${c} client getInfo failed for ${videoId}:`, err.message);
-      }
-    }
-  }
-
-  // 4. Fallback: Public Piped instances
+  // 3 & 4. SmartTube / SimpMusic Innertube + Piped with strict 4-second total timeout cap
   if (!skipInnertube) {
-    const pipedInstances = [
-      'https://api.piped.private.coffee',
-      'https://pipedapi.kavin.rocks',
-      'https://piped-api.lunar.icu'
-    ];
-    for (const instance of pipedInstances) {
-      try {
-        const pRes = await fetch(`${instance}/streams/${videoId}`, {
-          headers: { 'User-Agent': 'Mozilla/5.0' },
-          signal: AbortSignal.timeout(3000)
-        });
-        if (pRes.ok) {
-          const pData = await pRes.json();
-          const audioStreams = pData.audioStreams || [];
-          if (audioStreams.length > 0) {
-            const sorted = audioStreams.filter(s => s.url).sort((a, b) => Math.abs((a.bitrate || 128000) - 128000) - Math.abs((b.bitrate || 128000) - 128000));
-            const best = sorted[0];
+    const extractYouTubeOrPiped = async () => {
+      const client = await getYouTubeClient();
+      if (client) {
+        const clientsToTry = ['IOS', 'ANDROID_VR', 'TV_EMBEDDED'];
+        for (const c of clientsToTry) {
+          try {
+            const infoPromise = client.getInfo(videoId, { client: c });
+            const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('YT getInfo timeout')), 1400));
+            const info = await Promise.race([infoPromise, timeoutPromise]);
+            const formats = info.streaming_data?.adaptive_formats || [];
+            const best = pickFastAudioFormat(formats);
+
             if (best && best.url) {
+              const contentLength = parseInt(best.content_length, 10) || 3500000;
+              const mimeType = best.mime_type || 'audio/mp4; codecs="mp4a.40.2"';
               const result = {
                 url: best.url,
-                contentLength: best.contentLength || 3500000,
-                mimeType: best.mimeType || 'audio/mp4',
-                itag: 140,
-                bitrate: best.bitrate || 128000,
+                contentLength,
+                mimeType,
+                itag: best.itag,
+                bitrate: best.bitrate,
                 isSaavn: false,
                 expiresAt: Date.now() + STREAM_CACHE_TTL
               };
@@ -1934,10 +1892,61 @@ async function getStreamFormat(videoId, songTitle = '', skipInnertube = false) {
               streamUrlCache.set(videoId, result);
               return result;
             }
+          } catch (err) {
+            console.warn(`${c} client getInfo failed for ${videoId}:`, err.message);
           }
         }
+      }
+
+      // Parallel Piped race (no sequential 9s wait)
+      const pipedInstances = [
+        'https://api.piped.private.coffee',
+        'https://pipedapi.kavin.rocks',
+        'https://piped-api.lunar.icu'
+      ];
+      try {
+        const bestPiped = await Promise.any(
+          pipedInstances.map(async (instance) => {
+            const pRes = await fetch(`${instance}/streams/${videoId}`, {
+              headers: { 'User-Agent': 'Mozilla/5.0' },
+              signal: AbortSignal.timeout(2500)
+            });
+            if (!pRes.ok) throw new Error('Piped non-ok');
+            const pData = await pRes.json();
+            const audioStreams = (pData.audioStreams || []).filter((s) => s.url);
+            if (audioStreams.length === 0) throw new Error('No piped streams');
+            audioStreams.sort((a, b) => Math.abs((a.bitrate || 128000) - 128000) - Math.abs((b.bitrate || 128000) - 128000));
+            return audioStreams[0];
+          })
+        );
+        if (bestPiped?.url) {
+          const result = {
+            url: bestPiped.url,
+            contentLength: bestPiped.contentLength || 3500000,
+            mimeType: bestPiped.mimeType || 'audio/mp4',
+            itag: 140,
+            bitrate: bestPiped.bitrate || 128000,
+            isSaavn: false,
+            expiresAt: Date.now() + STREAM_CACHE_TTL
+          };
+          if (streamUrlCache.size >= 500) {
+            const oldestKey = streamUrlCache.keys().next().value;
+            streamUrlCache.delete(oldestKey);
+          }
+          streamUrlCache.set(videoId, result);
+          return result;
+        }
       } catch (_) {}
-    }
+      return null;
+    };
+
+    try {
+      const ytOrPiped = await Promise.race([
+        extractYouTubeOrPiped(),
+        new Promise((resolve) => setTimeout(() => resolve(null), 4000))
+      ]);
+      if (ytOrPiped) return ytOrPiped;
+    } catch (_) {}
   }
 
   // 5. Ultimate Cloud IP Fallback: JioSaavn Search by Title
@@ -2026,7 +2035,7 @@ app.get('/api/warm/:videoId', async (req, res) => {
 // 5b. Direct Stream URL Resolver (/api/stream-url/:videoId) for client-side 5h CDN caching
 app.get('/api/stream-url/:videoId', async (req, res) => {
   const { videoId } = req.params;
-  const songTitle = req.query.title || '';
+  const songTitle = [req.query.title, req.query.artist].filter(Boolean).join(' ').trim();
   if (!videoId) return res.status(400).json({ error: 'Missing videoId' });
   try {
     const streamFormat = await getStreamFormat(videoId, songTitle);
@@ -2050,7 +2059,7 @@ app.all('/api/stream/:videoId', async (req, res) => {
   }
 
   const { videoId } = req.params;
-  const songTitle = req.query.title || '';
+  const songTitle = [req.query.title, req.query.artist].filter(Boolean).join(' ').trim();
   if (!videoId) {
     return res.status(400).json({ error: 'Missing videoId' });
   }
