@@ -2129,8 +2129,9 @@ app.all('/api/stream/:videoId', async (req, res) => {
       return res.end();
     }
 
-    // Direct Client-Side CDN Redirect for JioSaavn / Audius streams (bypasses Render RAM/bandwidth proxy)
-    if (req.method === 'GET' && streamFormat.isSaavn && streamFormat.url && req.query.proxy !== '1') {
+    // Direct Client-Side CDN Redirect ONLY for Referer-free CDNs (Audius); proxy saavncdn.com with Referer: jiosaavn.com
+    const needsSaavnReferer = streamFormat.url && /saavncdn\.com/i.test(streamFormat.url);
+    if (req.method === 'GET' && streamFormat.isSaavn && !needsSaavnReferer && streamFormat.url && req.query.proxy !== '1') {
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cache-Control', 'public, max-age=7200');
       return res.redirect(302, streamFormat.url);
@@ -2168,7 +2169,7 @@ app.all('/api/stream/:videoId', async (req, res) => {
       streamUrlCache.delete(videoId);
       const fallbackTitle = songTitle || req.query.title || (await fetchOEmbedTitle(videoId));
       streamFormat = await getStreamFormat(videoId, fallbackTitle, true);
-      if (streamFormat.isSaavn && streamFormat.url && req.query.proxy !== '1') {
+      if (streamFormat.isSaavn && !/saavncdn\.com/i.test(streamFormat.url || '') && streamFormat.url && req.query.proxy !== '1') {
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.setHeader('Cache-Control', 'public, max-age=7200');
         return res.redirect(302, streamFormat.url);

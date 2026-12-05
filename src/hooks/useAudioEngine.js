@@ -1056,9 +1056,10 @@ export function useAudioEngine(initialTracks = []) {
     const resumeSec = typeof options?.resumeAt === 'number' && options.resumeAt > 1 ? options.resumeAt : 0;
     const cachedDirect = getCachedStreamUrl(track.id)?.url;
     const isLocalBlob = Boolean(track.audioUrl && track.audioUrl.startsWith('blob:'));
-    const instantDirectUrl = isLocalBlob
-      ? track.audioUrl
-      : (track.streamUrl || track.previewUrl || track.directAudioUrl || cachedDirect);
+    const rawDirect = track.streamUrl || track.previewUrl || track.directAudioUrl || cachedDirect;
+    // saavncdn.com requires Referer: jiosaavn.com, so route it through /api/stream proxy instead of direct <audio>
+    const safeDirect = rawDirect && !/saavncdn\.com/i.test(rawDirect) ? rawDirect : null;
+    const instantDirectUrl = isLocalBlob ? track.audioUrl : safeDirect;
 
     // Route YouTube IDs without direct CDN URLs directly to the unblockable YouTube IFrame Engine
     if (!instantDirectUrl && isYouTubeId(track.id)) {
