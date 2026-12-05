@@ -381,7 +381,62 @@ async function searchPipedMirrors(query, req) {
 async function searchJioSaavn(query, req) {
   const baseUrl = getPublicBaseUrl(req);
 
-  // 1. Primary: Official JioSaavn v4 API
+  // 1. Primary: Community API mirrors (attach direct 320kbps/160kbps .mp4 downloadUrl immediately)
+  const communityMirrors = [
+    `https://saavn.dev/api/search/songs?query=${encodeURIComponent(query)}&limit=20`,
+    `https://jiosaavn-api-lemon.vercel.app/api/search/songs?query=${encodeURIComponent(query)}`
+  ];
+  for (const cUrl of communityMirrors) {
+    try {
+      const cRes = await fetch(cUrl, { signal: AbortSignal.timeout(3000) });
+      if (cRes.ok) {
+        const cJson = await cRes.json();
+        const results = cJson.data?.results || cJson.data || [];
+        if (Array.isArray(results) && results.length > 0) {
+          const tracks = results.map(s => {
+            const trackId = `saavn_${s.id}`;
+            const title = cleanHtmlEntities(s.name || s.title || 'Untitled');
+            const artist = cleanHtmlEntities(s.primaryArtists || s.artists?.primary?.map(a => a.name).join(', ') || 'Various Artists');
+            const album = cleanHtmlEntities(s.album?.name || s.album || 'Single');
+            const duration = parseInt(s.duration, 10) || 180;
+            const cover = Array.isArray(s.image) ? (s.image[s.image.length - 1]?.link || s.image[s.image.length - 1]?.url || s.image[0]?.link) : (s.image || '');
+            let directAudioUrl = null;
+            if (Array.isArray(s.downloadUrl)) {
+              const best = s.downloadUrl.find(d => d.quality === '320kbps') || s.downloadUrl.find(d => d.quality === '160kbps') || s.downloadUrl[s.downloadUrl.length - 1];
+              directAudioUrl = best?.link || best?.url || null;
+            }
+
+            saavnMediaCache.set(trackId, {
+              directUrl: directAudioUrl,
+              title,
+              artist,
+              duration
+            });
+
+            return {
+              id: trackId,
+              title,
+              artist,
+              album,
+              duration,
+              durationFormatted: formatDuration(duration),
+              cover,
+              thumbnail: cover,
+              audioUrl: `${baseUrl}/api/stream/${trackId}?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`,
+              directAudioUrl,
+              source: 'jiosaavn',
+              genre: 'Song',
+              tags: ['Music', 'JioSaavn HQ'],
+              lyrics: []
+            };
+          });
+          if (tracks.length > 0) return tracks;
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 2. Secondary: Official JioSaavn v4 API
   try {
     const jioUrl = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=20&p=1&q=${encodeURIComponent(query)}`;
     const res = await fetch(jioUrl, {
@@ -420,7 +475,7 @@ async function searchJioSaavn(query, req) {
             durationFormatted: formatDuration(duration),
             cover,
             thumbnail: cover,
-            audioUrl: `${baseUrl}/api/stream/${trackId}?title=${encodeURIComponent(title)}`,
+            audioUrl: `${baseUrl}/api/stream/${trackId}?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`,
             directAudioUrl: null,
             source: 'jiosaavn',
             genre: 'Song',
@@ -434,62 +489,7 @@ async function searchJioSaavn(query, req) {
       }
     }
   } catch (err) {
-    console.warn('[JioSaavn] Official search error, trying community mirror:', err.message);
-  }
-
-  // 2. Secondary: Community API mirror (saavn.dev or vercel mirror)
-  const communityMirrors = [
-    `https://saavn.dev/api/search/songs?query=${encodeURIComponent(query)}&limit=20`,
-    `https://jiosaavn-api-lemon.vercel.app/api/search/songs?query=${encodeURIComponent(query)}`
-  ];
-  for (const cUrl of communityMirrors) {
-    try {
-      const cRes = await fetch(cUrl, { signal: AbortSignal.timeout(3000) });
-      if (cRes.ok) {
-        const cJson = await cRes.json();
-        const results = cJson.data?.results || cJson.data || [];
-        if (Array.isArray(results) && results.length > 0) {
-          const tracks = results.map(s => {
-            const trackId = `saavn_${s.id}`;
-            const title = cleanHtmlEntities(s.name || s.title || 'Untitled');
-            const artist = cleanHtmlEntities(s.primaryArtists || s.artists?.primary?.map(a => a.name).join(', ') || 'Various Artists');
-            const album = cleanHtmlEntities(s.album?.name || s.album || 'Single');
-            const duration = parseInt(s.duration, 10) || 180;
-            const cover = Array.isArray(s.image) ? (s.image[s.image.length - 1]?.link || s.image[0]?.link) : (s.image || '');
-            let directAudioUrl = null;
-            if (Array.isArray(s.downloadUrl)) {
-              const best = s.downloadUrl.find(d => d.quality === '320kbps') || s.downloadUrl.find(d => d.quality === '160kbps') || s.downloadUrl[s.downloadUrl.length - 1];
-              directAudioUrl = best?.link || best?.url || null;
-            }
-
-            saavnMediaCache.set(trackId, {
-              directUrl: directAudioUrl,
-              title,
-              artist,
-              duration
-            });
-
-            return {
-              id: trackId,
-              title,
-              artist,
-              album,
-              duration,
-              durationFormatted: formatDuration(duration),
-              cover,
-              thumbnail: cover,
-              audioUrl: `${baseUrl}/api/stream/${trackId}?title=${encodeURIComponent(title)}`,
-              directAudioUrl,
-              source: 'jiosaavn',
-              genre: 'Song',
-              tags: ['Music', 'JioSaavn HQ'],
-              lyrics: []
-            };
-          });
-          if (tracks.length > 0) return tracks;
-        }
-      }
-    } catch (_) {}
+    console.warn('[JioSaavn] Official search error:', err.message);
   }
 
   return [];
@@ -1994,6 +1994,54 @@ async function getStreamFormat(videoId, songTitle = '', skipInnertube = false) {
     } catch (jioErr) {
       console.warn('JioSaavn title stream fallback failed:', jioErr.message);
     }
+
+    // 5b. saavn.dev + Audius direct stream fallback
+    const mirrorUrls = [
+      `https://saavn.dev/api/search/songs?query=${encodeURIComponent(songTitle)}&limit=3`,
+      `https://jiosaavn-api-lemon.vercel.app/api/search/songs?query=${encodeURIComponent(songTitle)}`
+    ];
+    for (const mUrl of mirrorUrls) {
+      try {
+        const mRes = await fetch(mUrl, { signal: AbortSignal.timeout(3000) });
+        if (mRes.ok) {
+          const mJson = await mRes.json();
+          const list = mJson.data?.results || mJson.data || [];
+          const first = Array.isArray(list) ? list[0] : null;
+          if (Array.isArray(first?.downloadUrl) && first.downloadUrl.length > 0) {
+            const best = first.downloadUrl.find((d) => d.quality === '160kbps') || first.downloadUrl.find((d) => d.quality === '320kbps') || first.downloadUrl[first.downloadUrl.length - 1];
+            const dl = best?.link || best?.url;
+            if (dl) {
+              const result = { url: dl, contentLength: 4500000, mimeType: 'audio/mp4', itag: 140, bitrate: 160000, isSaavn: true, expiresAt: Date.now() + STREAM_CACHE_TTL };
+              streamUrlCache.set(videoId, result);
+              return result;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    try {
+      const aRes = await fetch(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(songTitle)}&app_name=Masakali`, {
+        signal: AbortSignal.timeout(3000)
+      });
+      if (aRes.ok) {
+        const aJson = await aRes.json();
+        const first = Array.isArray(aJson?.data) ? aJson.data.find((t) => t?.id) : null;
+        if (first?.id) {
+          const result = {
+            url: `https://discoveryprovider.audius.co/v1/tracks/${first.id}/stream?app_name=Masakali`,
+            contentLength: 4500000,
+            mimeType: 'audio/mpeg',
+            itag: 140,
+            bitrate: 160000,
+            isSaavn: true,
+            expiresAt: Date.now() + STREAM_CACHE_TTL
+          };
+          streamUrlCache.set(videoId, result);
+          return result;
+        }
+      }
+    } catch (_) {}
   }
 
   throw new Error('No playable audio stream format found');
@@ -2114,12 +2162,17 @@ app.all('/api/stream/:videoId', async (req, res) => {
       signal: abortController.signal
     });
 
-    // If upstream returns 403/429/410 (e.g. YouTube blocked/rate-limited cloud IP), switch to JioSaavn fallback
+    // If upstream returns 403/429/410 (e.g. YouTube blocked/rate-limited cloud IP), switch to JioSaavn/Audius fallback
     if ((upstreamRes.status === 403 || upstreamRes.status === 429 || upstreamRes.status === 410) && !streamFormat.isSaavn) {
-      console.warn(`Upstream 403 on stream for ${videoId}. Cloud IP restriction encountered. Falling back to JioSaavn stream...`);
+      console.warn(`Upstream ${upstreamRes.status} on stream for ${videoId}. Cloud IP restriction encountered. Falling back to JioSaavn/Audius stream...`);
       streamUrlCache.delete(videoId);
       const fallbackTitle = songTitle || req.query.title || (await fetchOEmbedTitle(videoId));
       streamFormat = await getStreamFormat(videoId, fallbackTitle, true);
+      if (streamFormat.isSaavn && streamFormat.url && req.query.proxy !== '1') {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cache-Control', 'public, max-age=7200');
+        return res.redirect(302, streamFormat.url);
+      }
       const retryHeaders = streamFormat.isSaavn
         ? {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',

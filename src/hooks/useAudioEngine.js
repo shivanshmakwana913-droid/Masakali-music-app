@@ -13,6 +13,7 @@ import {
   warmTrack,
   getCachedStreamUrl,
   resolveDirectStreamUrl,
+  resolveClientBackupStream,
   API_BASE
 } from '../services/musicApi';
 import { fetchSponsorSegments } from '../utils/sponsorBlock';
@@ -806,6 +807,9 @@ export function useAudioEngine(initialTracks = []) {
 
     setCurrentTrackIndex(targetIndex);
     crossfadedTrackIdRef.current = null;
+    if (!options?.isAutoAdvance) {
+      consecutiveErrorsRef.current = 0;
+    }
     recordSessionPlay(track);
 
     // Clear old unrelated Up Next queue and populate top 10 RL-ranked tracks when user taps a new song
@@ -928,27 +932,29 @@ export function useAudioEngine(initialTracks = []) {
 
         if (track?.id && !titleFallbackAttemptedRef.current.has(track.id) && track.title) {
           titleFallbackAttemptedRef.current.add(track.id);
-          try {
-            const q = `${track.title} ${track.artist || ''}`.trim();
-            const res = await searchMusic(q);
-            const alt = res?.tracks?.find((t) => t && (t.streamUrl || t.previewUrl || t.directAudioUrl || t.audioUrl));
-            const altUrl = alt?.streamUrl || alt?.previewUrl || alt?.directAudioUrl || alt?.audioUrl;
-            if (altUrl && audioRef.current) {
-              audioRef.current.removeAttribute('crossorigin');
-              audioRef.current.src = altUrl;
-              audioRef.current.load();
-              audioRef.current.play().catch(() => {});
-              return;
-            }
-          } catch (_) {}
+          const altUrl = await resolveClientBackupStream(track);
+          if (altUrl && audioRef.current) {
+            audioRef.current.removeAttribute('crossorigin');
+            audioRef.current.src = altUrl;
+            audioRef.current.load();
+            audioRef.current.play().catch(() => {});
+            return;
+          }
         }
 
-        if (consecutiveErrorsRef.current < 3) {
+        if (consecutiveErrorsRef.current < 1) {
           consecutiveErrorsRef.current += 1;
           showToast('Skipping unavailable stream...');
           if (typeof handleNextTrackRef.current === 'function') {
             handleNextTrackRef.current();
           }
+        } else {
+          consecutiveErrorsRef.current = 0;
+          shouldAutoPlayRef.current = false;
+          setIsPlaying(false);
+          setIsBuffering(false);
+          if (audioRef.current) audioRef.current.pause();
+          showToast('Stream unavailable — tap Retry or pick another track');
         }
       }, 15000);
 
@@ -1385,26 +1391,28 @@ export function useAudioEngine(initialTracks = []) {
         }
         if (currentTrack?.id && !titleFallbackAttemptedRef.current.has(currentTrack.id) && currentTrack.title) {
           titleFallbackAttemptedRef.current.add(currentTrack.id);
-          try {
-            const q = `${currentTrack.title} ${currentTrack.artist || ''}`.trim();
-            const res = await searchMusic(q);
-            const alt = res?.tracks?.find((t) => t && (t.streamUrl || t.previewUrl || t.directAudioUrl || t.audioUrl));
-            const altUrl = alt?.streamUrl || alt?.previewUrl || alt?.directAudioUrl || alt?.audioUrl;
-            if (altUrl && audioRef.current) {
-              const resumeAt = audioRef.current.currentTime || 0;
-              audioRef.current.removeAttribute('crossorigin');
-              audioRef.current.src = altUrl;
-              audioRef.current.load();
-              if (resumeAt > 0.5) audioRef.current.currentTime = resumeAt;
-              audioRef.current.play().catch(() => {});
-              return;
-            }
-          } catch (_) {}
+          const altUrl = await resolveClientBackupStream(currentTrack);
+          if (altUrl && audioRef.current) {
+            const resumeAt = audioRef.current.currentTime || 0;
+            audioRef.current.removeAttribute('crossorigin');
+            audioRef.current.src = altUrl;
+            audioRef.current.load();
+            if (resumeAt > 0.5) audioRef.current.currentTime = resumeAt;
+            audioRef.current.play().catch(() => {});
+            return;
+          }
         }
-        if (consecutiveErrorsRef.current < 3 && typeof handleNextTrackRef.current === 'function') {
+        if (consecutiveErrorsRef.current < 1 && typeof handleNextTrackRef.current === 'function') {
           consecutiveErrorsRef.current += 1;
           showToast('Connection stalled. Skipping to next track...');
           handleNextTrackRef.current();
+        } else {
+          consecutiveErrorsRef.current = 0;
+          shouldAutoPlayRef.current = false;
+          setIsPlaying(false);
+          setIsBuffering(false);
+          if (audioRef.current) audioRef.current.pause();
+          showToast('Stream unavailable — tap Retry or pick another track');
         }
       }, 15000);
     };
@@ -1490,31 +1498,33 @@ export function useAudioEngine(initialTracks = []) {
         return;
       }
 
-      // Smart stream fallback via title + artist search before ever skipping
+      // Smart stream fallback via client backup resolver (saavn.dev / Audius / iTunes) before ever skipping
       if (currentTrack?.id && !titleFallbackAttemptedRef.current.has(currentTrack.id) && currentTrack.title) {
         titleFallbackAttemptedRef.current.add(currentTrack.id);
-        try {
-          const q = `${currentTrack.title} ${currentTrack.artist || ''}`.trim();
-          const res = await searchMusic(q);
-          const alt = res?.tracks?.find((t) => t && (t.streamUrl || t.previewUrl || t.directAudioUrl || t.audioUrl));
-          const altUrl = alt?.streamUrl || alt?.previewUrl || alt?.directAudioUrl || alt?.audioUrl;
-          if (altUrl && audioRef.current) {
-            audioRef.current.removeAttribute('crossorigin');
-            audioRef.current.src = altUrl;
-            audioRef.current.load();
-            if (shouldAutoPlayRef.current) audioRef.current.play().catch(() => {});
-            return;
-          }
-        } catch (_) {}
+        const altUrl = await resolveClientBackupStream(currentTrack);
+        if (altUrl && audioRef.current) {
+          audioRef.current.removeAttribute('crossorigin');
+          audioRef.current.src = altUrl;
+          audioRef.current.load();
+          if (shouldAutoPlayRef.current) audioRef.current.play().catch(() => {});
+          return;
+        }
       }
 
-      // Skip broken/blocked stream automatically so continuous playback never stalls
-      if (shouldAutoPlayRef.current && consecutiveErrorsRef.current < 3) {
+      // Stop runaway auto-skip loop after 2 consecutive failures
+      if (shouldAutoPlayRef.current && consecutiveErrorsRef.current < 1) {
         consecutiveErrorsRef.current += 1;
         showToast('Skipping unavailable stream...');
         if (typeof handleNextTrackRef.current === 'function') {
           handleNextTrackRef.current();
         }
+      } else {
+        consecutiveErrorsRef.current = 0;
+        shouldAutoPlayRef.current = false;
+        setIsPlaying(false);
+        setIsBuffering(false);
+        audio.pause();
+        showToast('Stream unavailable — tap Retry or pick another track');
       }
     };
 
