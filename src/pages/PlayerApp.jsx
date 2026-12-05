@@ -153,6 +153,7 @@ export default function PlayerApp() {
   const [searchResults, setSearchResults] = useState([]);
   const [searchSuggestions, setSearchSuggestions] = useState([]);
   const [correctedSearchQuery, setCorrectedSearchQuery] = useState(null);
+  const [lyricMatchInfo, setLyricMatchInfo] = useState(null);
   const searchDebounceRef = useRef(null);
   const suggestionDebounceRef = useRef(null);
   const globalSearchInputRef = useRef(null);
@@ -679,6 +680,7 @@ export default function PlayerApp() {
       setSearchResults([]);
       setSearchSuggestions([]);
       setCorrectedSearchQuery(null);
+      setLyricMatchInfo(null);
       return;
     }
 
@@ -701,6 +703,7 @@ export default function PlayerApp() {
         recordSearchArtistAffinity(searchQuery);
       }
       setCorrectedSearchQuery(res.correctedQuery || null);
+      setLyricMatchInfo(res.matchedFromLyrics && res.lyricMatchInfo ? res.lyricMatchInfo : null);
       setIsSearching(false);
     }, 350);
 
@@ -1695,8 +1698,23 @@ export default function PlayerApp() {
                   </div>
                 )}
 
-                {/* Auto-Corrected Query Banner */}
-                {correctedSearchQuery && (
+                {/* Matched From Lyrics Pill / Auto-Corrected Query Banner */}
+                {lyricMatchInfo ? (
+                  <div className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 animate-in fade-in ${
+                    isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-100' : 'bg-zinc-100 border-zinc-300 text-zinc-900'
+                  }`}>
+                    <span className="truncate">
+                      🎯 Matched from lyrics: <strong>{lyricMatchInfo.title}</strong>
+                      {lyricMatchInfo.artist ? ` • ${lyricMatchInfo.artist}` : ''}
+                    </span>
+                    <button
+                      onClick={() => setLyricMatchInfo(null)}
+                      className={`text-[11px] shrink-0 ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'}`}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                ) : correctedSearchQuery && (
                   <div className={`p-3 rounded-xl border text-xs flex items-center justify-between animate-in fade-in ${
                     isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-200' : 'bg-zinc-100 border-zinc-300 text-zinc-800'
                   }`}>

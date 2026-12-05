@@ -225,6 +225,10 @@ export default function FullScreenPlayer({
     const dataArray = new Uint8Array(bufferLength);
 
     const render = () => {
+      if (document.hidden) {
+        animationRef.current = null;
+        return;
+      }
       animationRef.current = requestAnimationFrame(render);
       const width = canvas.width;
       const height = canvas.height;
@@ -257,8 +261,21 @@ export default function FullScreenPlayer({
       }
     };
 
-    render();
+    const handleVisibility = () => {
+      if (document.hidden) {
+        if (animationRef.current) {
+          cancelAnimationFrame(animationRef.current);
+          animationRef.current = null;
+        }
+      } else if (!animationRef.current) {
+        render();
+      }
+    };
+
+    if (!document.hidden) render();
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (animationRef.current) cancelAnimationFrame(animationRef.current);
     };
   }, [isOpen, activeTab, analyserNode, isPlaying, isDark]);
@@ -272,6 +289,10 @@ export default function FullScreenPlayer({
 
     const freqData = new Uint8Array(analyserNode.frequencyBinCount);
     const tick = () => {
+      if (document.hidden) {
+        auraAnimRef.current = null;
+        return;
+      }
       auraAnimRef.current = requestAnimationFrame(tick);
       analyserNode.getByteFrequencyData(freqData);
       // Low-frequency bins (20Hz-120Hz)
@@ -287,8 +308,22 @@ export default function FullScreenPlayer({
       }
     };
 
-    tick();
+    const handleVisibility = () => {
+      if (document.hidden) {
+        if (auraAnimRef.current) {
+          cancelAnimationFrame(auraAnimRef.current);
+          auraAnimRef.current = null;
+        }
+        setBassEnergy(0);
+      } else if (!auraAnimRef.current) {
+        tick();
+      }
+    };
+
+    if (!document.hidden) tick();
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (auraAnimRef.current) cancelAnimationFrame(auraAnimRef.current);
     };
   }, [isOpen, isPlaying, analyserNode, isBassHaptics]);

@@ -1,4 +1,6 @@
-// AS Music - Music & Lyrics API Service
+import { fetchSimpMusicLyrics } from './lyricsEngine.js';
+
+// Masakali - Music, Stream Caching & Lyrics API Service
 // Connects to Express backend (/api/search, /api/trending, /api/related, /api/lyrics)
 
 // Dynamic API_BASE resolution:
@@ -202,7 +204,9 @@ export async function searchMusic(query, bustCache = false) {
       if (Array.isArray(data.tracks) && data.tracks.length > 0) {
         return { 
           tracks: data.tracks.map(t => ({ ...t, cover: getHighResThumbnail(t.cover, t.id) })), 
-          correctedQuery: data.correctedQuery || null, 
+          correctedQuery: data.correctedQuery || null,
+          matchedFromLyrics: Boolean(data.matchedFromLyrics),
+          lyricMatchInfo: data.lyricMatchInfo || null,
           isRealBackend: true 
         };
       }
@@ -211,7 +215,81 @@ export async function searchMusic(query, bustCache = false) {
     console.info('Backend search unavailable:', err.message);
   }
 
-  return { tracks: [], correctedQuery: null, isRealBackend: false };
+  // Client-Side Multi-Source Fallback (if Render is waking up or returned 0 tracks)
+  try {
+    let effectiveQ = query.trim();
+    let matchedFromLyrics = false;
+    let lyricMatchInfo = null;
+
+    if (effectiveQ.split(/\s+/).filter(Boolean).length >= 3) {
+      const lrcRes = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(effectiveQ)}`, {
+        signal: AbortSignal.timeout(2500)
+      }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+      const hit = Array.isArray(lrcRes) ? lrcRes.find((c) => c?.trackName && c?.artistName) : null;
+      if (hit) {
+        const tName = hit.trackName.replace(/\([^)]*\)/g, '').trim() || hit.trackName;
+        const aName = hit.artistName.split(',')[0].trim();
+        effectiveQ = `${tName} ${aName}`.trim();
+        matchedFromLyrics = true;
+        lyricMatchInfo = { title: tName, artist: aName };
+      }
+    }
+
+    const [audiusRes, itunesRes] = await Promise.allSettled([
+      fetch(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(effectiveQ)}&app_name=Masakali`, {
+        signal: AbortSignal.timeout(4000)
+      }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(effectiveQ)}&media=music&limit=10`, {
+        signal: AbortSignal.timeout(4000)
+      }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+    ]);
+
+    const fallbackTracks = [];
+    if (audiusRes.status === 'fulfilled' && Array.isArray(audiusRes.value?.data)) {
+      for (const a of audiusRes.value.data.slice(0, 8)) {
+        if (!a?.id || !a?.title) continue;
+        fallbackTracks.push({
+          id: `audius_${a.id}`,
+          title: a.title,
+          artist: a.user?.name || 'Audius Artist',
+          album: 'Audius',
+          duration: Number(a.duration || 180),
+          cover: a.artwork?.['480x480'] || a.artwork?.['150x150'] || '/logo.png',
+          audioUrl: `https://discoveryprovider.audius.co/v1/tracks/${a.id}/stream?app_name=Masakali`,
+          source: 'audius',
+          tags: ['Audius']
+        });
+      }
+    }
+    if (itunesRes.status === 'fulfilled' && Array.isArray(itunesRes.value?.results)) {
+      for (const it of itunesRes.value.results.slice(0, 8)) {
+        if (!it?.trackId || !it?.trackName || !it?.previewUrl) continue;
+        fallbackTracks.push({
+          id: `itunes_${it.trackId}`,
+          title: it.trackName,
+          artist: it.artistName || 'Artist',
+          album: it.collectionName || 'Single',
+          duration: Math.round((it.trackTimeMillis || 180000) / 1000),
+          cover: (it.artworkUrl100 || '').replace('100x100bb', '600x600bb') || '/logo.png',
+          audioUrl: it.previewUrl,
+          source: 'itunes',
+          tags: ['Preview']
+        });
+      }
+    }
+
+    if (fallbackTracks.length > 0) {
+      return {
+        tracks: fallbackTracks,
+        correctedQuery: matchedFromLyrics ? effectiveQ : null,
+        matchedFromLyrics,
+        lyricMatchInfo,
+        isRealBackend: false
+      };
+    }
+  } catch (_) {}
+
+  return { tracks: [], correctedQuery: null, matchedFromLyrics: false, lyricMatchInfo: null, isRealBackend: false };
 }
 
 /**
@@ -391,80 +469,91 @@ const clientLyricsCache = new Map();
  * Cached in-memory and localStorage for instant 0ms reopening
  */
 export async function fetchLyrics(trackTitle, artist, duration = 0, trackId = null, forceRefresh = false, videoId = null) {
-  if (!trackTitle) return null;
+  return fetchSimpMusicLyrics({
+    trackTitle,
+    artist,
+    duration,
+    trackId,
+    videoId,
+    forceRefresh,
+    apiBase: API_BASE
+  });
+}
 
-  const vid = videoId || (trackId && !trackId.startsWith('track-') ? trackId : null);
-  const cacheKey = (trackId || `${trackTitle}___${artist || ''}`).toLowerCase().trim();
+const STREAM_URL_CACHE_KEY = 'masakali_stream_url_cache_v1';
+const STREAM_URL_TTL_MS = 5 * 60 * 60 * 1000; // 5 hours
+const clientStreamUrlCache = new Map();
 
-  // 1. Check in-memory cache first (unless forceRefresh)
-  if (!forceRefresh && clientLyricsCache.has(cacheKey)) {
-    return clientLyricsCache.get(cacheKey);
-  }
-
-  // 2. Check localStorage cache next (unless forceRefresh)
-  if (!forceRefresh) {
-    try {
-      const storageKey = `as_music_lyrics_${cacheKey}`;
-      const cachedItem = localStorage.getItem(storageKey);
-      if (cachedItem) {
-        const parsed = JSON.parse(cachedItem);
-        if (parsed && Array.isArray(parsed.lyrics) && parsed.lyrics.length > 0) {
-          clientLyricsCache.set(cacheKey, parsed);
-          return parsed;
-        }
-      }
-    } catch (_) {}
-  }
-
-  // 3. Fetch from backend with 4500ms abort timeout
+function loadStreamUrlStore() {
   try {
-    let url = `${API_BASE}/lyrics?track=${encodeURIComponent(trackTitle)}&artist=${encodeURIComponent(artist || '')}&duration=${duration}`;
-    if (vid) {
-      url += `&videoId=${encodeURIComponent(vid)}`;
-    }
-
-    const res = await fetch(url, { signal: AbortSignal.timeout(7000) });
-
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data.lyrics) && data.lyrics.length > 0) {
-        const result = {
-          lyrics: data.lyrics,
-          isSynced: Boolean(data.synced),
-          source: data.source || 'LRCLIB'
-        };
-
-        // Cache in memory
-        clientLyricsCache.set(cacheKey, result);
-
-        // Cache in localStorage under trackId and title-artist
-        try {
-          localStorage.setItem(`as_music_lyrics_${cacheKey}`, JSON.stringify(result));
-          if (trackId && trackId !== cacheKey) {
-            localStorage.setItem(`as_music_lyrics_${trackId}`, JSON.stringify(result));
-          }
-        } catch (_) {}
-
-        return result;
-      }
-    }
-  } catch (err) {
-    console.info('Backend lyrics fetch unavailable, using embedded track lyrics:', err.message);
+    const raw = localStorage.getItem(STREAM_URL_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
   }
+}
 
+export function getCachedStreamUrl(videoId) {
+  if (!videoId) return null;
+  const mem = clientStreamUrlCache.get(videoId);
+  if (mem && mem.expiresAt > Date.now()) return mem;
+  const store = loadStreamUrlStore();
+  const entry = store[videoId];
+  if (entry && entry.url && entry.expiresAt > Date.now()) {
+    clientStreamUrlCache.set(videoId, entry);
+    return entry;
+  }
+  return null;
+}
+
+export async function resolveDirectStreamUrl(videoId, title = '') {
+  if (!videoId || String(videoId).startsWith('track-') || String(videoId).startsWith('local-')) return null;
+  const existing = getCachedStreamUrl(videoId);
+  if (existing) return existing;
+
+  try {
+    const q = title ? `?title=${encodeURIComponent(title)}` : '';
+    const res = await fetch(`${API_BASE}/stream-url/${encodeURIComponent(videoId)}${q}`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(4500)
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.url) {
+      const entry = {
+        url: data.url,
+        isSaavn: Boolean(data.isSaavn),
+        expiresAt: Math.min(Number(data.expiresAt || 0) || (Date.now() + STREAM_URL_TTL_MS), Date.now() + STREAM_URL_TTL_MS)
+      };
+      clientStreamUrlCache.set(videoId, entry);
+      try {
+        const store = loadStreamUrlStore();
+        store[videoId] = entry;
+        const keys = Object.keys(store);
+        if (keys.length > 80) {
+          for (const k of keys.slice(0, keys.length - 80)) delete store[k];
+        }
+        localStorage.setItem(STREAM_URL_CACHE_KEY, JSON.stringify(store));
+      } catch (_) {}
+      return entry;
+    }
+  } catch (_) {}
   return null;
 }
 
 /**
- * Pre-warm the next track's direct stream URL in server RAM for instant <1s startup
+ * Pre-warm the next track's direct stream URL in server RAM & 5h client cache
  */
-export async function warmTrack(videoId) {
+export async function warmTrack(videoId, title = '') {
   if (!videoId || videoId.startsWith('track-') || videoId.startsWith('local-')) return;
   try {
     fetch(`${API_BASE}/warm/${encodeURIComponent(videoId)}`, {
       headers: { 'Accept': 'application/json' },
       signal: AbortSignal.timeout(3500)
     }).catch(() => {});
+    resolveDirectStreamUrl(videoId, title).catch(() => {});
   } catch (_) {}
 }
 

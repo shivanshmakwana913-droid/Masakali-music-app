@@ -76,9 +76,9 @@ function cleanHtmlEntities(str) {
 // Initialize Ytdl client for robust, zero-cipher audio streaming
 const ytdl = new Ytdl();
 
-// In-memory cache for direct audio stream URLs (2-hour TTL) for instant 0ms seeks and replays
+// In-memory cache for direct audio stream URLs (5-hour TTL) for instant 0ms seeks and replays
 const streamUrlCache = new Map();
-const STREAM_CACHE_TTL = 2 * 60 * 60 * 1000; // 2 hours in ms
+const STREAM_CACHE_TTL = 5 * 60 * 60 * 1000; // 5 hours in ms
 
 // In-memory cache for lyrics to enable instant 0ms responses
 const lyricsMemoryCache = new Map();
@@ -617,7 +617,60 @@ function normalizeYouTubeRawItems(rawItems, req) {
   return results;
 }
 
-// 3. Multi-Source Music Search (YouTube Music -> JioSaavn -> Piped)
+async function resolveSongFromLyrics(query) {
+  const cleanQ = String(query || '').trim();
+  if (!cleanQ) return null;
+
+  const [lrcRes, ytSugRes] = await Promise.allSettled([
+    fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(cleanQ)}`, {
+      headers: { 'User-Agent': 'Masakali-Player/1.0' },
+      signal: AbortSignal.timeout(2500)
+    }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    fetchYouTubeSuggestList(`${cleanQ} song`, 1500)
+  ]);
+
+  const qTokens = cleanQ.toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
+  if (lrcRes.status === 'fulfilled' && Array.isArray(lrcRes.value) && lrcRes.value.length > 0) {
+    const best = lrcRes.value.find((c) => {
+      if (!c?.trackName || !c?.artistName) return false;
+      const body = `${c.plainLyrics || ''} ${c.syncedLyrics || ''}`.toLowerCase();
+      if (!body) return false;
+      const hits = qTokens.filter((tok) => body.includes(tok)).length;
+      return hits >= Math.min(2, qTokens.length);
+    }) || lrcRes.value.find((c) => c?.trackName && c?.artistName);
+
+    if (best?.trackName && best?.artistName) {
+      const cleanTrack = best.trackName.replace(/\([^)]*\)/g, '').trim() || best.trackName;
+      const cleanArtist = best.artistName.split(',')[0].trim();
+      return {
+        trackName: cleanTrack,
+        artistName: cleanArtist,
+        resolvedQuery: `${cleanTrack} ${cleanArtist}`.trim(),
+        source: 'lrclib'
+      };
+    }
+  }
+
+  if (ytSugRes.status === 'fulfilled' && Array.isArray(ytSugRes.value) && ytSugRes.value.length > 0) {
+    const cleanSug = ytSugRes.value.find((s) => {
+      const sl = s.toLowerCase();
+      return sl !== cleanQ.toLowerCase() && !/\b(status|ringtone|whatsapp|1 min)\b/i.test(sl);
+    });
+    if (cleanSug) {
+      const stripped = cleanSug.replace(/\bsong\b|\blyrics?\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+      return {
+        trackName: stripped,
+        artistName: '',
+        resolvedQuery: stripped,
+        source: 'youtube_suggest'
+      };
+    }
+  }
+
+  return null;
+}
+
+// 3. Multi-Source Music Search (YouTube Music -> JioSaavn -> Piped + Lyric-to-Song Finder)
 // Non-blocking & ultra-fast: guarantees results on Render cloud IPs without 503 or timeout hangs!
 app.get('/api/search', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -627,24 +680,39 @@ app.get('/api/search', async (req, res) => {
   }
 
   const cleanQuery = query.trim();
+  const wordCount = cleanQuery.split(/\s+/).filter(Boolean).length;
   let tracks = [];
   let correctedQuery = null;
   let effectiveQuery = cleanQuery;
+  let matchedFromLyrics = false;
+  let lyricMatchInfo = null;
+  const wantsVariant = /\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore|sanam)\b/i.test(cleanQuery);
 
-  // Smart Spelling Auto-Correction & YouTube Suggest Query Expander (1.5s timeout)
-  const wantsVariantCheck = /\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore|sanam)\b/i.test(cleanQuery);
+  // Run Smart Spelling Expander + Lyric-to-Song Resolver (when >= 3 words) in parallel
   try {
-    const suggestions = await fetchYouTubeSuggestList(cleanQuery, 1500);
-    const cleanSug = suggestions.find((s) => {
-      const sl = s.toLowerCase();
-      if (!wantsVariantCheck && /\b(lofi|lo-fi|slowed|reverb|remix|cover|mashup|8d|karaoke|status|ringtone|lyrics)\b/i.test(sl)) {
-        return false;
+    const [sugResult, lyricResult] = await Promise.allSettled([
+      fetchYouTubeSuggestList(cleanQuery, 1500),
+      wordCount >= 3 ? resolveSongFromLyrics(cleanQuery) : Promise.resolve(null)
+    ]);
+
+    if (lyricResult.status === 'fulfilled' && lyricResult.value?.resolvedQuery) {
+      const lm = lyricResult.value;
+      matchedFromLyrics = true;
+      lyricMatchInfo = { title: lm.trackName, artist: lm.artistName };
+      effectiveQuery = lm.resolvedQuery;
+      correctedQuery = lm.resolvedQuery;
+    } else if (sugResult.status === 'fulfilled' && Array.isArray(sugResult.value)) {
+      const cleanSug = sugResult.value.find((s) => {
+        const sl = s.toLowerCase();
+        if (!wantsVariant && /\\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|karaoke|status|ringtone|lyrics)\\b/i.test(sl)) {
+          return false;
+        }
+        return sl !== cleanQuery.toLowerCase();
+      });
+      if (cleanSug) {
+        correctedQuery = cleanSug;
+        effectiveQuery = cleanSug;
       }
-      return sl !== cleanQuery.toLowerCase();
-    });
-    if (cleanSug) {
-      correctedQuery = cleanSug;
-      effectiveQuery = cleanSug;
     }
   } catch (_) {}
 
@@ -657,7 +725,7 @@ app.get('/api/search', async (req, res) => {
       const musicRes = await Promise.race([musicPromise, timeoutPromise]);
       const rawItems = musicRes.songs?.contents || musicRes.contents?.[0]?.contents || [];
       if (rawItems.length > 0) {
-        tracks = normalizeYouTubeRawItems(rawItems, req);
+        tracks = normalizeYouTubeRawItems(rawItems, req).filter((t) => !isJunkOrShortTrack(t, wantsVariant));
       }
     }
   } catch (ytErr) {
@@ -668,9 +736,11 @@ app.get('/api/search', async (req, res) => {
   if (tracks.length === 0) {
     console.log(`[Search] Falling back to JioSaavn for "${effectiveQuery}"...`);
     try {
-      tracks = await searchJioSaavn(effectiveQuery, req);
+      const jioEff = await searchJioSaavn(effectiveQuery, req);
+      tracks = jioEff.filter((t) => !isJunkOrShortTrack(t, wantsVariant));
       if (tracks.length === 0 && effectiveQuery !== cleanQuery) {
-        tracks = await searchJioSaavn(cleanQuery, req);
+        const jioOrig = await searchJioSaavn(cleanQuery, req);
+        tracks = jioOrig.filter((t) => !isJunkOrShortTrack(t, wantsVariant));
       }
     } catch (jErr) {
       console.warn('JioSaavn search error:', jErr.message);
@@ -681,15 +751,31 @@ app.get('/api/search', async (req, res) => {
   if (tracks.length === 0) {
     console.log(`[Search] Falling back to Piped mirrors for "${effectiveQuery}"...`);
     try {
-      tracks = await searchPipedMirrors(effectiveQuery, req);
+      const piped = await searchPipedMirrors(effectiveQuery, req);
+      tracks = piped.filter((t) => !isJunkOrShortTrack(t, wantsVariant));
     } catch (pErr) {
       console.warn('Piped search error:', pErr.message);
     }
   }
 
-  // Filter out junk viral clips, status videos, mashups, and < 90s tracks unless explicitly requested
-  const wantsVariant = /\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore|sanam)\b/i.test(cleanQuery);
-  tracks = tracks.filter((t) => !isJunkOrShortTrack(t, wantsVariant));
+  // Tier 4: Empty-result recovery via Lyric Resolver or unfiltered JioSaavn
+  if (tracks.length === 0) {
+    try {
+      if (!matchedFromLyrics) {
+        const lm = await resolveSongFromLyrics(cleanQuery);
+        if (lm?.resolvedQuery) {
+          matchedFromLyrics = true;
+          lyricMatchInfo = { title: lm.trackName, artist: lm.artistName };
+          effectiveQuery = lm.resolvedQuery;
+          correctedQuery = lm.resolvedQuery;
+          tracks = await searchJioSaavn(lm.resolvedQuery, req);
+        }
+      }
+      if (tracks.length === 0) {
+        tracks = await searchJioSaavn(cleanQuery, req);
+      }
+    } catch (_) {}
+  }
 
   // Smart Original-Track + Phonetic Fuzzy Ranking Scorer
   if (!wantsVariant && tracks.length > 1) {
@@ -724,6 +810,17 @@ app.get('/api/search', async (req, res) => {
         } else if (compilationRegex.test(albumLower) || compilationRegex.test(titleLower)) {
           score -= 55;
         } else {
+          // Pin exact Lyric-to-Song resolved track at #1 (+120)
+          if (matchedFromLyrics && lyricMatchInfo?.title) {
+            const lmTitleNorm = phoneticNormalize(lyricMatchInfo.title);
+            const lmArtistNorm = phoneticNormalize(lyricMatchInfo.artist || '');
+            if (lmTitleNorm && phonTitle.includes(lmTitleNorm)) {
+              score += 80;
+              if (lmArtistNorm && phoneticNormalize(t.artist).includes(lmArtistNorm)) {
+                score += 40;
+              }
+            }
+          }
           // Phonetic / Hinglish fuzzy match boost (+55)
           if (
             (phonQuery && (phonTitle === phonQuery || phonTitle.includes(phonQuery) || phonCombined.includes(phonQuery))) ||
@@ -761,6 +858,8 @@ app.get('/api/search', async (req, res) => {
   res.json({
     query: cleanQuery,
     correctedQuery,
+    matchedFromLyrics,
+    lyricMatchInfo,
     count: tracks.length,
     tracks: tracks.slice(0, 25)
   });
@@ -1634,17 +1733,16 @@ function pickFastAudioFormat(formats) {
   const audioOnly = formats.filter(f => f.has_audio && !f.has_video && f.url);
   if (audioOnly.length === 0) return formats[0];
 
-  // Scoring function: prioritize 128kbps M4A (itag 140) and Opus (itag 251 / 250)
+  // Scoring function: prioritize lightweight 128kbps M4A (itag 140) and Opus (itag 250 / 251)
   const scored = audioOnly.map(f => {
     let score = 0;
     const itag = Number(f.itag);
     const bitrate = Number(f.bitrate || f.average_bitrate || 0);
 
-    // 1. Itag 140 (128kbps AAC M4A) is universal across iOS, Android, Chrome, Safari, Firefox
+    // 1. Itag 140 (128kbps AAC M4A) & Itag 250 (Opus) start fastest on mobile networks
     if (itag === 140) score += 100;
-    // 2. Itag 251 (160kbps Opus) / Itag 250 (70kbps Opus)
-    else if (itag === 251) score += 95;
-    else if (itag === 250) score += 85;
+    else if (itag === 250) score += 98;
+    else if (itag === 251) score += 92;
     // 3. Bitrate sweet spot: 96kbps - 160kbps (starts instantly without stutter)
     else if (bitrate >= 96000 && bitrate <= 165000) score += 80;
     else if (bitrate > 0 && bitrate < 96000) score += 60;
@@ -1734,7 +1832,7 @@ async function getStreamFormat(videoId, songTitle = '', skipInnertube = false) {
 
     if (saavnMeta?.encUrl) {
       try {
-        const tokenUrl = `https://www.jiosaavn.com/api.php?bitrate=320&api_version=4&_format=json&ctx=web6dot0&_marker=0&__call=song.generateAuthToken&url=${encodeURIComponent(saavnMeta.encUrl)}`;
+        const tokenUrl = `https://www.jiosaavn.com/api.php?bitrate=160&api_version=4&_format=json&ctx=web6dot0&_marker=0&__call=song.generateAuthToken&url=${encodeURIComponent(saavnMeta.encUrl)}`;
         const tokenRes = await fetch(tokenUrl, {
           headers: { 'User-Agent': 'Mozilla/5.0' },
           signal: AbortSignal.timeout(4000)
@@ -1761,10 +1859,10 @@ async function getStreamFormat(videoId, songTitle = '', skipInnertube = false) {
     }
   }
 
-  // 3. Innertube clients in order: IOS -> TV_EMBEDDED -> ANDROID with 1.5s timeout per client
+  // 3. SmartTube / SimpMusic Innertube clients in order: IOS -> ANDROID_VR -> TV_EMBEDDED with 1.5s timeout
   const client = skipInnertube ? null : await getYouTubeClient();
   if (client) {
-    const clientsToTry = ['IOS', 'TV_EMBEDDED', 'ANDROID'];
+    const clientsToTry = ['IOS', 'ANDROID_VR', 'TV_EMBEDDED'];
     for (const c of clientsToTry) {
       try {
         const infoPromise = client.getInfo(videoId, { client: c });
@@ -1861,7 +1959,7 @@ async function getStreamFormat(videoId, songTitle = '', skipInnertube = false) {
         const candidate = sJson.results?.[0];
         const encUrl = candidate?.more_info?.encrypted_media_url;
         if (encUrl) {
-          const tokenUrl = `https://www.jiosaavn.com/api.php?bitrate=320&api_version=4&_format=json&ctx=web6dot0&_marker=0&__call=song.generateAuthToken&url=${encodeURIComponent(encUrl)}`;
+          const tokenUrl = `https://www.jiosaavn.com/api.php?bitrate=160&api_version=4&_format=json&ctx=web6dot0&_marker=0&__call=song.generateAuthToken&url=${encodeURIComponent(encUrl)}`;
           const tokenRes = await fetch(tokenUrl, {
             headers: { 'User-Agent': 'Mozilla/5.0' },
             signal: AbortSignal.timeout(3500)
@@ -1925,6 +2023,27 @@ app.get('/api/warm/:videoId', async (req, res) => {
 });
 
 // 6. High-Throughput Direct Audio Stream Proxy with FULL HTTP 206 Partial Content Range Support
+// 5b. Direct Stream URL Resolver (/api/stream-url/:videoId) for client-side 5h CDN caching
+app.get('/api/stream-url/:videoId', async (req, res) => {
+  const { videoId } = req.params;
+  const songTitle = req.query.title || '';
+  if (!videoId) return res.status(400).json({ error: 'Missing videoId' });
+  try {
+    const streamFormat = await getStreamFormat(videoId, songTitle);
+    res.setHeader('Cache-Control', 'public, max-age=18000');
+    return res.json({
+      url: streamFormat.url,
+      mimeType: streamFormat.mimeType,
+      bitrate: streamFormat.bitrate || 128000,
+      isSaavn: Boolean(streamFormat.isSaavn),
+      expiresAt: streamFormat.expiresAt || (Date.now() + STREAM_CACHE_TTL)
+    });
+  } catch (err) {
+    return res.status(404).json({ error: 'Stream URL unavailable', details: err.message });
+  }
+});
+
+// 6. High-Speed Streaming Endpoint (/api/stream/:videoId) with 302 CDN Redirect + 206 Partial Range Support
 app.all('/api/stream/:videoId', async (req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return res.status(405).end();
@@ -1951,6 +2070,13 @@ app.all('/api/stream/:videoId', async (req, res) => {
       res.setHeader('Access-Control-Allow-Headers', 'Range, Accept-Ranges, Content-Type');
       res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length');
       return res.end();
+    }
+
+    // Direct Client-Side CDN Redirect for JioSaavn / Audius streams (bypasses Render RAM/bandwidth proxy)
+    if (req.method === 'GET' && streamFormat.isSaavn && streamFormat.url && req.query.proxy !== '1') {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cache-Control', 'public, max-age=7200');
+      return res.redirect(302, streamFormat.url);
     }
 
     const rangeHeader = req.headers.range;

@@ -5,7 +5,16 @@ import {
   getAllOfflineTracks, 
   isTrackOffline 
 } from '../utils/offlineStorage';
-import { fetchRadioTracks, fetchNextMix, fetchTrendingMusic, warmTrack, API_BASE } from '../services/musicApi';
+import {
+  fetchRadioTracks,
+  fetchNextMix,
+  fetchTrendingMusic,
+  warmTrack,
+  getCachedStreamUrl,
+  resolveDirectStreamUrl,
+  API_BASE
+} from '../services/musicApi';
+import { fetchSponsorSegments } from '../utils/sponsorBlock';
 import { createRainNoiseBuffer, createVinylCrackleBuffer } from '../utils/proceduralAudio';
 import { triggerHaptic } from '../utils/haptics';
 import { recordTrackPlay, recordListeningSeconds } from '../utils/musicStats';
@@ -78,6 +87,196 @@ function saveImmediateHistory(track) {
   } catch (_) {}
 }
 
+const notificationBannerCache = new Map();
+
+function loadImageSafe(src, timeoutMs = 3000) {
+  return new Promise((resolve) => {
+    if (!src || typeof Image === 'undefined') {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    const timer = setTimeout(() => resolve(null), timeoutMs);
+    img.onload = () => {
+      clearTimeout(timer);
+      resolve(img);
+    };
+    img.onerror = () => {
+      clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = src;
+  });
+}
+
+function drawRoundedRectPath(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+function drawDoveIcon(ctx, x, y, size, color = '#FFFFFF') {
+  ctx.save();
+  ctx.translate(x, y);
+  const scale = size / 24;
+  ctx.scale(scale, scale);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(21.5, 4.5);
+  ctx.bezierCurveTo(18.5, 5.2, 16.0, 7.0, 14.2, 9.4);
+  ctx.bezierCurveTo(12.2, 7.2, 9.0, 6.2, 5.2, 6.8);
+  ctx.bezierCurveTo(6.8, 9.0, 8.2, 10.6, 10.2, 11.8);
+  ctx.bezierCurveTo(7.4, 12.6, 4.6, 13.8, 2.5, 15.8);
+  ctx.bezierCurveTo(5.8, 16.2, 9.2, 15.8, 12.0, 14.5);
+  ctx.bezierCurveTo(11.4, 16.8, 10.4, 18.6, 9.0, 20.0);
+  ctx.bezierCurveTo(12.5, 19.2, 15.4, 16.8, 16.8, 13.4);
+  ctx.bezierCurveTo(18.8, 11.4, 20.6, 8.2, 21.5, 4.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Generates a 512x512 Glassmorphic Lock-Screen & Notification Artwork PNG data URL.
+ */
+async function generateGlassNotificationBanner(track) {
+  if (typeof document === 'undefined' || !track) return null;
+  const cacheKey = `${track.id || ''}___${track.cover || ''}`;
+  if (notificationBannerCache.has(cacheKey)) {
+    return notificationBannerCache.get(cacheKey);
+  }
+
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const hasCustomCover = track.cover && !track.cover.startsWith('data:') && track.cover !== '/logo.png';
+    const coverImg = hasCustomCover ? await loadImageSafe(track.cover, 3000) : null;
+
+    if (coverImg) {
+      // Case A: Track Has Cover Art -> Atmospheric Glass Backdrop + Frosted Frame + Sharp Cover + Pill Watermark
+      ctx.save();
+      ctx.filter = 'blur(28px) brightness(0.55) saturate(140%)';
+      ctx.drawImage(coverImg, -36, -36, 584, 584);
+      ctx.restore();
+
+      const vignette = ctx.createLinearGradient(0, 0, 0, 512);
+      vignette.addColorStop(0, 'rgba(9, 9, 11, 0.22)');
+      vignette.addColorStop(1, 'rgba(9, 9, 11, 0.55)');
+      ctx.fillStyle = vignette;
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Frosted translucent outer card frame
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 32;
+      ctx.shadowOffsetY = 14;
+      drawRoundedRectPath(ctx, 78, 70, 356, 356, 28);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.fill();
+      ctx.restore();
+
+      drawRoundedRectPath(ctx, 78, 70, 356, 356, 28);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Sharp centered 340x340 square album cover
+      ctx.save();
+      drawRoundedRectPath(ctx, 86, 78, 340, 340, 22);
+      ctx.clip();
+      const iw = coverImg.naturalWidth || coverImg.width || 512;
+      const ih = coverImg.naturalHeight || coverImg.height || 512;
+      const scale = Math.max(340 / iw, 340 / ih);
+      const dw = iw * scale;
+      const dh = ih * scale;
+      ctx.drawImage(coverImg, 86 + (340 - dw) / 2, 78 + (340 - dh) / 2, dw, dh);
+      ctx.restore();
+
+      // Bottom-right semi-transparent glass pill watermark
+      drawRoundedRectPath(ctx, 346, 452, 142, 36, 18);
+      ctx.fillStyle = 'rgba(9, 9, 11, 0.62)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      drawDoveIcon(ctx, 360, 460, 20, '#FFFFFF');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Masakali', 386, 471);
+    } else {
+      // Case B: No Cover Art / Local Audio / CORS fallback -> Minimalist Smoked-Glass Card
+      ctx.fillStyle = '#09090B';
+      ctx.fillRect(0, 0, 512, 512);
+
+      const bloom = ctx.createRadialGradient(256, 200, 16, 256, 256, 270);
+      bloom.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
+      bloom.addColorStop(0.55, 'rgba(255, 255, 255, 0.04)');
+      bloom.addColorStop(1, 'rgba(9, 9, 11, 0)');
+      ctx.fillStyle = bloom;
+      ctx.fillRect(0, 0, 512, 512);
+
+      drawRoundedRectPath(ctx, 20, 20, 472, 472, 36);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const logoImg = await loadImageSafe('/logo.png', 1500);
+      if (logoImg) {
+        ctx.save();
+        drawRoundedRectPath(ctx, 186, 128, 140, 140, 32);
+        ctx.clip();
+        ctx.drawImage(logoImg, 186, 128, 140, 140);
+        ctx.restore();
+      } else {
+        ctx.beginPath();
+        ctx.arc(256, 198, 66, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        drawDoveIcon(ctx, 214, 156, 84, '#FFFFFF');
+      }
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 32px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Masakali', 256, 322);
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.font = '600 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.fillText('Free Your Music', 256, 360);
+    }
+
+    const dataUrl = canvas.toDataURL('image/png');
+    if (notificationBannerCache.size >= 30) {
+      const oldest = notificationBannerCache.keys().next().value;
+      notificationBannerCache.delete(oldest);
+    }
+    notificationBannerCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  } catch {
+    return null;
+  }
+}
+
 export function useAudioEngine(initialTracks = []) {
   const [tracks, setTracks] = useState(() => {
     const session = loadValidSession();
@@ -109,7 +308,7 @@ export function useAudioEngine(initialTracks = []) {
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0); // 0.5x to 2.0x
   const [is8DActive, setIs8DActive] = useState(false);
   const [isKaraokeMode, setIsKaraokeMode] = useState(false);
-  const [isVolumeLeveler, setIsVolumeLeveler] = useState(true);
+  const [isVolumeLeveler, setIsVolumeLeveler] = useState(false);
   const [rainLevel, setRainLevel] = useState(0); // 0 to 1
   const [vinylLevel, setVinylLevel] = useState(0); // 0 to 1
   const [isBassHaptics, setIsBassHaptics] = useState(false);
@@ -167,6 +366,9 @@ export function useAudioEngine(initialTracks = []) {
   const affinity40RecordedRef = useRef(new Set());
   const rewarded75RecordedRef = useRef(new Set());
   const uninterruptedSongsRef = useRef(0);
+  const sponsorSegmentsRef = useRef([]);
+  const skippedSponsorKeysRef = useRef(new Set());
+  const lastBgTimeUpdateRef = useRef(0);
 
   // Refs for Web Audio API nodes & HTMLAudioElement
   const audioRef = useRef(null);
@@ -224,7 +426,12 @@ export function useAudioEngine(initialTracks = []) {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (!AudioContextClass) return;
 
-      const ctx = new AudioContextClass();
+      let ctx;
+      try {
+        ctx = new AudioContextClass({ latencyHint: 'playback' });
+      } catch {
+        ctx = new AudioContextClass();
+      }
       audioCtxRef.current = ctx;
 
       // 1. Create Source from existing <audio> element
@@ -584,9 +791,8 @@ export function useAudioEngine(initialTracks = []) {
     };
   }, [sleepTimerRemaining, showToast]);
 
-  // Play Specific Track (ensures crossOrigin is set BEFORE src & records recently played)
+  // Play Specific Track (direct hardware <audio> path unless Web Audio DSP is active)
   const playTrack = useCallback((track, index = null, options = {}) => {
-    initWebAudio();
     let targetIndex = index;
     if (targetIndex === null) {
       targetIndex = tracks.findIndex((t) => t.id === track.id);
@@ -652,8 +858,43 @@ export function useAudioEngine(initialTracks = []) {
       localStorage.setItem('as_music_recently_played', JSON.stringify(updated));
     } catch (e) {}
 
-    // Add to played history
+    // Add to played history & auto-cache frequent tracks (playCount >= 2) in IndexedDB
     playedHistoryIdsRef.current = [...new Set([...playedHistoryIdsRef.current, track.id])].slice(-40);
+    if (track?.id && !String(track.id).startsWith('local-')) {
+      try {
+        const rawCounts = localStorage.getItem('masakali_play_counts_v1');
+        const counts = rawCounts ? JSON.parse(rawCounts) : {};
+        const nextCount = Number(counts[track.id] || 0) + 1;
+        counts[track.id] = nextCount;
+        localStorage.setItem('masakali_play_counts_v1', JSON.stringify(counts));
+        if (nextCount >= 2 && !cachedTrackIds.includes(track.id)) {
+          setTimeout(() => handleSaveOffline(track), 2500);
+        }
+      } catch (_) {}
+
+      // Fetch SponsorBlock non-music intro/outro segments silently
+      sponsorSegmentsRef.current = [];
+      skippedSponsorKeysRef.current.clear();
+      fetchSponsorSegments(track.id)
+        .then((segs) => {
+          if (Array.isArray(segs) && segs.length > 0) {
+            sponsorSegmentsRef.current = segs;
+          }
+        })
+        .catch(() => {});
+
+      // Populate direct CDN URL from 5h cache (or resolve in background)
+      const cachedStream = getCachedStreamUrl(track.id);
+      if (cachedStream?.url && !track.directAudioUrl) {
+        track.directAudioUrl = cachedStream.url;
+      } else if (!cachedStream) {
+        resolveDirectStreamUrl(track.id, track.title)
+          .then((resolved) => {
+            if (resolved?.url) track.directAudioUrl = resolved.url;
+          })
+          .catch(() => {});
+      }
+    }
 
     if (audioRef.current) {
       // Zero-Latency Switch: immediately pause previous stream and reset head
@@ -666,28 +907,37 @@ export function useAudioEngine(initialTracks = []) {
       setIsPlaying(true);    // Instant optimistic visual feedback
       setIsBuffering(true);  // Smart micro-spinner until audio starts flowing
 
-      // 8-second Stall Watchdog: auto-skip if stream stays stuck at 0:00
+      // 5-second Stall Watchdog: retry fallback CDN stream or auto-skip if stuck at 0:00
       if (stallWatchdogRef.current) clearTimeout(stallWatchdogRef.current);
       stallWatchdogRef.current = setTimeout(() => {
-        if (
-          shouldAutoPlayRef.current &&
-          audioRef.current &&
-          audioRef.current.currentTime < 0.3 &&
-          consecutiveErrorsRef.current < 3
-        ) {
+        const audioEl = audioRef.current;
+        if (!shouldAutoPlayRef.current || !audioEl || audioEl.currentTime >= 0.3) return;
+
+        const backupUrl = track.directAudioUrl || track.fallbackUrl;
+        if (backupUrl && audioEl.src !== backupUrl) {
+          showToast('Switching to fast CDN stream...');
+          audioEl.removeAttribute('crossorigin');
+          audioEl.preload = 'auto';
+          audioEl.src = backupUrl;
+          audioEl.load();
+          audioEl.play().catch(() => {});
+          return;
+        }
+
+        if (consecutiveErrorsRef.current < 3) {
           consecutiveErrorsRef.current += 1;
           showToast('Skipping unavailable stream...');
           if (typeof handleNextTrackRef.current === 'function') {
             handleNextTrackRef.current();
           }
         }
-      }, 8000);
+      }, 5000);
 
-      // Critical: remove crossOrigin for local blob URLs to avoid CORS restrictions, use anonymous for remote streams
-      if (track.audioUrl && track.audioUrl.startsWith('blob:')) {
-        audioRef.current.removeAttribute('crossorigin');
-      } else {
+      // Only attach crossOrigin="anonymous" when Web Audio DSP graph is active; direct hardware path avoids CDN CORS blocks
+      if (isWebAudioInitializedRef.current && track.audioUrl && !track.audioUrl.startsWith('blob:')) {
         audioRef.current.crossOrigin = 'anonymous';
+      } else {
+        audioRef.current.removeAttribute('crossorigin');
       }
       audioRef.current.preload = 'auto';
 
@@ -999,7 +1249,26 @@ export function useAudioEngine(initialTracks = []) {
     audio.preload = 'auto';
 
     const handleTimeUpdate = () => {
-      setCurrentTime(audio.currentTime);
+      const nowMs = Date.now();
+      if (!document.hidden || nowMs - lastBgTimeUpdateRef.current >= 5000) {
+        lastBgTimeUpdateRef.current = nowMs;
+        setCurrentTime(audio.currentTime);
+      }
+
+      // SponsorBlock non-music intro/outro auto-skipper
+      if (sponsorSegmentsRef.current.length > 0 && audio.currentTime >= 0) {
+        const t = audio.currentTime;
+        const hit = sponsorSegmentsRef.current.find(
+          (seg) => t >= seg.start && t < seg.end - 0.5 && !skippedSponsorKeysRef.current.has(`${seg.start}-${seg.end}`)
+        );
+        if (hit) {
+          skippedSponsorKeysRef.current.add(`${hit.start}-${hit.end}`);
+          audio.currentTime = hit.end;
+          showToast(`Skipped ${hit.category.replace('_', ' ')}`);
+          return;
+        }
+      }
+
       if (audio.currentTime > 0.3) {
         consecutiveErrorsRef.current = 0;
         if (stallWatchdogRef.current) {
@@ -1064,29 +1333,62 @@ export function useAudioEngine(initialTracks = []) {
       }
     };
 
-    const handleWaiting = () => setIsBuffering(true);
-    const handleStalled = () => setIsBuffering(true);
-    const handlePlaying = () => {
-      setIsBuffering(false);
-      setIsPlaying(true);
-      consecutiveErrorsRef.current = 0;
+    const startStallRecovery = () => {
+      setIsBuffering(true);
+      if (stallWatchdogRef.current) return;
+      stallWatchdogRef.current = setTimeout(() => {
+        stallWatchdogRef.current = null;
+        if (!shouldAutoPlayRef.current || !audioRef.current) return;
+        const backupUrl = currentTrack?.directAudioUrl || currentTrack?.fallbackUrl;
+        if (backupUrl && audioRef.current.src !== backupUrl) {
+          const resumeAt = audioRef.current.currentTime || 0;
+          showToast('Stream stalled. Switching to backup CDN...');
+          audioRef.current.removeAttribute('crossorigin');
+          audioRef.current.preload = 'auto';
+          audioRef.current.src = backupUrl;
+          audioRef.current.load();
+          if (resumeAt > 0.5) audioRef.current.currentTime = resumeAt;
+          audioRef.current.play().catch(() => {});
+          return;
+        }
+        if (consecutiveErrorsRef.current < 3 && typeof handleNextTrackRef.current === 'function') {
+          consecutiveErrorsRef.current += 1;
+          showToast('Connection stalled. Skipping to next track...');
+          handleNextTrackRef.current();
+        }
+      }, 5000);
+    };
+    const clearStallRecovery = () => {
       if (stallWatchdogRef.current) {
         clearTimeout(stallWatchdogRef.current);
         stallWatchdogRef.current = null;
       }
+    };
+
+    const handleWaiting = startStallRecovery;
+    const handleStalled = startStallRecovery;
+    const handlePlaying = () => {
+      setIsBuffering(false);
+      setIsPlaying(true);
+      consecutiveErrorsRef.current = 0;
+      clearStallRecovery();
       if (currentTrack?.id) {
         saveImmediateHistory(currentTrack);
       }
     };
     const forceAutoPlayOnReady = () => {
       setIsBuffering(false);
+      clearStallRecovery();
       if (shouldAutoPlayRef.current && audio.paused) {
         audio.play().catch(() => {});
       }
     };
     const handleCanPlay = forceAutoPlayOnReady;
     const handleLoadedData = forceAutoPlayOnReady;
-    const handlePause = () => setIsBuffering(false);
+    const handlePause = () => {
+      setIsBuffering(false);
+      clearStallRecovery();
+    };
 
     const handleLoadedMetadata = () => {
       if (audio.duration && Number.isFinite(audio.duration) && audio.duration > 0) {
@@ -1129,8 +1431,10 @@ export function useAudioEngine(initialTracks = []) {
       }
 
       showToast('Stream interrupted. Retrying with backup...');
-      if (currentTrack?.fallbackUrl && audio.src !== currentTrack.fallbackUrl) {
-        audio.src = currentTrack.fallbackUrl;
+      const backupUrl = currentTrack?.directAudioUrl || currentTrack?.fallbackUrl;
+      if (backupUrl && audio.src !== backupUrl) {
+        audio.removeAttribute('crossorigin');
+        audio.src = backupUrl;
         audio.load();
         if (shouldAutoPlayRef.current) audio.play().catch(() => {});
         return;
@@ -1215,12 +1519,34 @@ export function useAudioEngine(initialTracks = []) {
 
   useEffect(() => {
     if (!isPlaying || !currentTrack?.id) return;
+    let lastBgSaveAt = 0;
     const interval = setInterval(() => {
       recordListeningSeconds(3);
-      saveSessionSnapshot();
+      const nowMs = Date.now();
+      if (!document.hidden || nowMs - lastBgSaveAt >= 5000) {
+        lastBgSaveAt = nowMs;
+        saveSessionSnapshot();
+      }
     }, 3000);
     return () => clearInterval(interval);
   }, [isPlaying, currentTrack?.id, saveSessionSnapshot]);
+
+  // Lazy Web Audio Graph Attachment: connect AudioContext ONLY when user enables a DSP effect
+  const hasActiveDsp =
+    eqGains.some((g) => Math.abs(g) > 0.1) ||
+    isSlowedReverb ||
+    is8DActive ||
+    isKaraokeMode ||
+    isVolumeLeveler ||
+    rainLevel > 0 ||
+    vinylLevel > 0 ||
+    isBassHaptics;
+
+  useEffect(() => {
+    if (hasActiveDsp && !isWebAudioInitializedRef.current) {
+      initWebAudio();
+    }
+  }, [hasActiveDsp, initWebAudio]);
 
   useEffect(() => {
     if (!isPlaying && currentTrack?.id) {
@@ -1283,7 +1609,6 @@ export function useAudioEngine(initialTracks = []) {
   const togglePlay = useCallback(() => {
     triggerHaptic(10);
     if (!audioRef.current) return;
-    initWebAudio();
 
     // If resuming from a restored session where <audio>.src is not loaded yet
     if (!audioRef.current.src && currentTrack?.audioUrl) {
@@ -1358,15 +1683,16 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [duration, currentTrack?.duration]);
 
-  // Bulletproof Mobile Background Audio & AudioContext Keep-Alive
+  // Background Audio Stabilization (no aggressive AudioContext polling; sync time on foreground return)
   useEffect(() => {
     const handleVisibilityChange = () => {
+      if (!document.hidden && audioRef.current) {
+        setCurrentTime(audioRef.current.currentTime || 0);
+      }
       if (isPlayingRef.current) {
-        // When user switches apps or phone screen locks, keep AudioContext awake
-        if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+        if (isWebAudioInitializedRef.current && audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
           audioCtxRef.current.resume().catch(() => {});
         }
-        // Ensure <audio> element is not paused by background throttling
         if (audioRef.current && audioRef.current.paused) {
           audioRef.current.play().catch(() => {});
         }
@@ -1374,11 +1700,8 @@ export function useAudioEngine(initialTracks = []) {
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('pagehide', handleVisibilityChange);
-
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('pagehide', handleVisibilityChange);
     };
   }, []);
 
@@ -1399,16 +1722,18 @@ export function useAudioEngine(initialTracks = []) {
   useEffect(() => {
     if (!('mediaSession' in navigator) || !currentTrack) return;
 
-    // 1. Register complete MediaMetadata with multi-size artwork
-    const artwork = [];
+    let cancelled = false;
+
+    // 1. Register immediate MediaMetadata while glassmorphic 512x512 banner renders
+    const baseArtwork = [];
     if (currentTrack.cover && !currentTrack.cover.startsWith('data:') && currentTrack.cover !== '/logo.png') {
-      artwork.push(
+      baseArtwork.push(
         { src: currentTrack.cover, sizes: '96x96', type: 'image/jpeg' },
         { src: currentTrack.cover, sizes: '256x256', type: 'image/jpeg' },
         { src: currentTrack.cover, sizes: '512x512', type: 'image/jpeg' }
       );
     }
-    artwork.push(
+    baseArtwork.push(
       { src: '/logo.png', sizes: '96x96', type: 'image/png' },
       { src: '/logo.png', sizes: '192x192', type: 'image/png' },
       { src: '/logo.png', sizes: '512x512', type: 'image/png' }
@@ -1418,12 +1743,32 @@ export function useAudioEngine(initialTracks = []) {
       navigator.mediaSession.metadata = new window.MediaMetadata({
         title: currentTrack.title || 'Masakali',
         artist: currentTrack.artist || 'Free Your Music',
-        album: currentTrack.album || 'Masakali',
-        artwork
+        album: 'Masakali 🕊️',
+        artwork: baseArtwork
       });
     } catch (e) {
       console.warn('MediaMetadata registration error:', e);
     }
+
+    // 2. Render sleek 512x512 Glassmorphic Notification & Lock-Screen Banner
+    generateGlassNotificationBanner(currentTrack).then((bannerDataUrl) => {
+      if (cancelled || !bannerDataUrl) return;
+      try {
+        navigator.mediaSession.metadata = new window.MediaMetadata({
+          title: currentTrack.title || 'Masakali',
+          artist: currentTrack.artist || 'Free Your Music',
+          album: 'Masakali 🕊️',
+          artwork: [
+            { src: bannerDataUrl, sizes: '512x512', type: 'image/png' },
+            ...baseArtwork
+          ]
+        });
+      } catch (_) {}
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [currentTrack]);
 
   // Synchronize MediaSession playbackState
@@ -1639,6 +1984,9 @@ export function useAudioEngine(initialTracks = []) {
       if (!likedTrack) return;
       recordSessionReward(likedTrack);
       setQueue((prev) => reRankQueue(prev, currentTrack || likedTrack));
+      if (likedTrack.id && !String(likedTrack.id).startsWith('local-') && !cachedTrackIds.includes(likedTrack.id)) {
+        handleSaveOffline(likedTrack);
+      }
     },
     formatTime,
     initWebAudio
