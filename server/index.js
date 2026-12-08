@@ -378,13 +378,15 @@ async function searchPipedMirrors(query, req) {
   return [];
 }
 
-async function searchJioSaavn(query, req) {
+async function searchJioSaavn(query, req, page = 1, limit = 30) {
   const baseUrl = getPublicBaseUrl(req);
+  const safePage = Math.max(1, Number(page) || 1);
+  const safeLimit = Math.min(50, Math.max(10, Number(limit) || 30));
 
   // 1. Primary: Community API mirrors (attach direct 320kbps/160kbps .mp4 downloadUrl immediately)
   const communityMirrors = [
-    `https://saavn.dev/api/search/songs?query=${encodeURIComponent(query)}&limit=20`,
-    `https://jiosaavn-api-lemon.vercel.app/api/search/songs?query=${encodeURIComponent(query)}`
+    `https://saavn.dev/api/search/songs?query=${encodeURIComponent(query)}&page=${safePage}&limit=${safeLimit}`,
+    `https://jiosaavn-api-lemon.vercel.app/api/search/songs?query=${encodeURIComponent(query)}&page=${safePage}&limit=${safeLimit}`
   ];
   for (const cUrl of communityMirrors) {
     try {
@@ -438,7 +440,7 @@ async function searchJioSaavn(query, req) {
 
   // 2. Secondary: Official JioSaavn v4 API
   try {
-    const jioUrl = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=20&p=1&q=${encodeURIComponent(query)}`;
+    const jioUrl = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=${safeLimit}&p=${safePage}&q=${encodeURIComponent(query)}`;
     const res = await fetch(jioUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -680,6 +682,8 @@ app.get('/api/search', async (req, res) => {
   }
 
   const cleanQuery = query.trim();
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(50, Math.max(15, parseInt(req.query.limit, 10) || 30));
   const wordCount = cleanQuery.split(/\s+/).filter(Boolean).length;
   let tracks = [];
   let correctedQuery = null;
@@ -716,50 +720,67 @@ app.get('/api/search', async (req, res) => {
     }
   } catch (_) {}
 
-  // Tier 1: YouTube Music with strict 2.2-second timeout (prevents cloud IP hang)
-  try {
-    const client = await getYouTubeClient();
-    if (client?.music && typeof client.music.search === 'function') {
-      const musicPromise = client.music.search(effectiveQuery, { type: 'song' });
-      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('YT search timeout')), 2200));
-      const musicRes = await Promise.race([musicPromise, timeoutPromise]);
-      const rawItems = musicRes.songs?.contents || musicRes.contents?.[0]?.contents || [];
-      if (rawItems.length > 0) {
-        tracks = normalizeYouTubeRawItems(rawItems, req).filter((t) => !isJunkOrShortTrack(t, wantsVariant));
-      }
+  // Parallel Multi-Source Fetch for Comprehensive Paginated Results
+  const mergedMap = new Map();
+  const pushUniqueTracks = (list) => {
+    for (const t of list || []) {
+      if (!t?.id || mergedMap.has(t.id)) continue;
+      if (isJunkOrShortTrack(t, wantsVariant)) continue;
+      mergedMap.set(t.id, t);
     }
-  } catch (ytErr) {
-    console.warn(`[Search] YouTube search bypassed/timeout for "${effectiveQuery}":`, ytErr.message);
+  };
+
+  if (page === 1) {
+    const [ytRes, jioRes] = await Promise.allSettled([
+      (async () => {
+        const client = await getYouTubeClient();
+        if (client?.music && typeof client.music.search === 'function') {
+          const musicPromise = client.music.search(effectiveQuery, { type: 'song' });
+          const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('YT search timeout')), 2200));
+          const musicRes = await Promise.race([musicPromise, timeoutPromise]);
+          const rawItems = musicRes.songs?.contents || musicRes.contents?.[0]?.contents || [];
+          return rawItems.length > 0 ? normalizeYouTubeRawItems(rawItems, req) : [];
+        }
+        return [];
+      })(),
+      searchJioSaavn(effectiveQuery, req, 1, limit)
+    ]);
+
+    if (ytRes.status === 'fulfilled') pushUniqueTracks(ytRes.value);
+    if (jioRes.status === 'fulfilled') pushUniqueTracks(jioRes.value);
+
+    if (mergedMap.size < 10 && effectiveQuery !== cleanQuery) {
+      try {
+        pushUniqueTracks(await searchJioSaavn(cleanQuery, req, 1, limit));
+      } catch (_) {}
+    }
+  } else {
+    // Paginated Infinite Scroll (page >= 2): fetch next JioSaavn page + diverse version/artist expansion
+    const variantSeed = page === 2 ? `${effectiveQuery} lofi unplugged remix` : `${effectiveQuery} hits`;
+    const [jioPageRes, varPageRes] = await Promise.allSettled([
+      searchJioSaavn(effectiveQuery, req, page, limit),
+      searchJioSaavn(variantSeed, req, 1, 15)
+    ]);
+    if (jioPageRes.status === 'fulfilled') pushUniqueTracks(jioPageRes.value);
+    if (varPageRes.status === 'fulfilled') pushUniqueTracks(varPageRes.value);
   }
 
-  // Tier 2: JioSaavn Search (Instant ~120ms, 100% reliable on Render/Cloud IPs)
-  if (tracks.length === 0) {
-    console.log(`[Search] Falling back to JioSaavn for "${effectiveQuery}"...`);
-    try {
-      const jioEff = await searchJioSaavn(effectiveQuery, req);
-      tracks = jioEff.filter((t) => !isJunkOrShortTrack(t, wantsVariant));
-      if (tracks.length === 0 && effectiveQuery !== cleanQuery) {
-        const jioOrig = await searchJioSaavn(cleanQuery, req);
-        tracks = jioOrig.filter((t) => !isJunkOrShortTrack(t, wantsVariant));
-      }
-    } catch (jErr) {
-      console.warn('JioSaavn search error:', jErr.message);
-    }
-  }
+  tracks = Array.from(mergedMap.values());
 
-  // Tier 3: Piped Public API Mirrors
-  if (tracks.length === 0) {
+  // Tier 3: Piped Public API Mirrors if still empty
+  if (tracks.length === 0 && page === 1) {
     console.log(`[Search] Falling back to Piped mirrors for "${effectiveQuery}"...`);
     try {
       const piped = await searchPipedMirrors(effectiveQuery, req);
-      tracks = piped.filter((t) => !isJunkOrShortTrack(t, wantsVariant));
+      pushUniqueTracks(piped);
+      tracks = Array.from(mergedMap.values());
     } catch (pErr) {
       console.warn('Piped search error:', pErr.message);
     }
   }
 
   // Tier 4: Empty-result recovery via Lyric Resolver or unfiltered JioSaavn
-  if (tracks.length === 0) {
+  if (tracks.length === 0 && page === 1) {
     try {
       if (!matchedFromLyrics) {
         const lm = await resolveSongFromLyrics(cleanQuery);
@@ -768,11 +789,11 @@ app.get('/api/search', async (req, res) => {
           lyricMatchInfo = { title: lm.trackName, artist: lm.artistName };
           effectiveQuery = lm.resolvedQuery;
           correctedQuery = lm.resolvedQuery;
-          tracks = await searchJioSaavn(lm.resolvedQuery, req);
+          tracks = await searchJioSaavn(lm.resolvedQuery, req, 1, limit);
         }
       }
       if (tracks.length === 0) {
-        tracks = await searchJioSaavn(cleanQuery, req);
+        tracks = await searchJioSaavn(cleanQuery, req, 1, limit);
       }
     } catch (_) {}
   }
@@ -854,14 +875,40 @@ app.get('/api/search', async (req, res) => {
       .map((x) => x.t);
   }
 
-  // Return search results immediately with 200 OK
+  // Tag versionType & build multi-category Artists and Albums summaries
+  const remixRegex = /\b(lofi|lo-fi|slowed|reverb|remix|mashup|unplugged|cover|reprise|8d|sped up|nightcore)\b/i;
+  const liveRegex = /\b(live|concert|mtv|coke studio|acoustic session)\b/i;
+  tracks = tracks.map((t) => {
+    const titleStr = `${t.title || ''} ${t.album || ''}`;
+    const versionType = remixRegex.test(titleStr) ? 'remix' : liveRegex.test(titleStr) ? 'live' : 'original';
+    return { ...t, versionType };
+  });
+
+  const artistMap = new Map();
+  const albumMap = new Map();
+  for (const t of tracks) {
+    const primaryArtist = String(t.artist || '').split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
+    if (primaryArtist && !/^(various artists|unknown)$/i.test(primaryArtist) && !artistMap.has(primaryArtist.toLowerCase())) {
+      artistMap.set(primaryArtist.toLowerCase(), { name: primaryArtist, image: t.cover, sampleTrackId: t.id });
+    }
+    const alb = String(t.album || '').trim();
+    if (alb && !/^(single|youtube music|you ?tube|song)$/i.test(alb) && !albumMap.has(alb.toLowerCase())) {
+      albumMap.set(alb.toLowerCase(), { name: alb, artist: primaryArtist || t.artist, cover: t.cover, sampleTrackId: t.id });
+    }
+  }
+
+  // Return comprehensive paginated results (no artificial 25-track cap)
   res.json({
     query: cleanQuery,
     correctedQuery,
     matchedFromLyrics,
     lyricMatchInfo,
+    page,
+    hasMore: tracks.length >= 12 && page < 8,
     count: tracks.length,
-    tracks: tracks.slice(0, 25)
+    tracks,
+    artists: Array.from(artistMap.values()).slice(0, 12),
+    albums: Array.from(albumMap.values()).slice(0, 12)
   });
 });
 
@@ -1247,7 +1294,7 @@ app.get('/api/radio/:videoId', async (req, res) => {
       const tasks = [];
       const isValidYtId = typeof videoId === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(videoId);
 
-      // 1. Official YouTube Music getUpNext(videoId)
+      // 1. Official YouTube Music getUpNext(videoId) (Co-listening / Watch-Next: 40% weight)
       if (isValidYtId && client.music && typeof client.music.getUpNext === 'function') {
         tasks.push(
           Promise.race([
@@ -1258,25 +1305,93 @@ app.get('/api/radio/:videoId', async (req, res) => {
               const items = upNextRes?.contents || upNextRes?.playlist?.contents || [];
               for (const item of items) {
                 const normalized = normalizeRadioTrack(item, 'YT UpNext');
-                if (normalized) candidates.push({ track: normalized, sourceBoost: 14 });
+                if (normalized) {
+                  normalized.isNativeRelated = true;
+                  candidates.push({ track: normalized, sourceBoost: 40 });
+                }
               }
             })
             .catch(() => {})
         );
       }
 
-      // 2. Targeted Vibe & Artist Match Search
-      if (vibe.query && client.music && typeof client.music.search === 'function') {
+      // 2. Native JioSaavn Song Suggestions API for saavn_ IDs (Co-listening: 40% weight)
+      if (String(videoId).startsWith('saavn_')) {
+        const rawSaavnId = String(videoId).replace(/^saavn_/, '');
+        tasks.push(
+          fetch(`https://saavn.dev/api/songs/${encodeURIComponent(rawSaavnId)}/suggestions?limit=15`, {
+            signal: AbortSignal.timeout(3000)
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((sJson) => {
+              const items = sJson?.data || [];
+              for (const s of items) {
+                const trackId = `saavn_${s.id}`;
+                const sTitle = cleanHtmlEntities(s.name || s.title || 'Untitled');
+                const sArtist = cleanHtmlEntities(s.primaryArtists || s.artists?.primary?.map((a) => a.name).join(', ') || 'Various Artists');
+                const sAlbum = cleanHtmlEntities(s.album?.name || s.album || 'Single');
+                const sDur = parseInt(s.duration, 10) || 180;
+                const sCover = Array.isArray(s.image) ? (s.image[s.image.length - 1]?.link || s.image[s.image.length - 1]?.url || s.image[0]?.link) : (s.image || '');
+                let directAudioUrl = null;
+                if (Array.isArray(s.downloadUrl)) {
+                  const best = s.downloadUrl.find((d) => d.quality === '160kbps') || s.downloadUrl.find((d) => d.quality === '320kbps') || s.downloadUrl[s.downloadUrl.length - 1];
+                  directAudioUrl = best?.link || best?.url || null;
+                }
+                saavnMediaCache.set(trackId, { directUrl: directAudioUrl, title: sTitle, artist: sArtist, duration: sDur });
+                candidates.push({
+                  track: {
+                    id: trackId,
+                    title: sTitle,
+                    artist: sArtist,
+                    album: sAlbum,
+                    duration: sDur,
+                    durationFormatted: formatDuration(sDur),
+                    cover: sCover,
+                    thumbnail: sCover,
+                    audioUrl: `${baseUrl}/api/stream/${trackId}?title=${encodeURIComponent(sTitle)}&artist=${encodeURIComponent(sArtist)}`,
+                    directAudioUrl,
+                    source: 'jiosaavn',
+                    genre: vibe.mood,
+                    isNativeRelated: true,
+                    tags: ['Smart Radio', vibe.mood, vibe.language, 'Saavn Suggestions'],
+                    lyrics: []
+                  },
+                  sourceBoost: 40
+                });
+              }
+            })
+            .catch(() => {})
+        );
+      }
+
+      // 3. Mood/Era/Language Trending Vibe Pool (NOT single-artist locked, avoids repeating one singer)
+      const pureVibeQuery = vibe.language === 'punjabi'
+        ? 'latest punjabi hit songs'
+        : vibe.language === 'bhojpuri'
+          ? 'latest bhojpuri hit songs'
+          : vibe.language === 'english'
+            ? 'top english pop hits'
+            : vibe.mood === 'retro_90s'
+              ? '90s evergreen hindi romantic hits'
+              : vibe.mood === 'lofi'
+                ? 'hindi lofi chill songs'
+                : vibe.mood === 'party'
+                  ? 'bollywood party dance hits'
+                  : vibe.mood === 'devotional'
+                    ? 'hindi bhajan devotional songs'
+                    : 'trending hindi romantic hits';
+
+      if (client.music && typeof client.music.search === 'function') {
         tasks.push(
           Promise.race([
-            client.music.search(vibe.query, { type: 'song' }),
+            client.music.search(pureVibeQuery, { type: 'song' }),
             new Promise((_, reject) => setTimeout(() => reject(new Error('vibe search timeout')), 3500))
           ])
             .then((mRes) => {
               const mItems = mRes?.songs?.contents || mRes?.contents?.[0]?.contents || [];
               for (const item of mItems) {
                 const normalized = normalizeRadioTrack(item, 'Vibe Match');
-                if (normalized) candidates.push({ track: normalized, sourceBoost: 18 });
+                if (normalized) candidates.push({ track: normalized, sourceBoost: 20 });
               }
             })
             .catch(() => {})
@@ -1286,12 +1401,12 @@ app.get('/api/radio/:videoId', async (req, res) => {
       await Promise.allSettled(tasks);
     }
 
-    // 3. JioSaavn fallback if fewer than 8 candidates
-    if (candidates.length < 8) {
+    // 4. JioSaavn vibe pool fallback if fewer than 10 candidates
+    if (candidates.length < 10) {
       try {
-        const jioTracks = await searchJioSaavn(vibe.query || title || artist, req);
+        const jioTracks = await searchJioSaavn(vibe.query || title || artist, req, 1, 20);
         for (const jt of jioTracks) {
-          candidates.push({ track: jt, sourceBoost: 10 });
+          candidates.push({ track: jt, sourceBoost: 18 });
         }
       } catch (_) {}
     }
@@ -1357,15 +1472,15 @@ app.get('/api/radio/:videoId', async (req, res) => {
         const core = normalizeSongCoreTitle(track.title);
         if (core) seenCoreTitles.push(core);
 
+        // 40% Co-occurrence (sourceBoost) + 30% Mood/Era + 20% Language/Trending + 10% Same Artist
         let score = sourceBoost;
         if (primaryArtistLower && (track.artist || '').toLowerCase().includes(primaryArtistLower)) {
-          score += 35;
+          score += 10;
         }
-        if (candVibe.mood === vibe.mood) score += 25;
+        if (candVibe.mood === vibe.mood) score += 20;
         if (candVibe.era === vibe.era) score += 10;
-        if (candVibe.language === vibe.language) score += 15;
-        // Add subtle randomization so repeated seeds produce fresh non-repeating Up Next lists
-        score += Math.random() * 10;
+        if (candVibe.language === vibe.language) score += 20;
+        score += Math.random() * 8;
 
         ranked.push({ track, score });
       }
@@ -1373,16 +1488,44 @@ app.get('/api/radio/:videoId', async (req, res) => {
 
     scoreAndPushCandidates(candidates);
 
-    // If strict language/vibe filtering left fewer than 8 tracks, fetch targeted JioSaavn tracks
-    if (ranked.length < 8) {
+    // If strict language/vibe filtering left fewer than 10 tracks, fetch targeted JioSaavn tracks
+    if (ranked.length < 10) {
       try {
-        const jioTracks = await searchJioSaavn(vibe.query || `${vibe.primaryArtist} songs` || title, req);
-        scoreAndPushCandidates(jioTracks.map((jt) => ({ track: jt, sourceBoost: 14 })));
+        const jioTracks = await searchJioSaavn(vibe.query || `${vibe.primaryArtist} songs` || title, req, 1, 20);
+        scoreAndPushCandidates(jioTracks.map((jt) => ({ track: jt, sourceBoost: 18 })));
       } catch (_) {}
     }
 
     ranked.sort((a, b) => b.score - a.score);
-    const top12 = ranked.slice(0, 12).map((r) => r.track);
+
+    // Enforce anti-back-to-back primary singer & max 1 same-artist song per 4 tracks
+    const diverse = [];
+    const deferred = [];
+    let lastPrimary = primaryArtistLower;
+    let sinceSameArtist = 0;
+
+    for (const item of ranked) {
+      const candPrimary = String(item.track.artist || '').split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim().toLowerCase();
+      const isSeedArtist = Boolean(primaryArtistLower && candPrimary && (candPrimary.includes(primaryArtistLower) || primaryArtistLower.includes(candPrimary)));
+      const isBackToBack = Boolean(lastPrimary && candPrimary && candPrimary === lastPrimary);
+
+      if (isBackToBack || (isSeedArtist && sinceSameArtist < 4)) {
+        deferred.push(item.track);
+        continue;
+      }
+      diverse.push(item.track);
+      lastPrimary = candPrimary;
+      sinceSameArtist = isSeedArtist ? 0 : sinceSameArtist + 1;
+      if (diverse.length >= 15) break;
+    }
+
+    for (const dt of deferred) {
+      if (diverse.length >= 15) break;
+      const candPrimary = String(dt.artist || '').split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim().toLowerCase();
+      if (candPrimary && candPrimary === lastPrimary) continue;
+      diverse.push(dt);
+      lastPrimary = candPrimary;
+    }
 
     res.json({
       targetVideoId: videoId || null,
@@ -1393,7 +1536,7 @@ app.get('/api/radio/:videoId', async (req, res) => {
         primaryArtist: vibe.primaryArtist,
         query: vibe.query
       },
-      tracks: top12
+      tracks: diverse
     });
   } catch (err) {
     console.error('Radio Up Next Error:', err.message);

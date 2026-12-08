@@ -154,6 +154,13 @@ export default function PlayerApp() {
   const [searchSuggestions, setSearchSuggestions] = useState([]);
   const [correctedSearchQuery, setCorrectedSearchQuery] = useState(null);
   const [lyricMatchInfo, setLyricMatchInfo] = useState(null);
+  const [searchPage, setSearchPage] = useState(1);
+  const [hasMoreSearch, setHasMoreSearch] = useState(false);
+  const [isLoadingMoreSearch, setIsLoadingMoreSearch] = useState(false);
+  const [searchCategory, setSearchCategory] = useState('all'); // 'all' | 'songs' | 'artists' | 'albums' | 'remixes'
+  const [searchArtists, setSearchArtists] = useState([]);
+  const [searchAlbums, setSearchAlbums] = useState([]);
+  const searchLoadMoreRef = useRef(null);
   const searchDebounceRef = useRef(null);
   const suggestionDebounceRef = useRef(null);
   const globalSearchInputRef = useRef(null);
@@ -681,6 +688,10 @@ export default function PlayerApp() {
       setSearchSuggestions([]);
       setCorrectedSearchQuery(null);
       setLyricMatchInfo(null);
+      setSearchPage(1);
+      setHasMoreSearch(false);
+      setSearchArtists([]);
+      setSearchAlbums([]);
       return;
     }
 
@@ -693,12 +704,17 @@ export default function PlayerApp() {
       }
     }, 200);
 
-    // Debounce full music search
+    // Debounce full music search (300ms)
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     searchDebounceRef.current = setTimeout(async () => {
       setIsSearching(true);
-      const res = await searchMusic(searchQuery);
-      setSearchResults(res.tracks);
+      setSearchPage(1);
+      setSearchCategory('all');
+      const res = await searchMusic(searchQuery, false, 1, 30);
+      setSearchResults(res.tracks || []);
+      setSearchArtists(res.artists || []);
+      setSearchAlbums(res.albums || []);
+      setHasMoreSearch(Boolean(res.hasMore));
       if (res.tracks && res.tracks.length > 0) {
         recordSearchArtistAffinity(searchQuery);
       }
@@ -902,8 +918,53 @@ export default function PlayerApp() {
     return unique;
   }, [likedTrackIds, tracks, trendingTracks, recentlyPlayed, offlineTracksList]);
 
+  // Infinite Scroll Pagination for Search Results
+  const loadMoreSearchResults = useCallback(async () => {
+    if (isLoadingMoreSearch || isSearching || !hasMoreSearch || !searchQuery.trim()) return;
+    setIsLoadingMoreSearch(true);
+    const nextPage = searchPage + 1;
+    try {
+      const res = await searchMusic(searchQuery, false, nextPage, 30);
+      if (Array.isArray(res.tracks) && res.tracks.length > 0) {
+        setSearchResults((prev) => deduplicateTracks([...prev, ...res.tracks]));
+        setSearchPage(nextPage);
+        setHasMoreSearch(Boolean(res.hasMore));
+      } else {
+        setHasMoreSearch(false);
+      }
+    } catch (_) {
+      setHasMoreSearch(false);
+    } finally {
+      setIsLoadingMoreSearch(false);
+    }
+  }, [isLoadingMoreSearch, isSearching, hasMoreSearch, searchQuery, searchPage]);
+
+  useEffect(() => {
+    const el = searchLoadMoreRef.current;
+    if (!el || !hasMoreSearch || activeView !== 'search') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          loadMoreSearchResults();
+        }
+      },
+      { rootMargin: '240px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMoreSearch, activeView, loadMoreSearchResults]);
+
   // Guaranteed Unique & Deduplicated Track Lists across Views to eliminate duplicate React keys
   const uniqueSearchResults = useMemo(() => deduplicateTracks(searchResults), [searchResults]);
+  const filteredSearchResults = useMemo(() => {
+    if (searchCategory === 'songs') {
+      return uniqueSearchResults.filter((t) => t.versionType !== 'remix');
+    }
+    if (searchCategory === 'remixes') {
+      return uniqueSearchResults.filter((t) => t.versionType === 'remix' || /\b(lofi|lo-fi|slowed|reverb|remix|unplugged|cover|mashup)\b/i.test(t.title || ''));
+    }
+    return uniqueSearchResults;
+  }, [uniqueSearchResults, searchCategory]);
   const uniqueTrendingTracks = useMemo(() => deduplicateTracks(trendingTracks), [trendingTracks]);
   const uniqueRecentlyPlayed = useMemo(() => deduplicateTracks(recentlyPlayed), [recentlyPlayed]);
   const uniqueLikedTracks = useMemo(() => deduplicateTracks(likedTracksList), [likedTracksList]);
@@ -936,10 +997,14 @@ export default function PlayerApp() {
           playTrack(track);
           setIsFullScreenOpen(true);
         }}
-        className={`relative overflow-hidden flex items-center justify-between p-3 sm:p-3.5 transition-colors cursor-pointer group rounded-2xl border ${
-          isCurrent 
-            ? isDark ? 'bg-zinc-900 border-zinc-700' : 'bg-zinc-100 border-zinc-300'
-            : isDark ? 'border-transparent hover:bg-zinc-900/60' : 'border-transparent hover:bg-zinc-100/80'
+        className={`relative overflow-hidden flex items-center justify-between px-4 py-2 transition-colors cursor-pointer group ${
+          isDark
+            ? isCurrent
+              ? 'bg-[#1E1E1E]'
+              : 'bg-[#121212] hover:bg-[#1A1A1A] active:bg-[#1E1E1E]'
+            : isCurrent
+              ? 'bg-zinc-100'
+              : 'bg-white hover:bg-zinc-50 active:bg-zinc-100'
         } ${extraClass}`}
         style={{
           transform: rowOffset ? `translateX(${rowOffset * 0.6}px)` : undefined,
@@ -947,27 +1012,14 @@ export default function PlayerApp() {
         }}
       >
         {rowOffset > 20 && (
-          <div className="absolute left-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-full bg-emerald-500 text-black text-[10px] font-bold pointer-events-none">
+          <div className="absolute left-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-full bg-[#1DB954] text-black text-[10px] font-bold pointer-events-none z-10">
             Play Next
           </div>
         )}
-        {/* Left: # or Soundwave + Cover + Title */}
-        <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0 pr-3">
-          <div className="w-6 text-center text-xs font-mono shrink-0">
-            {isCurrent && isPlaying ? (
-              <div className="flex items-end justify-center gap-[2px] h-4">
-                <span className={`w-1 rounded-full h-2 animate-[wave_0.8s_ease-in-out_infinite] ${isDark ? 'bg-white' : 'bg-black'}`} />
-                <span className={`w-1 rounded-full h-4 animate-[wave_1.2s_ease-in-out_infinite_0.2s] ${isDark ? 'bg-zinc-300' : 'bg-zinc-700'}`} />
-                <span className={`w-1 rounded-full h-3 animate-[wave_0.9s_ease-in-out_infinite_0.4s] ${isDark ? 'bg-zinc-400' : 'bg-zinc-500'}`} />
-              </div>
-            ) : (
-              <span className={`group-hover:hidden ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}>{idx + 1}</span>
-            )}
-            <Play className={`w-4 h-4 hidden group-hover:block mx-auto ${isDark ? 'text-white fill-white' : 'text-black fill-black'}`} />
-          </div>
-
-          <div className={`w-11 h-11 sm:w-12 sm:h-12 rounded-xl overflow-hidden shrink-0 border shadow-sm ${
-            isDark ? 'border-zinc-800 bg-zinc-950' : 'border-zinc-200 bg-zinc-100'
+        {/* Left: 52x52 Cover + Expanded Title & Artist */}
+        <div className="flex items-center gap-3 flex-1 min-w-0 pr-2">
+          <div className={`relative w-[52px] h-[52px] rounded-[6px] overflow-hidden shrink-0 ${
+            isDark ? 'bg-zinc-900' : 'bg-zinc-100'
           }`}>
             <img
               src={getHighResThumbnail(track.cover, track.id)}
@@ -976,21 +1028,31 @@ export default function PlayerApp() {
               className="w-full h-full object-cover"
               loading="lazy"
             />
+            {isCurrent && isPlaying && (
+              <div className="absolute inset-0 bg-black/45 flex items-end justify-center gap-[2.5px] pb-2 pointer-events-none">
+                <span className="w-[3px] h-2.5 bg-[#1DB954] rounded-full animate-eq-1" />
+                <span className="w-[3px] h-4 bg-[#1DB954] rounded-full animate-eq-2" />
+                <span className="w-[3px] h-3 bg-[#1DB954] rounded-full animate-eq-3" />
+              </div>
+            )}
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <h4 className={`text-xs sm:text-sm font-bold truncate ${
-                isCurrent 
-                  ? isDark ? 'text-white font-extrabold' : 'text-black font-extrabold'
-                  : isDark ? 'text-zinc-200 group-hover:text-white' : 'text-zinc-800 group-hover:text-black'
+            <div className="flex items-center gap-1.5">
+              {isCurrent && (
+                <span className="w-2 h-2 rounded-full bg-[#1DB954] shrink-0 animate-pulse" />
+              )}
+              <h4 className={`text-[15px] sm:text-base font-semibold leading-snug truncate ${
+                isCurrent
+                  ? 'text-[#1DB954]'
+                  : isDark ? 'text-white' : 'text-zinc-950'
               }`}>
                 {track.title}
               </h4>
+            </div>
+            <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
               {isOffline && (
-                <span className={`shrink-0 text-[9px] font-bold px-1.5 py-0.2 rounded border ${
-                  isDark ? 'bg-zinc-800 text-zinc-300 border-zinc-700' : 'bg-zinc-200 text-zinc-700 border-zinc-300'
-                }`}>
+                <span className="shrink-0 text-[9px] font-bold px-1.5 py-0.2 rounded bg-[#1DB954]/15 text-[#1DB954] border border-[#1DB954]/30">
                   SAVED
                 </span>
               )}
@@ -1001,53 +1063,59 @@ export default function PlayerApp() {
                   LOCAL
                 </span>
               )}
+              <p className={`text-[13px] truncate ${
+                isDark ? 'text-[#B3B3B3]' : 'text-zinc-500'
+              }`}>
+                {track.artist}
+              </p>
             </div>
-            <p className={`text-[11px] sm:text-xs truncate mt-0.5 ${
-              isDark ? 'text-zinc-400' : 'text-zinc-500'
-            }`}>
-              {track.artist}
-            </p>
           </div>
         </div>
 
         {/* Middle: Album Name */}
         <div className={`hidden md:block w-1/4 text-xs truncate pr-4 ${
-          isDark ? 'text-zinc-400' : 'text-zinc-500'
+          isDark ? 'text-[#B3B3B3]' : 'text-zinc-500'
         }`}>
           {track.album || 'Masakali'}
         </div>
 
-        {/* Actions */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        {/* Actions: Heart (20px) & 3-Dot (20px) spaced 12px apart */}
+        <div className="flex items-center gap-3 shrink-0">
 
-          {/* Like Heart (44px touch target) */}
+          {/* Like Heart */}
           <button
             onClick={(e) => {
               e.stopPropagation();
               toggleLike(track.id);
             }}
-            className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'}`}
+            className="p-1.5 rounded-full flex items-center justify-center transition-transform active:scale-110"
             title="Like"
           >
             <Heart
-              className={`w-4 h-4 ${isTrackLiked ? 'fill-rose-500 text-rose-500' : 'opacity-60 hover:opacity-100'}`}
+              className={`w-5 h-5 ${
+                isTrackLiked
+                  ? 'fill-[#1DB954] text-[#1DB954]'
+                  : isDark ? 'text-[#B3B3B3] hover:text-white' : 'text-zinc-500 hover:text-black'
+              }`}
             />
           </button>
 
-          {/* 3-Dot Options Menu (44px touch target) */}
+          {/* 3-Dot Options Menu */}
           <button
             onClick={(e) => {
               e.stopPropagation();
               setActionTrack(track);
             }}
-            className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'}`}
+            className={`p-1.5 rounded-full flex items-center justify-center transition-colors ${
+              isDark ? 'text-[#B3B3B3] hover:text-white' : 'text-zinc-500 hover:text-black'
+            }`}
             title="More Options"
           >
-            <MoreVertical className="w-4 h-4" />
+            <MoreVertical className="w-5 h-5" />
           </button>
 
           <span className={`text-xs font-mono w-10 text-right hidden sm:inline ${
-            isDark ? 'text-zinc-400' : 'text-zinc-500'
+            isDark ? 'text-[#B3B3B3]' : 'text-zinc-500'
           }`}>
             {track.durationFormatted}
           </span>
@@ -1754,26 +1822,124 @@ export default function PlayerApp() {
               {/* Live Search Results */}
               {searchQuery.trim().length > 0 ? (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <h3 className={`text-sm font-bold uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                      Results for "{searchQuery}" ({searchResults.length})
+                      Results for "{searchQuery}" ({filteredSearchResults.length})
                     </h3>
                   </div>
 
-                  {searchResults.length === 0 && !isSearching ? (
+                  {/* Multi-Category Filter Chips */}
+                  {uniqueSearchResults.length > 0 && (
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                      {[
+                        { id: 'all', label: 'All' },
+                        { id: 'songs', label: 'Songs' },
+                        ...(searchArtists.length > 0 ? [{ id: 'artists', label: `Artists (${searchArtists.length})` }] : []),
+                        ...(searchAlbums.length > 0 ? [{ id: 'albums', label: `Albums (${searchAlbums.length})` }] : []),
+                        { id: 'remixes', label: 'Lo-Fi & Remixes' }
+                      ].map((cat) => (
+                        <button
+                          key={cat.id}
+                          onClick={() => setSearchCategory(cat.id)}
+                          className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all ${
+                            searchCategory === cat.id
+                              ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+                              : isDark ? 'bg-zinc-900/70 text-zinc-300 border-white/10 hover:bg-zinc-800' : 'bg-zinc-100 text-zinc-700 border-zinc-200 hover:bg-zinc-200'
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Matching Artists Strip */}
+                  {(searchCategory === 'all' || searchCategory === 'artists') && searchArtists.length > 0 && (
+                    <div className="flex items-center gap-3 overflow-x-auto pb-1 scrollbar-none">
+                      {searchArtists.map((art, idx) => (
+                        <button
+                          key={`s-art-${art.name}-${idx}`}
+                          onClick={() => setSearchQuery(`${art.name} songs`)}
+                          className={`shrink-0 flex items-center gap-2.5 pr-3.5 pl-1.5 py-1.5 rounded-full border transition-all ${
+                            isDark ? 'bg-zinc-900/80 border-white/10 hover:bg-zinc-800 text-white' : 'bg-zinc-50 border-zinc-200 hover:bg-zinc-100 text-zinc-950'
+                          }`}
+                        >
+                          <img
+                            src={getHighResThumbnail(art.image, art.sampleTrackId)}
+                            alt={art.name}
+                            onError={handleCoverImageError}
+                            className="w-8 h-8 rounded-full object-cover shrink-0"
+                          />
+                          <div className="text-left">
+                            <div className="text-xs font-bold truncate max-w-[120px]">{art.name}</div>
+                            <div className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>Artist</div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Matching Albums Strip */}
+                  {searchCategory === 'albums' && searchAlbums.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {searchAlbums.map((alb, idx) => (
+                        <button
+                          key={`s-alb-${alb.name}-${idx}`}
+                          onClick={() => setSearchQuery(`${alb.name} ${alb.artist}`)}
+                          className={`p-2.5 rounded-2xl border text-left transition-all flex items-center gap-2.5 ${
+                            isDark ? 'bg-zinc-900/70 border-white/10 hover:bg-zinc-800 text-white' : 'bg-white border-zinc-200 hover:bg-zinc-50 text-zinc-950'
+                          }`}
+                        >
+                          <img
+                            src={getHighResThumbnail(alb.cover, alb.sampleTrackId)}
+                            alt={alb.name}
+                            onError={handleCoverImageError}
+                            className="w-11 h-11 rounded-xl object-cover shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold truncate">{alb.name}</div>
+                            <div className={`text-[10px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>{alb.artist}</div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {filteredSearchResults.length === 0 && !isSearching ? (
                     <div className={`p-12 text-center rounded-2xl border space-y-2 ${
                       isDark ? 'bg-zinc-900/40 border-zinc-800' : 'bg-zinc-50 border-zinc-200'
                     }`}>
                       <Music className={`w-8 h-8 mx-auto ${isDark ? 'text-zinc-600' : 'text-zinc-400'}`} />
                       <h4 className={`text-sm font-bold ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>No tracks found</h4>
-                      <p className={`text-xs ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}>Try a different spelling or search for an artist</p>
+                      <p className={`text-xs ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}>Try a different spelling, switch category, or search for an artist</p>
                     </div>
-                  ) : (
-                    <div className={`rounded-2xl border overflow-hidden divide-y ${
-                      isDark ? 'bg-zinc-950/80 border-zinc-800 divide-zinc-850' : 'bg-white border-zinc-200 divide-zinc-100 shadow-sm'
-                    }`}>
-                      {uniqueSearchResults.map((t, idx) => renderTrackItem(t, idx, '', 'search-res'))}
-                    </div>
+                  ) : searchCategory !== 'artists' && searchCategory !== 'albums' && (
+                    <>
+                      <div className={`-mx-4 sm:mx-0 overflow-hidden ${
+                        isDark ? 'bg-[#121212]' : 'bg-white'
+                      }`}>
+                        {filteredSearchResults.map((t, idx) => renderTrackItem(t, idx, '', 'search-res'))}
+                      </div>
+
+                      {/* Infinite Scroll Sentinel & Pagination Shimmer (80px+ bottom clearance for mini-player) */}
+                      <div ref={searchLoadMoreRef} className="py-2 pb-24">
+                        {isLoadingMoreSearch && (
+                          <div className={`rounded-2xl border overflow-hidden divide-y ${
+                            isDark ? 'bg-zinc-950/60 border-white/5 divide-white/5' : 'bg-white border-zinc-200 divide-zinc-100'
+                          }`}>
+                            {[0, 1, 2].map((i) => (
+                              <div key={`more-skel-${i}`} className="flex items-center gap-3.5 px-3.5 py-3 animate-pulse">
+                                <div className={`w-12 h-12 rounded-xl shrink-0 ${isDark ? 'bg-zinc-800' : 'bg-zinc-200'}`} />
+                                <div className="flex-1 space-y-2">
+                                  <div className={`h-3.5 w-1/2 rounded ${isDark ? 'bg-zinc-800' : 'bg-zinc-200'}`} />
+                                  <div className={`h-3 w-1/3 rounded ${isDark ? 'bg-zinc-800/70' : 'bg-zinc-200/70'}`} />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </>
                   )}
                 </div>
               ) : (

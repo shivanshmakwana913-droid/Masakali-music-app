@@ -613,6 +613,30 @@ export function useAudioEngine(initialTracks = []) {
         audioRef.current.setAttribute('playsinline', 'true');
         audioRef.current.setAttribute('webkit-playsinline', 'true');
         audioRef.current.preload = 'auto';
+
+        // CRITICAL CORS FIX: If <audio> was loaded without crossOrigin="anonymous",
+        // attaching createMediaElementSource() will silence output unless reloaded with CORS enabled.
+        if (
+          audioRef.current.src &&
+          !audioRef.current.src.startsWith('blob:') &&
+          !audioRef.current.hasAttribute('crossorigin')
+        ) {
+          const resumeAt = audioRef.current.currentTime || 0;
+          const wasPlaying = !audioRef.current.paused || isPlayingRef.current;
+          let corsSrc = audioRef.current.src;
+          if (corsSrc.includes('/api/stream/') && !corsSrc.includes('proxy=1')) {
+            corsSrc += (corsSrc.includes('?') ? '&' : '?') + 'proxy=1';
+          }
+          audioRef.current.crossOrigin = 'anonymous';
+          audioRef.current.src = corsSrc;
+          audioRef.current.load();
+          if (resumeAt > 0.5) {
+            try { audioRef.current.currentTime = resumeAt; } catch (_) {}
+          }
+          if (wasPlaying) {
+            audioRef.current.play().catch(() => {});
+          }
+        }
       }
 
       // AudioContext state keeper: immediately resume if mobile OS attempts to suspend during playback
@@ -755,7 +779,7 @@ export function useAudioEngine(initialTracks = []) {
       vocalCutFilter.connect(bassCompFilter);
       bassCompFilter.connect(karaokeGain);
 
-      // Connect both paths into spatial panner and delay effects -> DynamicsCompressor -> MasterGain -> Analyser
+      // Connect both paths into spatial panner and delay effects -> Safety Limiter/Compressor -> MasterGain -> Analyser
       const compressor = ctx.createDynamicsCompressor();
       if (isVolumeLeveler) {
         compressor.threshold.value = -24;
@@ -764,8 +788,12 @@ export function useAudioEngine(initialTracks = []) {
         compressor.attack.value = 0.003;
         compressor.release.value = 0.25;
       } else {
-        compressor.threshold.value = 0;
-        compressor.ratio.value = 1;
+        // Safety limiter prevents +10dB Bass Boost from clipping > 0dBFS or triggering hardware auto-mute
+        compressor.threshold.value = -3;
+        compressor.knee.value = 6;
+        compressor.ratio.value = 12;
+        compressor.attack.value = 0.002;
+        compressor.release.value = 0.15;
       }
       compressorRef.current = compressor;
 
@@ -792,6 +820,9 @@ export function useAudioEngine(initialTracks = []) {
       masterGain.connect(analyser);
       analyser.connect(ctx.destination);
 
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
       isWebAudioInitializedRef.current = true;
     } catch (error) {
       console.warn('Web Audio initialization fallback:', error);
@@ -980,17 +1011,17 @@ export function useAudioEngine(initialTracks = []) {
       setQueue([]);
       const seq = ++radioFetchSeqRef.current;
 
-      fetchZeroCostRecommendations(track, playedHistoryIdsRef.current, 10)
+      fetchZeroCostRecommendations(track, playedHistoryIdsRef.current, 15)
         .then((rlList) => {
           if (radioFetchSeqRef.current !== seq) return;
           const baseList = (Array.isArray(rlList) && rlList.length > 0)
             ? rlList
-            : scoreAndRankCandidates(getShuffledOfflineFallback(track.id), track, playedHistoryIdsRef.current, 10);
+            : scoreAndRankCandidates(getShuffledOfflineFallback(track.id), track, playedHistoryIdsRef.current, 15);
           if (!baseList || baseList.length === 0) return;
 
           const tagged = baseList
             .filter((t) => t && t.id && t.id !== track.id)
-            .slice(0, 10)
+            .slice(0, 15)
             .map((t) => ({ ...t, isAutoRadio: true }));
           setQueue(tagged);
 
@@ -1148,13 +1179,22 @@ export function useAudioEngine(initialTracks = []) {
           targetAudioUrl = `${API_BASE.replace(/\/api\/?$/, '')}${targetAudioUrl}`;
         }
       }
-      // If it's our backend stream endpoint, append title & artist query parameters for robust fallback
+      // If it's our backend stream endpoint, append title, artist, and adaptive low-data quality flag on slow networks
       if (targetAudioUrl && targetAudioUrl.includes('/api/stream/')) {
         if (track.title && !targetAudioUrl.includes('title=')) {
           targetAudioUrl += (targetAudioUrl.includes('?') ? '&' : '?') + `title=${encodeURIComponent(track.title)}`;
         }
         if (track.artist && !targetAudioUrl.includes('artist=')) {
           targetAudioUrl += (targetAudioUrl.includes('?') ? '&' : '?') + `artist=${encodeURIComponent(track.artist)}`;
+        }
+        const conn = typeof navigator !== 'undefined' ? navigator.connection : null;
+        const isSlowNet = Boolean(
+          conn?.saveData ||
+          /^(slow-2g|2g|3g)$/i.test(conn?.effectiveType || '') ||
+          (typeof conn?.downlink === 'number' && conn.downlink > 0 && conn.downlink < 1.5)
+        );
+        if (isSlowNet && !targetAudioUrl.includes('quality=')) {
+          targetAudioUrl += (targetAudioUrl.includes('?') ? '&' : '?') + 'quality=low';
         }
       }
 
@@ -1251,7 +1291,7 @@ export function useAudioEngine(initialTracks = []) {
   const buildSmartMix = useCallback(async (baseTrack) => {
     try {
       const queueIds = queue.map((q) => q.id);
-      const ranked = await fetchZeroCostRecommendations(baseTrack, [...playedHistoryIdsRef.current, ...queueIds], 12);
+      const ranked = await fetchZeroCostRecommendations(baseTrack, [...playedHistoryIdsRef.current, ...queueIds], 15);
       if (Array.isArray(ranked) && ranked.length > 0) {
         return ranked;
       }
@@ -1295,11 +1335,11 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [autoPlayRadio, currentTrack, queue, buildSmartMix, getShuffledOfflineFallback]);
 
-  // Next Track with Smart Auto-Mix Support & Real-Time Early-Skip Reinforcement (< 15s)
+  // Next Track with Smart Auto-Mix Support & Real-Time Early-Skip Reinforcement (< 10s)
   const handleNextTrack = useCallback(async () => {
-    // Record behavioral penalty (-25 artist / -15 mood tags) if user skips before 15 seconds
+    // Record behavioral penalty (-25 artist / -15 mood tags) if user skips before 10 seconds
     let didEarlySkip = false;
-    if (currentTrack && currentTime > 0.5 && currentTime < 15) {
+    if (currentTrack && currentTime > 0.5 && currentTime < 10) {
       recordEarlySkip(currentTrack, currentTime);
       didEarlySkip = recordSessionSkip(currentTrack, currentTime);
     }
@@ -2132,6 +2172,11 @@ export function useAudioEngine(initialTracks = []) {
 
     const actionHandlers = [
       ['play', () => {
+        shouldAutoPlayRef.current = true;
+        if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
+          try { ytPlayerRef.current.playVideo(); setIsPlaying(true); } catch (_) {}
+          return;
+        }
         if (audioRef.current && audioRef.current.paused) {
           if (audioCtxRef.current?.state === 'suspended') {
             audioCtxRef.current.resume().catch(() => {});
@@ -2140,6 +2185,11 @@ export function useAudioEngine(initialTracks = []) {
         }
       }],
       ['pause', () => {
+        shouldAutoPlayRef.current = false;
+        if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
+          try { ytPlayerRef.current.pauseVideo(); setIsPlaying(false); } catch (_) {}
+          return;
+        }
         if (audioRef.current && !audioRef.current.paused) {
           audioRef.current.pause();
           setIsPlaying(false);
@@ -2154,23 +2204,28 @@ export function useAudioEngine(initialTracks = []) {
       }],
       ['seekbackward', (details) => {
         const offset = details.seekOffset || 10;
-        if (audioRef.current) {
-          seek(Math.max(0, audioRef.current.currentTime - offset));
-        }
+        const cur = activeEngineModeRef.current === 'youtube'
+          ? (ytPlayerRef.current?.getCurrentTime?.() || currentTime)
+          : (audioRef.current?.currentTime || currentTime);
+        seek(Math.max(0, cur - offset));
       }],
       ['seekforward', (details) => {
         const offset = details.seekOffset || 10;
-        if (audioRef.current) {
-          const effDur = audioRef.current.duration || 180;
-          seek(Math.min(effDur, audioRef.current.currentTime + offset));
-        }
+        const cur = activeEngineModeRef.current === 'youtube'
+          ? (ytPlayerRef.current?.getCurrentTime?.() || currentTime)
+          : (audioRef.current?.currentTime || currentTime);
+        const effDur = (duration && Number.isFinite(duration) && duration > 0) ? duration : 180;
+        seek(Math.min(effDur, cur + offset));
       }],
       ['stop', () => {
-        if (audioRef.current) {
+        shouldAutoPlayRef.current = false;
+        if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
+          try { ytPlayerRef.current.stopVideo(); } catch (_) {}
+        } else if (audioRef.current) {
           audioRef.current.pause();
           audioRef.current.currentTime = 0;
-          setIsPlaying(false);
         }
+        setIsPlaying(false);
       }]
     ];
 
@@ -2200,6 +2255,9 @@ export function useAudioEngine(initialTracks = []) {
     setActivePreset('Custom');
 
     if (biquadFiltersRef.current[bandIndex] && audioCtxRef.current) {
+      if (audioCtxRef.current.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {});
+      }
       biquadFiltersRef.current[bandIndex].gain.setTargetAtTime(
         clampedGain,
         audioCtxRef.current.currentTime,
@@ -2215,10 +2273,14 @@ export function useAudioEngine(initialTracks = []) {
     setEqGains(preset);
     setActivePreset(presetName);
 
+    if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+      audioCtxRef.current.resume().catch(() => {});
+    }
     preset.forEach((gain, i) => {
+      const clamped = Math.max(-12, Math.min(12, Number(gain) || 0));
       if (biquadFiltersRef.current[i] && audioCtxRef.current) {
         biquadFiltersRef.current[i].gain.setTargetAtTime(
-          gain,
+          clamped,
           audioCtxRef.current.currentTime,
           0.02
         );

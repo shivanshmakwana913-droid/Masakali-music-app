@@ -221,28 +221,56 @@ export async function wakeUpBackend(onWakingChange) {
   return status;
 }
 
+const searchLruCache = new Map();
+const MAX_SEARCH_CACHE_ENTRIES = 50;
+
 /**
- * Search real tracks via YouTube Music backend
+ * Search real tracks with session LRU cache, pagination, and multi-category results
  */
-export async function searchMusic(query, bustCache = false) {
+export async function searchMusic(query, bustCache = false, page = 1, limit = 30) {
   if (!query || !query.trim()) {
-    return { tracks: [], correctedQuery: null, isRealBackend: false };
+    return { tracks: [], artists: [], albums: [], hasMore: false, correctedQuery: null, matchedFromLyrics: false, lyricMatchInfo: null, isRealBackend: false };
   }
+
+  const cleanQ = query.trim();
+  const safePage = Math.max(1, Number(page) || 1);
+  const cacheKey = `${cleanQ.toLowerCase()}::p${safePage}`;
+
+  if (!bustCache && searchLruCache.has(cacheKey)) {
+    const hit = searchLruCache.get(cacheKey);
+    // Refresh LRU order
+    searchLruCache.delete(cacheKey);
+    searchLruCache.set(cacheKey, hit);
+    return hit;
+  }
+
+  const saveSearchCache = (payload) => {
+    if (!payload || !Array.isArray(payload.tracks) || payload.tracks.length === 0) return payload;
+    if (searchLruCache.size >= MAX_SEARCH_CACHE_ENTRIES) {
+      const oldest = searchLruCache.keys().next().value;
+      searchLruCache.delete(oldest);
+    }
+    searchLruCache.set(cacheKey, payload);
+    return payload;
+  };
 
   try {
     const cacheSuffix = bustCache ? `&_t=${Date.now()}` : '';
-    const res = await fetchWithTimeout(`${API_BASE}/search?q=${encodeURIComponent(query)}${cacheSuffix}`, {}, 15000);
+    const res = await fetchWithTimeout(`${API_BASE}/search?q=${encodeURIComponent(cleanQ)}&page=${safePage}&limit=${limit}${cacheSuffix}`, {}, 15000);
 
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data.tracks) && data.tracks.length > 0) {
-        return { 
+        return saveSearchCache({ 
           tracks: data.tracks.map(t => ({ ...t, cover: getHighResThumbnail(t.cover, t.id) })), 
+          artists: Array.isArray(data.artists) ? data.artists : [],
+          albums: Array.isArray(data.albums) ? data.albums : [],
+          hasMore: Boolean(data.hasMore),
           correctedQuery: data.correctedQuery || null,
           matchedFromLyrics: Boolean(data.matchedFromLyrics),
           lyricMatchInfo: data.lyricMatchInfo || null,
           isRealBackend: true 
-        };
+        });
       }
     }
   } catch (err) {
@@ -273,14 +301,14 @@ export async function searchMusic(query, bustCache = false) {
       fetch(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(effectiveQ)}&app_name=Masakali`, {
         signal: AbortSignal.timeout(4000)
       }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(effectiveQ)}&media=music&limit=10`, {
+      fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(effectiveQ)}&media=music&limit=25`, {
         signal: AbortSignal.timeout(4000)
       }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
     ]);
 
     const fallbackTracks = [];
     if (audiusRes.status === 'fulfilled' && Array.isArray(audiusRes.value?.data)) {
-      for (const a of audiusRes.value.data.slice(0, 8)) {
+      for (const a of audiusRes.value.data.slice(0, 20)) {
         if (!a?.id || !a?.title) continue;
         fallbackTracks.push({
           id: `audius_${a.id}`,
@@ -291,12 +319,13 @@ export async function searchMusic(query, bustCache = false) {
           cover: a.artwork?.['480x480'] || a.artwork?.['150x150'] || '/logo.png',
           audioUrl: `https://discoveryprovider.audius.co/v1/tracks/${a.id}/stream?app_name=Masakali`,
           source: 'audius',
+          versionType: 'original',
           tags: ['Audius']
         });
       }
     }
     if (itunesRes.status === 'fulfilled' && Array.isArray(itunesRes.value?.results)) {
-      for (const it of itunesRes.value.results.slice(0, 8)) {
+      for (const it of itunesRes.value.results.slice(0, 20)) {
         if (!it?.trackId || !it?.trackName || !it?.previewUrl) continue;
         fallbackTracks.push({
           id: `itunes_${it.trackId}`,
@@ -307,23 +336,27 @@ export async function searchMusic(query, bustCache = false) {
           cover: (it.artworkUrl100 || '').replace('100x100bb', '600x600bb') || '/logo.png',
           audioUrl: it.previewUrl,
           source: 'itunes',
+          versionType: 'original',
           tags: ['Preview']
         });
       }
     }
 
     if (fallbackTracks.length > 0) {
-      return {
+      return saveSearchCache({
         tracks: fallbackTracks,
+        artists: [],
+        albums: [],
+        hasMore: false,
         correctedQuery: matchedFromLyrics ? effectiveQ : null,
         matchedFromLyrics,
         lyricMatchInfo,
         isRealBackend: false
-      };
+      });
     }
   } catch (_) {}
 
-  return { tracks: [], correctedQuery: null, matchedFromLyrics: false, lyricMatchInfo: null, isRealBackend: false };
+  return { tracks: [], artists: [], albums: [], hasMore: false, correctedQuery: null, matchedFromLyrics: false, lyricMatchInfo: null, isRealBackend: false };
 }
 
 /**

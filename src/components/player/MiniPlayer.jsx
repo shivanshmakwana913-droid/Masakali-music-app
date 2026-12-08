@@ -138,26 +138,26 @@ export default function MiniPlayer({
     <>
       <footer
         {...capsuleSwipeHandlers}
-        className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[66px] md:h-[74px] backdrop-blur-xl rounded-2xl border px-3 sm:px-5 items-center justify-between select-none shadow-xl overflow-hidden transition-all duration-200 ${
+        className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[58px] md:h-[64px] backdrop-blur-xl rounded-[8px] border px-3 sm:px-4 items-center justify-between select-none shadow-2xl overflow-hidden transition-all duration-200 ${
           isDark
-            ? 'bg-zinc-900/85 border-white/10 text-white shadow-black/60'
-            : 'bg-white/90 border-zinc-200/90 text-zinc-950 shadow-zinc-300/60'
+            ? 'bg-[#282828]/95 border-white/10 text-white shadow-black/70'
+            : 'bg-white/95 border-zinc-200/90 text-zinc-950 shadow-zinc-300/60'
         }`}
       >
-        {/* Subtle Mobile Progress Line along bottom edge of floating capsule */}
-        <div className="md:hidden absolute bottom-0 left-0 right-0 h-[2.5px] bg-white/10 pointer-events-none">
+        {/* Thin 2px Progress Bar flush along bottom edge */}
+        <div className="md:hidden absolute bottom-0 left-0 right-0 h-[2px] bg-white/15 pointer-events-none">
           <div
             className={`h-full transition-all duration-150 ${isDark ? 'bg-white' : 'bg-black'}`}
             style={{ width: `${displayPercent}%` }}
           />
         </div>
 
-        {/* 1. Left: Track Cover with Live Equalizer Bars + Info */}
-        <div className="flex items-center gap-3 flex-1 md:flex-none md:w-1/4 min-w-0 md:min-w-[220px]">
+        {/* 1. Left: 40x40 Track Cover + Info */}
+        <div className="flex items-center gap-2.5 flex-1 md:flex-none md:w-1/4 min-w-0 md:min-w-[220px]">
           <div
             onClick={onOpenFullScreen}
-            className={`relative w-11 h-11 md:w-12 md:h-12 rounded-xl overflow-hidden shrink-0 border cursor-pointer group flex items-center justify-center shadow-md ${
-              isDark ? 'bg-black border-white/10' : 'bg-zinc-100 border-zinc-200'
+            className={`relative w-10 h-10 rounded-[6px] overflow-hidden shrink-0 cursor-pointer group flex items-center justify-center shadow-sm ${
+              isDark ? 'bg-black' : 'bg-zinc-100'
             }`}
             title="Open Full-Screen Player"
           >
@@ -249,36 +249,36 @@ export default function MiniPlayer({
           </div>
         </div>
 
-        {/* Mobile Quick Controls: Heart + Play/Pause + Next (44px+ touch targets) */}
-        <div className="flex md:hidden items-center gap-0.5 shrink-0 pl-1">
+        {/* Mobile Quick Controls: Heart + Clean White Play/Pause + Next */}
+        <div className="flex md:hidden items-center gap-1 shrink-0 pl-1">
           <button
             onClick={() => {
               triggerHaptic(10);
               if (currentTrack) onToggleLike(currentTrack.id);
             }}
-            className={`w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-125 ${isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-100'}`}
+            className="w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-110"
             title={isLiked ? 'Unlike' : 'Like'}
           >
             <Heart
-              className={`w-4.5 h-4.5 ${
-                isLiked ? 'fill-rose-500 text-rose-500' : isDark ? 'text-zinc-400' : 'text-zinc-500'
+              className={`w-5 h-5 ${
+                isLiked ? 'fill-[#1DB954] text-[#1DB954]' : isDark ? 'text-[#B3B3B3]' : 'text-zinc-500'
               }`}
             />
           </button>
 
           <button
             onClick={togglePlay}
-            className={`w-11 h-11 rounded-full flex items-center justify-center active:scale-90 transition-all shadow-md ${
-              isDark ? 'bg-white text-black' : 'bg-black text-white'
+            className={`w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-transform ${
+              isDark ? 'text-white' : 'text-black'
             }`}
             title={isPlaying ? 'Pause' : 'Play'}
           >
             {isBuffering && isPlaying ? (
-              <Loader2 className={`w-4.5 h-4.5 animate-spin ${isDark ? 'text-black' : 'text-white'}`} />
+              <Loader2 className="w-5 h-5 animate-spin" />
             ) : isPlaying ? (
-              <Pause className={`w-4.5 h-4.5 ${isDark ? 'fill-black' : 'fill-white'}`} />
+              <Pause className="w-6 h-6 fill-current" />
             ) : (
-              <Play className={`w-4.5 h-4.5 translate-x-0.5 ${isDark ? 'fill-black' : 'fill-white'}`} />
+              <Play className="w-6 h-6 fill-current translate-x-0.5" />
             )}
           </button>
 
@@ -287,10 +287,10 @@ export default function MiniPlayer({
               triggerHaptic(10);
               nextTrack();
             }}
-            className={`w-11 h-11 rounded-full flex items-center justify-center active:scale-90 transition-transform ${isDark ? 'text-zinc-200' : 'text-zinc-700'}`}
+            className={`w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-transform ${isDark ? 'text-[#B3B3B3] hover:text-white' : 'text-zinc-700'}`}
             title="Next Track"
           >
-            <SkipForward className="w-4.5 h-4.5" />
+            <SkipForward className="w-5 h-5" />
           </button>
         </div>
 

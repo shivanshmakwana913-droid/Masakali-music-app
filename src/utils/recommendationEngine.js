@@ -45,6 +45,7 @@ function safeLoadSession() {
         return {
           playedHistory: Array.isArray(parsed.playedHistory) ? parsed.playedHistory.slice(-MAX_PLAYED_HISTORY) : [],
           playedCoreTitles: Array.isArray(parsed.playedCoreTitles) ? parsed.playedCoreTitles.slice(-MAX_PLAYED_HISTORY) : [],
+          recentArtists: Array.isArray(parsed.recentArtists) ? parsed.recentArtists.slice(-20) : [],
           skippedSongs: Array.isArray(parsed.skippedSongs) ? parsed.skippedSongs.slice(-60) : [],
           artistWeights: parsed.artistWeights && typeof parsed.artistWeights === 'object' ? parsed.artistWeights : {},
           tagWeights: parsed.tagWeights && typeof parsed.tagWeights === 'object' ? parsed.tagWeights : {}
@@ -55,6 +56,7 @@ function safeLoadSession() {
   return {
     playedHistory: [],
     playedCoreTitles: [],
+    recentArtists: [],
     skippedSongs: [],
     artistWeights: {},
     tagWeights: {}
@@ -66,6 +68,7 @@ function safeSaveSession(state) {
     sessionStorage.setItem(RL_SESSION_KEY, JSON.stringify({
       playedHistory: (state.playedHistory || []).slice(-MAX_PLAYED_HISTORY),
       playedCoreTitles: (state.playedCoreTitles || []).slice(-MAX_PLAYED_HISTORY),
+      recentArtists: (state.recentArtists || []).slice(-20),
       skippedSongs: (state.skippedSongs || []).slice(-60),
       artistWeights: state.artistWeights || {},
       tagWeights: state.tagWeights || {}
@@ -171,14 +174,18 @@ export function recordSessionPlay(track) {
       core
     ].slice(-MAX_PLAYED_HISTORY);
   }
+  const primary = extractArtists(track.artist)[0];
+  if (primary) {
+    session.recentArtists = [...(session.recentArtists || []).filter((a) => a !== primary), primary].slice(-20);
+  }
   safeSaveSession(session);
 }
 
 /**
- * Early Skip Penalty (< 15s): penalize artist (-25 pts) and mood/genre tags (-15 pts).
+ * Early Skip Penalty (< 10s): down-rank artist (-25 pts) and mood/genre tags (-15 pts) for the session.
  */
 export function recordSessionSkip(track, elapsedSeconds) {
-  if (!track?.id || typeof elapsedSeconds !== 'number' || elapsedSeconds >= 15) return false;
+  if (!track?.id || typeof elapsedSeconds !== 'number' || elapsedSeconds >= 10) return false;
   const session = safeLoadSession();
   if (!session.skippedSongs.includes(track.id)) {
     session.skippedSongs.push(track.id);
@@ -263,51 +270,86 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
     const candArtists = extractArtists(cand.artist);
     const candTags = extractTrackTags(cand);
 
-    // 1. Same Artist & Collaboration Affinity (+50 same artist, +15 shared collab)
-    let artistScore = 0;
-    if (seedPrimary && candArtists.some((a) => a === seedPrimary || a.includes(seedPrimary) || seedPrimary.includes(a))) {
-      artistScore += 50;
-    } else if (candArtists.some((a) => seedArtists.slice(1).includes(a))) {
-      artistScore += 15;
-    }
-    if (tasteArtists.some((ta) => candArtists.some((ca) => ca.includes(ta) || ta.includes(ca)))) {
-      artistScore += 10;
+    // 1. 40% Co-occurrence / Native Related Tracks (YT UpNext / Saavn Suggestions / Same Album)
+    let relatedScore = 0;
+    const isNativeRelated = Boolean(cand.isNativeRelated || (cand.tags || []).some((t) => /upnext|suggestions|smart radio/i.test(String(t))));
+    if (isNativeRelated) relatedScore += 40;
+    else if (seedTrack?.album && cand.album && seedTrack.album !== 'Single' && String(seedTrack.album).toLowerCase() === String(cand.album).toLowerCase()) {
+      relatedScore += 30;
     }
 
-    // 2. Genre / Mood & Shared Vibe Tags (+30 same genre/mood, +15 per shared vibe tag)
+    // 2. 30% Mood, Tempo & Genre Match
     let vibeScore = 0;
     if (seedTrack?.genre && cand.genre && String(seedTrack.genre).toLowerCase() === String(cand.genre).toLowerCase()) {
-      vibeScore += 30;
+      vibeScore += 18;
     }
     if (seedTags.size > 0 && candTags.length > 0) {
       const overlap = candTags.filter((t) => seedTags.has(t)).length;
-      vibeScore += overlap * 15;
-    }
-    if (tasteLangs.includes(candScene)) {
-      vibeScore += 10;
+      vibeScore += Math.min(18, overlap * 10);
     }
 
-    // 3. Language & Regional Lock (+25 same language)
-    const langScore = candScene === seedScene ? 25 : 0;
+    // 3. 20% Trending / Popular Hits in the Same Language & Vibe
+    let langTrendingScore = candScene === seedScene ? 15 : 0;
+    if (tasteLangs.includes(candScene)) langTrendingScore += 5;
 
-    // 4. Real-Time Reinforcement Modifier (live session skip/like weights + persistent affinity)
+    // 4. 10% Same Artist / Collaborators (kept low so it never spams one singer)
+    let artistScore = 0;
+    if (seedPrimary && candArtists.some((a) => a === seedPrimary || a.includes(seedPrimary) || seedPrimary.includes(a))) {
+      artistScore += 10;
+    } else if (candArtists.some((a) => seedArtists.slice(1).includes(a))) {
+      artistScore += 8;
+    }
+    if (tasteArtists.some((ta) => candArtists.some((ca) => ca.includes(ta) || ta.includes(ca)))) {
+      artistScore += 5;
+    }
+
+    // 5. Real-Time Reinforcement Modifier (live session skip/like weights + persistent affinity)
     let rlScore = 0;
     for (const a of candArtists) {
       rlScore += Number(session.artistWeights[a] || 0);
-      rlScore += Math.min(15, Number(persistentAffinity[a] || 0));
+      rlScore += Math.min(10, Number(persistentAffinity[a] || 0));
     }
     for (const t of candTags) {
       rlScore += Number(session.tagWeights[t] || 0);
     }
 
-    // 5. +0 to +10 random variance so queues stay fresh
-    const jitter = Math.random() * 10;
-    const totalScore = artistScore + vibeScore + langScore + rlScore + jitter;
-    scored.push({ track: cand, score: totalScore });
+    const jitter = Math.random() * 8;
+    const totalScore = relatedScore + vibeScore + langTrendingScore + artistScore + rlScore + jitter;
+    scored.push({ track: cand, score: totalScore, primaryArtist: candArtists[0] || '' });
   }
 
   scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, limit).map((s) => s.track);
+
+  // Enforce strict anti-back-to-back singer & max 1 same-artist song per 4 tracks
+  const diverse = [];
+  const deferred = [];
+  let lastPrimary = seedPrimary;
+  let sinceSameArtist = 0;
+
+  for (const item of scored) {
+    const p = item.primaryArtist;
+    const isSeedArtist = Boolean(seedPrimary && p && (p === seedPrimary || p.includes(seedPrimary) || seedPrimary.includes(p)));
+    const isBackToBack = Boolean(lastPrimary && p && p === lastPrimary);
+
+    if (isBackToBack || (isSeedArtist && sinceSameArtist < 4)) {
+      deferred.push(item.track);
+      continue;
+    }
+    diverse.push(item.track);
+    lastPrimary = p;
+    sinceSameArtist = isSeedArtist ? 0 : sinceSameArtist + 1;
+    if (diverse.length >= limit) break;
+  }
+
+  for (const dt of deferred) {
+    if (diverse.length >= limit) break;
+    const p = extractArtists(dt.artist)[0] || '';
+    if (p && p === lastPrimary) continue;
+    diverse.push(dt);
+    lastPrimary = p;
+  }
+
+  return diverse;
 }
 
 /**
