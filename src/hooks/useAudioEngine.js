@@ -1092,11 +1092,7 @@ export function useAudioEngine(initialTracks = []) {
     const safeDirect = rawDirect && !/saavncdn\.com/i.test(rawDirect) ? rawDirect : null;
     const instantDirectUrl = isLocalBlob ? track.audioUrl : safeDirect;
 
-    // Route YouTube IDs without direct CDN URLs directly to the unblockable YouTube IFrame Engine
-    if (!instantDirectUrl && isYouTubeId(track.id)) {
-      playWithYouTubeIframe(track.id, resumeSec);
-      return;
-    }
+    // Prefer lightweight HTML5 <audio> stream (/api/stream/:id) first; YouTube IFrame is kept as fallback on error/stall
 
     // Stop YouTube IFrame player if switching to an HTML5 <audio> track
     activeEngineModeRef.current = 'html5';
@@ -1154,7 +1150,7 @@ export function useAudioEngine(initialTracks = []) {
         setIsBuffering(false);
         if (audioRef.current) audioRef.current.pause();
         showToast('Stream unavailable — tap Retry or pick another track');
-      }, 15000);
+      }, 8000);
 
       // Only attach crossOrigin="anonymous" when Web Audio DSP graph is active; direct hardware path avoids CDN CORS blocks
       if (isWebAudioInitializedRef.current && track.audioUrl && !track.audioUrl.startsWith('blob:')) {
@@ -1492,7 +1488,8 @@ export function useAudioEngine(initialTracks = []) {
 
     const handleTimeUpdate = () => {
       const nowMs = Date.now();
-      if (!document.hidden || nowMs - lastBgTimeUpdateRef.current >= 5000) {
+      const throttleMs = document.hidden ? 5000 : 250;
+      if (nowMs - lastBgTimeUpdateRef.current >= throttleMs) {
         lastBgTimeUpdateRef.current = nowMs;
         setCurrentTime(audio.currentTime);
       }
@@ -1620,7 +1617,7 @@ export function useAudioEngine(initialTracks = []) {
         setIsBuffering(false);
         if (audioRef.current) audioRef.current.pause();
         showToast('Stream unavailable — tap Retry or pick another track');
-      }, 15000);
+      }, 8000);
     };
     const clearStallRecovery = () => {
       if (stallWatchdogRef.current) {
@@ -1812,13 +1809,13 @@ export function useAudioEngine(initialTracks = []) {
     if (!isPlaying || !currentTrack?.id) return;
     let lastBgSaveAt = 0;
     const interval = setInterval(() => {
-      recordListeningSeconds(3);
+      recordListeningSeconds(5);
       const nowMs = Date.now();
-      if (!document.hidden || nowMs - lastBgSaveAt >= 5000) {
+      if (!document.hidden || nowMs - lastBgSaveAt >= 10000) {
         lastBgSaveAt = nowMs;
         saveSessionSnapshot();
       }
-    }, 3000);
+    }, 5000);
     return () => clearInterval(interval);
   }, [isPlaying, currentTrack?.id, saveSessionSnapshot]);
 

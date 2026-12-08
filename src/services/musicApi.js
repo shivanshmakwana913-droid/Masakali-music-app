@@ -360,7 +360,7 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
 }
 
 /**
- * Client-side direct backup stream resolver (saavn.dev -> Audius -> iTunes)
+ * Client-side direct backup stream resolver (Audius -> iTunes)
  * Used when /api/stream/:id fails so the exact same track retries before ever skipping.
  */
 export async function resolveClientBackupStream(track) {
@@ -369,19 +369,6 @@ export async function resolveClientBackupStream(track) {
 
   try {
     return await Promise.any([
-      fetch(`https://saavn.dev/api/search/songs?query=${encodeURIComponent(q)}&limit=1`, {
-        signal: AbortSignal.timeout(3500)
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => {
-          const s = j?.data?.results?.[0];
-          const best = Array.isArray(s?.downloadUrl)
-            ? (s.downloadUrl.find((d) => d.quality === '160kbps') || s.downloadUrl.find((d) => d.quality === '320kbps') || s.downloadUrl[s.downloadUrl.length - 1])
-            : null;
-          const url = best?.link || best?.url;
-          if (!url) throw new Error('No saavn.dev url');
-          return url;
-        }),
       fetch(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(q)}&app_name=Masakali`, {
         signal: AbortSignal.timeout(3500)
       })

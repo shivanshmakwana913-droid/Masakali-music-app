@@ -383,62 +383,7 @@ async function searchJioSaavn(query, req, page = 1, limit = 30) {
   const safePage = Math.max(1, Number(page) || 1);
   const safeLimit = Math.min(50, Math.max(10, Number(limit) || 30));
 
-  // 1. Primary: Community API mirrors (attach direct 320kbps/160kbps .mp4 downloadUrl immediately)
-  const communityMirrors = [
-    `https://saavn.dev/api/search/songs?query=${encodeURIComponent(query)}&page=${safePage}&limit=${safeLimit}`,
-    `https://jiosaavn-api-lemon.vercel.app/api/search/songs?query=${encodeURIComponent(query)}&page=${safePage}&limit=${safeLimit}`
-  ];
-  for (const cUrl of communityMirrors) {
-    try {
-      const cRes = await fetch(cUrl, { signal: AbortSignal.timeout(3000) });
-      if (cRes.ok) {
-        const cJson = await cRes.json();
-        const results = cJson.data?.results || cJson.data || [];
-        if (Array.isArray(results) && results.length > 0) {
-          const tracks = results.map(s => {
-            const trackId = `saavn_${s.id}`;
-            const title = cleanHtmlEntities(s.name || s.title || 'Untitled');
-            const artist = cleanHtmlEntities(s.primaryArtists || s.artists?.primary?.map(a => a.name).join(', ') || 'Various Artists');
-            const album = cleanHtmlEntities(s.album?.name || s.album || 'Single');
-            const duration = parseInt(s.duration, 10) || 180;
-            const cover = Array.isArray(s.image) ? (s.image[s.image.length - 1]?.link || s.image[s.image.length - 1]?.url || s.image[0]?.link) : (s.image || '');
-            let directAudioUrl = null;
-            if (Array.isArray(s.downloadUrl)) {
-              const best = s.downloadUrl.find(d => d.quality === '320kbps') || s.downloadUrl.find(d => d.quality === '160kbps') || s.downloadUrl[s.downloadUrl.length - 1];
-              directAudioUrl = best?.link || best?.url || null;
-            }
-
-            saavnMediaCache.set(trackId, {
-              directUrl: directAudioUrl,
-              title,
-              artist,
-              duration
-            });
-
-            return {
-              id: trackId,
-              title,
-              artist,
-              album,
-              duration,
-              durationFormatted: formatDuration(duration),
-              cover,
-              thumbnail: cover,
-              audioUrl: `${baseUrl}/api/stream/${trackId}?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`,
-              directAudioUrl,
-              source: 'jiosaavn',
-              genre: 'Song',
-              tags: ['Music', 'JioSaavn HQ'],
-              lyrics: []
-            };
-          });
-          if (tracks.length > 0) return tracks;
-        }
-      }
-    } catch (_) {}
-  }
-
-  // 2. Secondary: Official JioSaavn v4 API
+  // 1. Primary: Official JioSaavn v4 API (saavn.dev / jiosaavn-api-lemon are dead/404)
   try {
     const jioUrl = `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=${safeLimit}&p=${safePage}&q=${encodeURIComponent(query)}`;
     const res = await fetch(jioUrl, {
@@ -897,6 +842,13 @@ app.get('/api/search', async (req, res) => {
     }
   }
 
+  // Asynchronously pre-warm top 2 non-cached tracks so tapping search results starts instantly
+  for (const t of tracks.slice(0, 2)) {
+    if (t?.id && !t.directAudioUrl) {
+      getStreamFormat(t.id, `${t.title || ''} ${t.artist || ''}`.trim()).catch(() => {});
+    }
+  }
+
   // Return comprehensive paginated results (no artificial 25-track cap)
   res.json({
     query: cleanQuery,
@@ -1315,56 +1267,7 @@ app.get('/api/radio/:videoId', async (req, res) => {
         );
       }
 
-      // 2. Native JioSaavn Song Suggestions API for saavn_ IDs (Co-listening: 40% weight)
-      if (String(videoId).startsWith('saavn_')) {
-        const rawSaavnId = String(videoId).replace(/^saavn_/, '');
-        tasks.push(
-          fetch(`https://saavn.dev/api/songs/${encodeURIComponent(rawSaavnId)}/suggestions?limit=15`, {
-            signal: AbortSignal.timeout(3000)
-          })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((sJson) => {
-              const items = sJson?.data || [];
-              for (const s of items) {
-                const trackId = `saavn_${s.id}`;
-                const sTitle = cleanHtmlEntities(s.name || s.title || 'Untitled');
-                const sArtist = cleanHtmlEntities(s.primaryArtists || s.artists?.primary?.map((a) => a.name).join(', ') || 'Various Artists');
-                const sAlbum = cleanHtmlEntities(s.album?.name || s.album || 'Single');
-                const sDur = parseInt(s.duration, 10) || 180;
-                const sCover = Array.isArray(s.image) ? (s.image[s.image.length - 1]?.link || s.image[s.image.length - 1]?.url || s.image[0]?.link) : (s.image || '');
-                let directAudioUrl = null;
-                if (Array.isArray(s.downloadUrl)) {
-                  const best = s.downloadUrl.find((d) => d.quality === '160kbps') || s.downloadUrl.find((d) => d.quality === '320kbps') || s.downloadUrl[s.downloadUrl.length - 1];
-                  directAudioUrl = best?.link || best?.url || null;
-                }
-                saavnMediaCache.set(trackId, { directUrl: directAudioUrl, title: sTitle, artist: sArtist, duration: sDur });
-                candidates.push({
-                  track: {
-                    id: trackId,
-                    title: sTitle,
-                    artist: sArtist,
-                    album: sAlbum,
-                    duration: sDur,
-                    durationFormatted: formatDuration(sDur),
-                    cover: sCover,
-                    thumbnail: sCover,
-                    audioUrl: `${baseUrl}/api/stream/${trackId}?title=${encodeURIComponent(sTitle)}&artist=${encodeURIComponent(sArtist)}`,
-                    directAudioUrl,
-                    source: 'jiosaavn',
-                    genre: vibe.mood,
-                    isNativeRelated: true,
-                    tags: ['Smart Radio', vibe.mood, vibe.language, 'Saavn Suggestions'],
-                    lyrics: []
-                  },
-                  sourceBoost: 40
-                });
-              }
-            })
-            .catch(() => {})
-        );
-      }
-
-      // 3. Mood/Era/Language Trending Vibe Pool (NOT single-artist locked, avoids repeating one singer)
+      // 2. Mood/Era/Language Trending Vibe Pool (NOT single-artist locked, avoids repeating one singer)
       const pureVibeQuery = vibe.language === 'punjabi'
         ? 'latest punjabi hit songs'
         : vibe.language === 'bhojpuri'
@@ -2147,30 +2050,7 @@ async function getStreamFormat(videoId, songTitle = '', skipInnertube = false, q
       console.warn('JioSaavn title stream fallback failed:', jioErr.message);
     }
 
-    // 5b. saavn.dev + Audius direct stream fallback
-    const mirrorUrls = [
-      `https://saavn.dev/api/search/songs?query=${encodeURIComponent(songTitle)}&limit=3`,
-      `https://jiosaavn-api-lemon.vercel.app/api/search/songs?query=${encodeURIComponent(songTitle)}`
-    ];
-    for (const mUrl of mirrorUrls) {
-      try {
-        const mRes = await fetch(mUrl, { signal: AbortSignal.timeout(3000) });
-        if (mRes.ok) {
-          const mJson = await mRes.json();
-          const list = mJson.data?.results || mJson.data || [];
-          const first = Array.isArray(list) ? list[0] : null;
-          if (Array.isArray(first?.downloadUrl) && first.downloadUrl.length > 0) {
-            const best = first.downloadUrl.find((d) => d.quality === '160kbps') || first.downloadUrl.find((d) => d.quality === '320kbps') || first.downloadUrl[first.downloadUrl.length - 1];
-            const dl = best?.link || best?.url;
-            if (dl) {
-              const result = { url: dl, contentLength: 4500000, mimeType: 'audio/mp4', itag: 140, bitrate: 160000, isSaavn: true, expiresAt: Date.now() + STREAM_CACHE_TTL };
-              streamUrlCache.set(videoId, result);
-              return result;
-            }
-          }
-        }
-      } catch (_) {}
-    }
+    // 5b. Audius direct stream fallback (dead saavn.dev/jiosaavn-api-lemon mirrors removed)
 
     try {
       const aRes = await fetch(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(songTitle)}&app_name=Masakali`, {
