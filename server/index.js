@@ -452,12 +452,15 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// In-memory LRU search cache for instant 0ms repeat/popular searches
+const searchMemoryCache = new Map();
+const SEARCH_CACHE_TTL = 10 * 60 * 1000; // 10 minutes
+const MAX_SEARCH_CACHE = 200;
+
 function phoneticNormalize(str = '') {
   return String(str || '')
     .toLowerCase()
-    .replace(/aa/g, 'a')
-    .replace(/ee/g, 'i')
-    .replace(/oo/g, 'u')
+    .replace(/chh/g, 'ch')
     .replace(/ph/g, 'f')
     .replace(/sh/g, 's')
     .replace(/kh/g, 'k')
@@ -465,7 +468,45 @@ function phoneticNormalize(str = '') {
     .replace(/bh/g, 'b')
     .replace(/th/g, 't')
     .replace(/dh/g, 'd')
-    .replace(/[^a-z0-9]/g, '');
+    .replace(/jh/g, 'j')
+    .replace(/aa/g, 'a')
+    .replace(/ee|ei|ey/g, 'i')
+    .replace(/oo|uu/g, 'u')
+    .replace(/ae|ai/g, 'e')
+    .replace(/au|ao|ou/g, 'o')
+    .replace(/w/g, 'v')
+    .replace(/z/g, 'j')
+    .replace(/q/g, 'k')
+    .replace(/x/g, 'ks')
+    .replace(/[^a-z0-9]/g, '')
+    .replace(/(.)\1+/g, '$1');
+}
+
+function boundedEditDistance(a = '', b = '') {
+  if (!a || !b) return Math.max(a.length, b.length);
+  if (a === b) return 0;
+  const m = a.length;
+  const n = b.length;
+  if (Math.abs(m - n) > 4) return Math.abs(m - n);
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const curr = [i];
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev = curr;
+  }
+  return prev[n];
+}
+
+function cleanSuggestQuery(sug = '', wantsVariant = false) {
+  let s = String(sug || '').trim();
+  if (!s) return '';
+  if (!wantsVariant) {
+    s = s.replace(/\b(full\s*song|official\s*(video|audio)|lyrics?\s*video|lyrics?|song|hd|4k)\b/gi, ' ');
+  }
+  return s.replace(/\s{2,}/g, ' ').trim();
 }
 
 async function fetchYouTubeSuggestList(query, timeoutMs = 1500) {
@@ -564,27 +605,42 @@ function normalizeYouTubeRawItems(rawItems, req) {
   return results;
 }
 
-async function resolveSongFromLyrics(query) {
+async function resolveSongFromLyrics(query, timeoutMs = 1500) {
   const cleanQ = String(query || '').trim();
   if (!cleanQ) return null;
 
   const [lrcRes, ytSugRes] = await Promise.allSettled([
     fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(cleanQ)}`, {
       headers: { 'User-Agent': 'Masakali-Player/1.0' },
-      signal: AbortSignal.timeout(2500)
+      signal: AbortSignal.timeout(timeoutMs)
     }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-    fetchYouTubeSuggestList(`${cleanQ} song`, 1500)
+    fetchYouTubeSuggestList(`${cleanQ} song`, Math.min(timeoutMs, 1100))
   ]);
 
-  const qTokens = cleanQ.toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
+  const rawTokens = cleanQ.toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
+  const phonTokens = rawTokens.map((w) => phoneticNormalize(w)).filter((w) => w.length >= 2);
+
   if (lrcRes.status === 'fulfilled' && Array.isArray(lrcRes.value) && lrcRes.value.length > 0) {
-    const best = lrcRes.value.find((c) => {
-      if (!c?.trackName || !c?.artistName) return false;
-      const body = `${c.plainLyrics || ''} ${c.syncedLyrics || ''}`.toLowerCase();
-      if (!body) return false;
-      const hits = qTokens.filter((tok) => body.includes(tok)).length;
-      return hits >= Math.min(2, qTokens.length);
-    }) || lrcRes.value.find((c) => c?.trackName && c?.artistName);
+    let best = null;
+    let bestScore = -1;
+    for (const c of lrcRes.value) {
+      if (!c?.trackName || !c?.artistName) continue;
+      const bodyRaw = `${c.plainLyrics || ''} ${c.syncedLyrics || ''}`.toLowerCase();
+      if (!bodyRaw) continue;
+      const bodyPhon = phoneticNormalize(bodyRaw);
+      let hits = 0;
+      for (const tok of rawTokens) {
+        if (bodyRaw.includes(tok)) hits += 2;
+      }
+      for (const pTok of phonTokens) {
+        if (bodyPhon.includes(pTok)) hits += 1;
+      }
+      if (hits > bestScore) {
+        bestScore = hits;
+        best = c;
+      }
+    }
+    if (!best) best = lrcRes.value.find((c) => c?.trackName && c?.artistName);
 
     if (best?.trackName && best?.artistName) {
       const cleanTrack = best.trackName.replace(/\([^)]*\)/g, '').trim() || best.trackName;
@@ -601,16 +657,18 @@ async function resolveSongFromLyrics(query) {
   if (ytSugRes.status === 'fulfilled' && Array.isArray(ytSugRes.value) && ytSugRes.value.length > 0) {
     const cleanSug = ytSugRes.value.find((s) => {
       const sl = s.toLowerCase();
-      return sl !== cleanQ.toLowerCase() && !/\b(status|ringtone|whatsapp|1 min)\b/i.test(sl);
+      return sl !== cleanQ.toLowerCase() && !/\b(status|ringtone|whatsapp|1 min|shorts|reels)\b/i.test(sl);
     });
     if (cleanSug) {
-      const stripped = cleanSug.replace(/\bsong\b|\blyrics?\b/gi, '').replace(/\s{2,}/g, ' ').trim();
-      return {
-        trackName: stripped,
-        artistName: '',
-        resolvedQuery: stripped,
-        source: 'youtube_suggest'
-      };
+      const stripped = cleanSuggestQuery(cleanSug, false);
+      if (stripped && stripped.toLowerCase() !== cleanQ.toLowerCase()) {
+        return {
+          trackName: stripped,
+          artistName: '',
+          resolvedQuery: stripped,
+          source: 'youtube_suggest'
+        };
+      }
     }
   }
 
@@ -629,6 +687,14 @@ app.get('/api/search', async (req, res) => {
   const cleanQuery = query.trim();
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.min(50, Math.max(15, parseInt(req.query.limit, 10) || 30));
+  const searchCacheKey = `${cleanQuery.toLowerCase()}::p${page}::l${limit}`;
+
+  // Instant 0ms return for cached searches
+  const cachedSearch = searchMemoryCache.get(searchCacheKey);
+  if (cachedSearch && Date.now() - cachedSearch.ts < SEARCH_CACHE_TTL) {
+    return res.json(cachedSearch.payload);
+  }
+
   const wordCount = cleanQuery.split(/\s+/).filter(Boolean).length;
   let tracks = [];
   let correctedQuery = null;
@@ -637,35 +703,29 @@ app.get('/api/search', async (req, res) => {
   let lyricMatchInfo = null;
   const wantsVariant = /\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore|sanam)\b/i.test(cleanQuery);
 
-  // Run Smart Spelling Expander + Lyric-to-Song Resolver (when >= 3 words) in parallel
+  // Fast 900ms typo/Hinglish spelling expander (does NOT block on LRCLIB)
   try {
-    const [sugResult, lyricResult] = await Promise.allSettled([
-      fetchYouTubeSuggestList(cleanQuery, 1500),
-      wordCount >= 3 ? resolveSongFromLyrics(cleanQuery) : Promise.resolve(null)
-    ]);
-
-    if (lyricResult.status === 'fulfilled' && lyricResult.value?.resolvedQuery) {
-      const lm = lyricResult.value;
-      matchedFromLyrics = true;
-      lyricMatchInfo = { title: lm.trackName, artist: lm.artistName };
-      effectiveQuery = lm.resolvedQuery;
-      correctedQuery = lm.resolvedQuery;
-    } else if (sugResult.status === 'fulfilled' && Array.isArray(sugResult.value)) {
-      const cleanSug = sugResult.value.find((s) => {
+    const sugList = await fetchYouTubeSuggestList(cleanQuery, 900);
+    if (Array.isArray(sugList) && sugList.length > 0) {
+      const candidateSug = sugList.find((s) => {
         const sl = s.toLowerCase();
-        if (!wantsVariant && /\\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|karaoke|status|ringtone|lyrics)\\b/i.test(sl)) {
+        if (!wantsVariant && /\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|karaoke|status|ringtone)\b/i.test(sl)) {
           return false;
         }
-        return sl !== cleanQuery.toLowerCase();
+        const cleaned = cleanSuggestQuery(s, wantsVariant);
+        return cleaned && cleaned.toLowerCase() !== cleanQuery.toLowerCase();
       });
-      if (cleanSug) {
-        correctedQuery = cleanSug;
-        effectiveQuery = cleanSug;
+      if (candidateSug) {
+        const cleaned = cleanSuggestQuery(candidateSug, wantsVariant);
+        if (cleaned) {
+          correctedQuery = cleaned;
+          effectiveQuery = cleaned;
+        }
       }
     }
   } catch (_) {}
 
-  // Parallel Multi-Source Fetch for Comprehensive Paginated Results
+  // Parallel Multi-Source Fetch + Parallel Lyric-to-Song Resolver (zero waterfall)
   const mergedMap = new Map();
   const pushUniqueTracks = (list) => {
     for (const t of list || []) {
@@ -676,23 +736,43 @@ app.get('/api/search', async (req, res) => {
   };
 
   if (page === 1) {
-    const [ytRes, jioRes] = await Promise.allSettled([
+    const [ytRes, jioRes, lyricRes] = await Promise.allSettled([
       (async () => {
         const client = await getYouTubeClient();
         if (client?.music && typeof client.music.search === 'function') {
           const musicPromise = client.music.search(effectiveQuery, { type: 'song' });
-          const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('YT search timeout')), 2200));
+          const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('YT search timeout')), 2000));
           const musicRes = await Promise.race([musicPromise, timeoutPromise]);
           const rawItems = musicRes.songs?.contents || musicRes.contents?.[0]?.contents || [];
           return rawItems.length > 0 ? normalizeYouTubeRawItems(rawItems, req) : [];
         }
         return [];
       })(),
-      searchJioSaavn(effectiveQuery, req, 1, limit)
+      searchJioSaavn(effectiveQuery, req, 1, limit),
+      wordCount >= 2 ? resolveSongFromLyrics(cleanQuery, 1500) : Promise.resolve(null)
     ]);
 
     if (ytRes.status === 'fulfilled') pushUniqueTracks(ytRes.value);
     if (jioRes.status === 'fulfilled') pushUniqueTracks(jioRes.value);
+
+    // If Lyric-to-Song resolved a specific song, fetch & pin it if not already present
+    if (lyricRes.status === 'fulfilled' && lyricRes.value?.resolvedQuery) {
+      const lm = lyricRes.value;
+      matchedFromLyrics = true;
+      lyricMatchInfo = { title: lm.trackName, artist: lm.artistName };
+      correctedQuery = lm.resolvedQuery;
+      effectiveQuery = lm.resolvedQuery;
+
+      const lmTitlePhon = phoneticNormalize(lm.trackName);
+      const alreadyHasMatch = Array.from(mergedMap.values()).some((t) =>
+        lmTitlePhon && phoneticNormalize(t.title).includes(lmTitlePhon)
+      );
+      if (!alreadyHasMatch) {
+        try {
+          pushUniqueTracks(await searchJioSaavn(lm.resolvedQuery, req, 1, 15));
+        } catch (_) {}
+      }
+    }
 
     if (mergedMap.size < 10 && effectiveQuery !== cleanQuery) {
       try {
@@ -787,12 +867,15 @@ app.get('/api/search', async (req, res) => {
               }
             }
           }
-          // Phonetic / Hinglish fuzzy match boost (+55)
+          // Phonetic / Hinglish + Levenshtein fuzzy match boost (+55 / +40)
           if (
             (phonQuery && (phonTitle === phonQuery || phonTitle.includes(phonQuery) || phonCombined.includes(phonQuery))) ||
             (phonEffQuery && (phonTitle === phonEffQuery || phonTitle.includes(phonEffQuery)))
           ) {
             score += 55;
+          } else if (phonQuery && phonQuery.length >= 4 && phonTitle.length >= 4) {
+            const dist = boundedEditDistance(phonQuery, phonTitle.slice(0, phonQuery.length + 2));
+            if (dist <= 2) score += 45 - dist * 10;
           }
           // Strong boost (+60) for original soundtrack, official labels, or original playback singers
           if (
@@ -849,8 +932,7 @@ app.get('/api/search', async (req, res) => {
     }
   }
 
-  // Return comprehensive paginated results (no artificial 25-track cap)
-  res.json({
+  const payload = {
     query: cleanQuery,
     correctedQuery,
     matchedFromLyrics,
@@ -861,7 +943,18 @@ app.get('/api/search', async (req, res) => {
     tracks,
     artists: Array.from(artistMap.values()).slice(0, 12),
     albums: Array.from(albumMap.values()).slice(0, 12)
-  });
+  };
+
+  if (tracks.length > 0) {
+    if (searchMemoryCache.size >= MAX_SEARCH_CACHE) {
+      const oldestKey = searchMemoryCache.keys().next().value;
+      searchMemoryCache.delete(oldestKey);
+    }
+    searchMemoryCache.set(searchCacheKey, { ts: Date.now(), payload });
+  }
+
+  // Return comprehensive paginated results (no artificial 25-track cap)
+  res.json(payload);
 });
 
 // 3. Trending Now endpoint (/api/trending)

@@ -8,6 +8,13 @@ import {
   getArtistAffinityMap,
   recordArtistAffinity
 } from './nextSongAlgo.js';
+import {
+  getSkippedCooldownIds,
+  isTrackInSkipCooldown,
+  scoreTrackByTaste,
+  loadTasteProfile,
+  extractMoods
+} from './tasteEngine.js';
 
 const RL_SESSION_KEY = 'masakali_rl_session_v1';
 const MAX_PLAYED_HISTORY = 40;
@@ -182,10 +189,10 @@ export function recordSessionPlay(track) {
 }
 
 /**
- * Early Skip Penalty (< 10s): down-rank artist (-25 pts) and mood/genre tags (-15 pts) for the session.
+ * Early Skip Penalty (< 15s): down-rank artist (-25 pts) and mood/genre tags (-15 pts) for the session.
  */
 export function recordSessionSkip(track, elapsedSeconds) {
-  if (!track?.id || typeof elapsedSeconds !== 'number' || elapsedSeconds >= 10) return false;
+  if (!track?.id || typeof elapsedSeconds !== 'number' || elapsedSeconds >= 15) return false;
   const session = safeLoadSession();
   if (!session.skippedSongs.includes(track.id)) {
     session.skippedSongs.push(track.id);
@@ -229,6 +236,8 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
   if (!Array.isArray(candidates) || candidates.length === 0) return [];
 
   const session = safeLoadSession();
+  const tasteProfile = loadTasteProfile();
+  const persistentSkipped = getSkippedCooldownIds();
   const persistentAffinity = getArtistAffinityMap();
   const userTaste = getUserTaste();
   const tasteLangs = (userTaste?.languages || []).map((l) => String(l).toLowerCase());
@@ -237,6 +246,7 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
   const excludeSet = new Set([
     ...session.playedHistory,
     ...session.skippedSongs,
+    ...persistentSkipped,
     ...(Array.isArray(extraExcludes) ? extraExcludes : []),
     ...(seedTrack?.id ? [seedTrack.id] : [])
   ]);
@@ -312,6 +322,7 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
     for (const t of candTags) {
       rlScore += Number(session.tagWeights[t] || 0);
     }
+    rlScore += scoreTrackByTaste(cand, tasteProfile) * 0.5;
 
     const jitter = Math.random() * 8;
     const totalScore = relatedScore + vibeScore + langTrendingScore + artistScore + rlScore + jitter;
@@ -353,16 +364,33 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
 }
 
 /**
- * Live Queue Re-Ranking: re-orders remaining Up Next queue immediately after skip/like/75% listen.
+ * Live Queue Re-Ranking: re-orders remaining Up Next queue immediately after skip/like/>70% listen.
+ * When skipContext.earlySkip is true, also strips queued tracks by the skipped primary artist or identical sub-mood.
  */
-export function reRankQueue(queueTracks = [], seedTrack = null) {
-  if (!Array.isArray(queueTracks) || queueTracks.length <= 1) return queueTracks;
+export function reRankQueue(queueTracks = [], seedTrack = null, skipContext = null) {
+  if (!Array.isArray(queueTracks) || queueTracks.length === 0) return queueTracks;
   const session = safeLoadSession();
-  const skipSet = new Set(session.skippedSongs);
-  const filtered = queueTracks.filter((t) => t && t.id && !skipSet.has(t.id));
-  // Keep user-manually-queued items pinned ahead of auto-radio items if any, otherwise re-rank all
+  const skipSet = new Set([...session.skippedSongs, ...getSkippedCooldownIds()]);
+
+  const filtered = queueTracks.filter((t) => {
+    if (!t?.id || skipSet.has(t.id) || isTrackInSkipCooldown(t.id)) return false;
+    if (skipContext?.earlySkip) {
+      const pArtist = extractArtists(t.artist)[0] || '';
+      if (skipContext.primaryArtist && pArtist && pArtist === skipContext.primaryArtist) {
+        return false;
+      }
+      if (Array.isArray(skipContext.moods) && skipContext.moods.length > 0) {
+        const tMoods = extractMoods(t);
+        if (tMoods.some((m) => skipContext.moods.includes(m))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  });
+
+  if (filtered.length <= 1) return filtered;
   const reranked = scoreAndRankCandidates(filtered, seedTrack, [], filtered.length);
-  // Preserve any items that might have been dropped only if queue would become empty
   return reranked.length > 0 ? reranked : filtered;
 }
 
@@ -394,9 +422,10 @@ export async function fetchZeroCostRecommendations(seedTrack, extraExcludes = []
   const excludeList = [...new Set([
     ...session.playedHistory,
     ...session.skippedSongs,
+    ...getSkippedCooldownIds(),
     ...(Array.isArray(extraExcludes) ? extraExcludes : []),
     seedTrack.id
-  ])].slice(-30);
+  ])].slice(-40);
 
   const [radioCandidates, similarArtists] = await Promise.all([
     fetchRadioTracks(seedTrack.id, seedTrack.title, seedTrack.artist, excludeList).catch(() => []),

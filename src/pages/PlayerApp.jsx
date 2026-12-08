@@ -7,6 +7,7 @@ import {
   FolderOpen, Share2, BarChart2, Trash2, Zap, Moon
 } from 'lucide-react';
 import { useAudioEngine } from '../hooks/useAudioEngine';
+import { useRecommendationFeed } from '../hooks/useRecommendationFeed';
 import { useBackNavigation } from '../hooks/useBackNavigation';
 import {
   searchMusic,
@@ -37,6 +38,7 @@ import {
   buildPersonalizedHomeQueries,
   recordSearchArtistAffinity
 } from '../utils/nextSongAlgo';
+import { recordLikeSignal } from '../utils/tasteEngine';
 import { triggerHaptic } from '../utils/haptics';
 import Sidebar from '../components/player/Sidebar';
 import MobileTabBar from '../components/player/MobileTabBar';
@@ -162,6 +164,7 @@ export default function PlayerApp() {
   const [searchAlbums, setSearchAlbums] = useState([]);
   const searchLoadMoreRef = useRef(null);
   const searchDebounceRef = useRef(null);
+  const searchSeqRef = useRef(0);
   const suggestionDebounceRef = useRef(null);
   const globalSearchInputRef = useRef(null);
 
@@ -268,22 +271,24 @@ export default function PlayerApp() {
   const toggleLike = (trackId) => {
     triggerHaptic(10);
     const isAdding = !likedTrackIds.includes(trackId);
+    const pool = [
+      ...tracks,
+      ...trendingTracks,
+      ...recentlyPlayed,
+      ...offlineTracksList,
+      ...(engine.currentTrack ? [engine.currentTrack] : []),
+      ...(engine.queue || [])
+    ];
+    const target = pool.find((t) => t && t.id === trackId);
     if (isAdding) {
-      const pool = [
-        ...tracks,
-        ...trendingTracks,
-        ...recentlyPlayed,
-        ...offlineTracksList,
-        ...(engine.currentTrack ? [engine.currentTrack] : []),
-        ...(engine.queue || [])
-      ];
-      const target = pool.find((t) => t && t.id === trackId);
       if (target) {
         recordLikeOrRingtone(target);
         if (typeof engine.notifyTrackLiked === 'function') {
           engine.notifyTrackLiked(target);
         }
       }
+    } else if (target) {
+      recordLikeSignal(target, false);
     }
     setLikedTrackIds((prev) =>
       prev.includes(trackId) ? prev.filter((id) => id !== trackId) : [...prev, trackId]
@@ -702,13 +707,15 @@ export default function PlayerApp() {
       }
     }, 200);
 
-    // Debounce full music search (300ms)
+    // Debounce full music search (220ms) with sequence guard against stale responses
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    const seq = ++searchSeqRef.current;
     searchDebounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       setSearchPage(1);
       setSearchCategory('all');
       const res = await searchMusic(searchQuery, false, 1, 30);
+      if (searchSeqRef.current !== seq) return;
       setSearchResults(res.tracks || []);
       setSearchArtists(res.artists || []);
       setSearchAlbums(res.albums || []);
@@ -719,7 +726,7 @@ export default function PlayerApp() {
       setCorrectedSearchQuery(res.correctedQuery || null);
       setLyricMatchInfo(res.matchedFromLyrics && res.lyricMatchInfo ? res.lyricMatchInfo : null);
       setIsSearching(false);
-    }, 300);
+    }, 220);
 
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
@@ -964,6 +971,7 @@ export default function PlayerApp() {
     return uniqueSearchResults;
   }, [uniqueSearchResults, searchCategory]);
   const uniqueTrendingTracks = useMemo(() => deduplicateTracks(trendingTracks), [trendingTracks]);
+  const recFeed = useRecommendationFeed(uniqueTrendingTracks);
   const uniqueRecentlyPlayed = useMemo(() => deduplicateTracks(recentlyPlayed), [recentlyPlayed]);
   const uniqueLikedTracks = useMemo(() => deduplicateTracks(likedTracksList), [likedTracksList]);
   const uniqueOfflineTracks = useMemo(() => deduplicateTracks(offlineTracksList), [offlineTracksList]);
@@ -992,7 +1000,7 @@ export default function PlayerApp() {
         onClick={() => {
           triggerHaptic(10);
           if (searchQuery.trim()) saveRecentSearch(searchQuery.trim());
-          playTrack(track);
+          playTrack(track, null, { fromSearch: currentTab === 'search' });
           setIsFullScreenOpen(true);
         }}
         className={`relative overflow-hidden flex items-center justify-between px-4 py-2 transition-colors cursor-pointer group ${
@@ -1466,6 +1474,181 @@ export default function PlayerApp() {
                         })}
                     </div>
                   </section>
+                )}
+
+                {/* 3a. Real-Time Behavioral "Made For You" / "Your Vibe Feed" (3 Adaptive Rows) */}
+                {activeMood === 'trending' && (recFeed.vibingRow.length > 0 || recFeed.moreLikeRow.length > 0 || recFeed.freshPicksRow.length > 0) && (
+                  <div className="space-y-6">
+                    {/* Row 1: Based on What You're Vibing To */}
+                    {recFeed.vibingRow.length > 0 && (
+                      <section className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <h3 className={`text-base sm:text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-zinc-950'}`}>
+                              {recFeed.hasProfile ? "Based on What You're Vibing To" : 'Made For You • Trending Hits'}
+                            </h3>
+                            <p className={`text-[11px] font-medium ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                              {recFeed.topArtist
+                                ? `Tuned to ${recFeed.topArtist} & your ${recFeed.topMood || 'vibe'}`
+                                : 'Adapts live as you play, like, or skip'}
+                            </p>
+                          </div>
+                          <button
+                            onClick={recFeed.refreshFeed}
+                            className={`p-1.5 rounded-full transition-colors ${isDark ? 'text-zinc-400 hover:text-white hover:bg-white/10' : 'text-zinc-500 hover:text-black hover:bg-black/5'}`}
+                            title="Refresh Your Vibe Feed"
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${recFeed.isLoading ? 'animate-spin' : ''}`} />
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-3 overflow-x-auto pb-1 scrollbar-none snap-x">
+                          {recFeed.vibingRow.map((track, idx) => {
+                            const isActive = currentTrack?.id === track.id;
+                            return (
+                              <div
+                                key={`vibe-row-${track.id}-${idx}`}
+                                onPointerEnter={() => predictiveWarmTrack(track.id)}
+                                onTouchStart={() => predictiveWarmTrack(track.id)}
+                                onClick={() => {
+                                  triggerHaptic(10);
+                                  playTrack(track);
+                                }}
+                                className={`group shrink-0 w-36 sm:w-40 snap-start p-2.5 rounded-2xl border cursor-pointer transition-all space-y-2 ${
+                                  isDark
+                                    ? 'bg-[#121212] hover:bg-[#1E1E1E] border-white/5'
+                                    : 'bg-white hover:bg-zinc-50 border-zinc-200 shadow-sm'
+                                }`}
+                              >
+                                <div className="aspect-square w-full rounded-xl overflow-hidden relative">
+                                  <img
+                                    src={getHighResThumbnail(track.cover, track.id)}
+                                    alt={track.title}
+                                    onError={handleCoverImageError}
+                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                    loading="lazy"
+                                  />
+                                </div>
+                                <div>
+                                  <h4 className={`text-xs font-bold truncate ${isActive ? 'text-[#1DB954]' : isDark ? 'text-white' : 'text-zinc-950'}`}>
+                                    {track.title}
+                                  </h4>
+                                  <p className={`text-[11px] truncate mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                                    {track.artist}
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Row 2: More Like [Last Completed/Liked Song] */}
+                    {recFeed.anchorTrack && recFeed.moreLikeRow.length > 0 && (
+                      <section className="space-y-3">
+                        <div>
+                          <h3 className={`text-base sm:text-lg font-bold tracking-tight truncate ${isDark ? 'text-white' : 'text-zinc-950'}`}>
+                            More Like {recFeed.anchorTrack.title}
+                          </h3>
+                          <p className={`text-[11px] font-medium truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                            Because you listened to {recFeed.anchorTrack.title}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3 overflow-x-auto pb-1 scrollbar-none snap-x">
+                          {recFeed.moreLikeRow.map((track, idx) => {
+                            const isActive = currentTrack?.id === track.id;
+                            return (
+                              <div
+                                key={`more-like-${track.id}-${idx}`}
+                                onPointerEnter={() => predictiveWarmTrack(track.id)}
+                                onTouchStart={() => predictiveWarmTrack(track.id)}
+                                onClick={() => {
+                                  triggerHaptic(10);
+                                  playTrack(track);
+                                }}
+                                className={`group shrink-0 w-36 sm:w-40 snap-start p-2.5 rounded-2xl border cursor-pointer transition-all space-y-2 ${
+                                  isDark
+                                    ? 'bg-[#121212] hover:bg-[#1E1E1E] border-white/5'
+                                    : 'bg-white hover:bg-zinc-50 border-zinc-200 shadow-sm'
+                                }`}
+                              >
+                                <div className="aspect-square w-full rounded-xl overflow-hidden relative">
+                                  <img
+                                    src={getHighResThumbnail(track.cover, track.id)}
+                                    alt={track.title}
+                                    onError={handleCoverImageError}
+                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                    loading="lazy"
+                                  />
+                                </div>
+                                <div>
+                                  <h4 className={`text-xs font-bold truncate ${isActive ? 'text-[#1DB954]' : isDark ? 'text-white' : 'text-zinc-950'}`}>
+                                    {track.title}
+                                  </h4>
+                                  <p className={`text-[11px] truncate mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                                    {track.artist}
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Row 3: Fresh Picks For You (80% Taste + 20% Discovery) */}
+                    {recFeed.freshPicksRow.length > 0 && (
+                      <section className="space-y-3">
+                        <div>
+                          <h3 className={`text-base sm:text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-zinc-950'}`}>
+                            Fresh Picks For You
+                          </h3>
+                          <p className={`text-[11px] font-medium ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                            Your top taste blended with fresh discovery
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3 overflow-x-auto pb-1 scrollbar-none snap-x">
+                          {recFeed.freshPicksRow.map((track, idx) => {
+                            const isActive = currentTrack?.id === track.id;
+                            return (
+                              <div
+                                key={`fresh-pick-${track.id}-${idx}`}
+                                onPointerEnter={() => predictiveWarmTrack(track.id)}
+                                onTouchStart={() => predictiveWarmTrack(track.id)}
+                                onClick={() => {
+                                  triggerHaptic(10);
+                                  playTrack(track);
+                                }}
+                                className={`group shrink-0 w-36 sm:w-40 snap-start p-2.5 rounded-2xl border cursor-pointer transition-all space-y-2 ${
+                                  isDark
+                                    ? 'bg-[#121212] hover:bg-[#1E1E1E] border-white/5'
+                                    : 'bg-white hover:bg-zinc-50 border-zinc-200 shadow-sm'
+                                }`}
+                              >
+                                <div className="aspect-square w-full rounded-xl overflow-hidden relative">
+                                  <img
+                                    src={getHighResThumbnail(track.cover, track.id)}
+                                    alt={track.title}
+                                    onError={handleCoverImageError}
+                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                    loading="lazy"
+                                  />
+                                </div>
+                                <div>
+                                  <h4 className={`text-xs font-bold truncate ${isActive ? 'text-[#1DB954]' : isDark ? 'text-white' : 'text-zinc-950'}`}>
+                                    {track.title}
+                                  </h4>
+                                  <p className={`text-[11px] truncate mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                                    {track.feedReason || track.artist}
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    )}
+                  </div>
                 )}
 
                 {/* 3b. Personalized Row: Because You Listen to [Top Artist] */}

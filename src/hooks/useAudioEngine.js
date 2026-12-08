@@ -29,6 +29,14 @@ import {
   reRankQueue,
   scoreAndRankCandidates
 } from '../utils/recommendationEngine';
+import {
+  recordTrackStarted,
+  recordHighListen,
+  recordLikeSignal,
+  recordReplayOrSearchPlay,
+  recordSkipSignal,
+  getTopTasteProfile
+} from '../utils/tasteEngine';
 import { maybeTriggerSupportToast } from '../components/player/SupportDevModal';
 
 // 10-Band EQ Frequencies in Hertz
@@ -1005,6 +1013,10 @@ export function useAudioEngine(initialTracks = []) {
       consecutiveErrorsRef.current = 0;
     }
     recordSessionPlay(track);
+    recordTrackStarted(track);
+    if (options?.fromSearch || (!options?.isAutoAdvance && playedHistoryIdsRef.current.includes(track.id))) {
+      recordReplayOrSearchPlay(track);
+    }
 
     // Clear old unrelated Up Next queue and populate top 10 RL-ranked tracks when user taps a new song
     if (!options?.isAutoAdvance && autoPlayRadioRef.current && track?.id && !String(track.id).startsWith('local-')) {
@@ -1331,34 +1343,57 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [autoPlayRadio, currentTrack, queue, buildSmartMix, getShuffledOfflineFallback]);
 
-  // Next Track with Smart Auto-Mix Support & Real-Time Early-Skip Reinforcement (< 10s)
+  // Next Track with Smart Auto-Mix Support & Real-Time Early/Mid-Skip Reinforcement (< 15s / 15-40s)
   const handleNextTrack = useCallback(async () => {
-    // Record behavioral penalty (-25 artist / -15 mood tags) if user skips before 10 seconds
-    let didEarlySkip = false;
-    if (currentTrack && currentTime > 0.5 && currentTime < 10) {
-      recordEarlySkip(currentTrack, currentTime);
-      didEarlySkip = recordSessionSkip(currentTrack, currentTime);
+    let skipRes = { earlySkip: false, midSkip: false, primaryArtist: '', moods: [] };
+    if (currentTrack && currentTime > 0.5) {
+      skipRes = recordSkipSignal(currentTrack, currentTime);
+      if (currentTime < 15) {
+        recordEarlySkip(currentTrack, currentTime);
+        recordSessionSkip(currentTrack, currentTime);
+      }
     }
 
-    // 1. Pop from user Queue (and instantly re-rank remaining tracks if penalized)
+    // 1. Pop from user Queue (and on <15s early skip, immediately purge skipped artist/mood & refill from positive taste)
     if (queue.length > 0) {
-      const remaining = queue.slice(1);
-      const rerankedRemaining = didEarlySkip && remaining.length > 1
-        ? reRankQueue(remaining, remaining[0])
-        : remaining;
-      const nextQueueTrack = queue[0];
-      songsSinceDiscoveryRef.current = nextQueueTrack.isDiscoveryPick ? 0 : (songsSinceDiscoveryRef.current + 1) % 4;
-      setQueue(rerankedRemaining);
-      playTrack(nextQueueTrack, null, { isAutoAdvance: true });
-      return;
+      const positiveAnchor = getTopTasteProfile().lastPositiveTrack;
+      const filteredQueue = skipRes.earlySkip
+        ? reRankQueue(queue, positiveAnchor || queue[0], skipRes)
+        : queue;
+
+      if (filteredQueue.length > 0) {
+        const nextQueueTrack = filteredQueue[0];
+        const remaining = filteredQueue.slice(1);
+        songsSinceDiscoveryRef.current = nextQueueTrack.isDiscoveryPick ? 0 : (songsSinceDiscoveryRef.current + 1) % 4;
+        setQueue(remaining);
+        playTrack(nextQueueTrack, null, { isAutoAdvance: true });
+
+        // Silently replenish Up-Next queue if early skip purged several tracks
+        if (skipRes.earlySkip && remaining.length < 5 && autoPlayRadio && (positiveAnchor || nextQueueTrack)) {
+          const seed = positiveAnchor || nextQueueTrack;
+          const excludeIds = [...playedHistoryIdsRef.current, nextQueueTrack.id, ...remaining.map((t) => t.id)];
+          fetchZeroCostRecommendations(seed, excludeIds, 12)
+            .then((fresh) => {
+              if (!Array.isArray(fresh) || fresh.length === 0) return;
+              const existingIds = new Set([nextQueueTrack.id, ...remaining.map((t) => t.id)]);
+              const additions = fresh.filter((t) => t?.id && !existingIds.has(t.id)).map((t) => ({ ...t, isAutoRadio: true }));
+              if (additions.length > 0) {
+                setQueue((prev) => reRankQueue([...prev, ...additions], seed));
+              }
+            })
+            .catch(() => {});
+        }
+        return;
+      }
     }
 
     // 2. If queue is empty and autoPlayRadio is ON: fetch next vibe-matched song dynamically!
     if (autoPlayRadio && currentTrack) {
+      const positiveSeed = skipRes.earlySkip ? (getTopTasteProfile().lastPositiveTrack || currentTrack) : currentTrack;
       showToast('∞ Auto-Mix: Finding next vibe-matched track...');
       try {
-        const ranked = await buildSmartMix(currentTrack);
-        const pool = ranked.length > 0 ? ranked : getShuffledOfflineFallback(currentTrack?.id);
+        const ranked = await buildSmartMix(positiveSeed);
+        const pool = ranked.length > 0 ? ranked : getShuffledOfflineFallback(positiveSeed?.id);
         const candidate = pool[0];
 
         if (candidate) {
@@ -1399,6 +1434,7 @@ export function useAudioEngine(initialTracks = []) {
       if (currentTrack.id && !rewarded75RecordedRef.current.has(currentTrack.id)) {
         rewarded75RecordedRef.current.add(currentTrack.id);
         recordSessionReward(currentTrack);
+        recordHighListen(currentTrack);
       }
       uninterruptedSongsRef.current += 1;
       if (uninterruptedSongsRef.current >= 5) {
@@ -1537,9 +1573,10 @@ export function useAudioEngine(initialTracks = []) {
         recordArtistAffinity(currentTrack, 5);
       }
 
-      if (effDur > 0 && audio.currentTime / effDur >= 0.75 && currentTrack?.id && !rewarded75RecordedRef.current.has(currentTrack.id)) {
+      if (effDur > 0 && audio.currentTime / effDur > 0.7 && currentTrack?.id && !rewarded75RecordedRef.current.has(currentTrack.id)) {
         rewarded75RecordedRef.current.add(currentTrack.id);
         recordSessionReward(currentTrack);
+        recordHighListen(currentTrack);
         setQueue((prev) => reRankQueue(prev, currentTrack));
       }
 
@@ -2389,6 +2426,7 @@ export function useAudioEngine(initialTracks = []) {
     notifyTrackLiked: (likedTrack) => {
       if (!likedTrack) return;
       recordSessionReward(likedTrack);
+      recordLikeSignal(likedTrack, true);
       setQueue((prev) => reRankQueue(prev, currentTrack || likedTrack));
       if (likedTrack.id && !String(likedTrack.id).startsWith('local-') && !cachedTrackIds.includes(likedTrack.id)) {
         handleSaveOffline(likedTrack);
