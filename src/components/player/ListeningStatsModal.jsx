@@ -55,11 +55,9 @@ export default function ListeningStatsModal({
   };
 
   const handleReset = () => {
-    if (window.confirm('Reset all listening analytics and history?')) {
-      clearAllStats();
-      setStats(getListeningAnalytics());
-      if (showToast) showToast('Listening analytics reset');
-    }
+    clearAllStats();
+    setStats(getListeningAnalytics());
+    if (showToast) showToast('Listening analytics reset');
   };
 
   return (

@@ -651,12 +651,10 @@ export default function PlayerApp() {
 
   // Clear listening history
   const handleClearHistory = () => {
-    if (window.confirm('Clear all your listening history?')) {
-      clearListeningHistory();
-      setListeningHistory([]);
-      setRecentlyPlayed([]);
-      if (engine.showToast) engine.showToast('Listening history cleared');
-    }
+    clearListeningHistory();
+    setListeningHistory([]);
+    setRecentlyPlayed([]);
+    if (engine.showToast) engine.showToast('Listening history cleared');
   };
 
   // Refresh offline tracks list when cached IDs change
@@ -941,7 +939,7 @@ export default function PlayerApp() {
 
   useEffect(() => {
     const el = searchLoadMoreRef.current;
-    if (!el || !hasMoreSearch || activeView !== 'search') return;
+    if (!el || !hasMoreSearch || currentTab !== 'search') return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
@@ -952,7 +950,7 @@ export default function PlayerApp() {
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [hasMoreSearch, activeView, loadMoreSearchResults]);
+  }, [hasMoreSearch, currentTab, loadMoreSearchResults]);
 
   // Guaranteed Unique & Deduplicated Track Lists across Views to eliminate duplicate React keys
   const uniqueSearchResults = useMemo(() => deduplicateTracks(searchResults), [searchResults]);

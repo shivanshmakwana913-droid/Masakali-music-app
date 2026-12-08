@@ -94,29 +94,24 @@ export default class ErrorBoundary extends React.Component {
     if (this.state.hasError) {
       return (
         <div className="min-h-screen bg-[#050507] text-white flex flex-col items-center justify-center p-6 text-center select-none">
-          <div className="max-w-sm w-full rounded-3xl border border-zinc-800 bg-zinc-950/90 p-6 space-y-4 shadow-2xl">
+          <div className="max-w-xs w-full rounded-3xl border border-zinc-800/80 bg-zinc-950/90 p-6 space-y-4 shadow-2xl">
             <img
               src="/logo.png"
               alt="Masakali"
               className="w-12 h-12 mx-auto object-contain opacity-90"
             />
-            <div className="space-y-1.5">
-              <h1 className="text-lg font-bold tracking-tight">Restoring Masakali</h1>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Cleared stale local cache so the app can boot cleanly on your device.
+            <div className="space-y-1">
+              <h1 className="text-base font-bold tracking-tight">Masakali</h1>
+              <p className="text-xs text-zinc-400">
+                Tap below to continue listening.
               </p>
-              {this.state.errorMessage && (
-                <p className="text-[11px] font-mono text-rose-400/90 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2 break-words">
-                  {this.state.errorMessage}
-                </p>
-              )}
             </div>
             <button
               type="button"
               onClick={this.handleManualReset}
               className="w-full py-2.5 px-4 rounded-2xl bg-white text-black text-xs font-bold hover:bg-zinc-200 active:scale-[0.98] transition-all"
             >
-              Reload App
+              Continue
             </button>
           </div>
         </div>
