@@ -1264,7 +1264,7 @@ export function useAudioEngine(initialTracks = []) {
   const ensureAutoMixQueue = useCallback(async (seedTrack = null) => {
     const baseTrack = seedTrack || (queue.length > 0 ? queue[queue.length - 1] : currentTrack);
     if (!autoPlayRadio || !baseTrack || isFetchingAutoMixRef.current) return;
-    if (queue.length > 4) return;
+    if (queue.length > 2) return;
 
     isFetchingAutoMixRef.current = true;
     try {
@@ -1506,11 +1506,16 @@ export function useAudioEngine(initialTracks = []) {
         setQueue((prev) => reRankQueue(prev, currentTrack));
       }
 
-      if (effDur > 0 && audio.currentTime / effDur >= 0.6) {
+      if (effDur > 0 && audio.currentTime / effDur >= 0.5) {
         const nextCandidate = (queue.length > 0 ? queue[0] : tracks[(currentTrackIndex + 1) % tracks.length]);
         if (nextCandidate?.id && !prewarmedIdsRef.current.has(nextCandidate.id)) {
           prewarmedIdsRef.current.add(nextCandidate.id);
-          warmTrack(nextCandidate.id);
+          warmTrack(nextCandidate.id, nextCandidate.title);
+          // Pre-buffer first ~15-20s (256KB) into browser cache when stream URL is CORS-safe
+          const preUrl = nextCandidate.audioUrl;
+          if (preUrl && preUrl.includes('/api/stream/')) {
+            fetch(preUrl, { headers: { Range: 'bytes=0-262143' }, signal: AbortSignal.timeout(4000) }).catch(() => {});
+          }
         }
       }
 
@@ -1607,6 +1612,11 @@ export function useAudioEngine(initialTracks = []) {
     const handlePause = () => {
       setIsBuffering(false);
       clearStallRecovery();
+      // Sync Audio Focus loss (e.g. phone call or external media app) with React UI state
+      if (activeEngineModeRef.current === 'html5' && isPlayingRef.current) {
+        shouldAutoPlayRef.current = false;
+        setIsPlaying(false);
+      }
     };
 
     const handleLoadedMetadata = () => {
@@ -1924,13 +1934,48 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [isPlaying, initWebAudio, currentTrack, currentTrackIndex, currentTime, playTrack]);
 
-  // Proactively pre-populate Up-Next queue when autoPlayRadio is ON and <= 4 tracks remain (Chain Evolution)
+  // Proactively pre-populate Up-Next queue when autoPlayRadio is ON and <= 2 tracks remain (Chain Evolution)
   useEffect(() => {
-    if (autoPlayRadio && (isPlaying || queue.length > 0) && queue.length <= 4 && currentTrack) {
+    if (autoPlayRadio && (isPlaying || queue.length > 0) && queue.length <= 2 && currentTrack) {
       const chainSeed = queue.length > 0 ? queue[queue.length - 1] : currentTrack;
       ensureAutoMixQueue(chainSeed);
     }
   }, [autoPlayRadio, isPlaying, queue, currentTrack, ensureAutoMixQueue]);
+
+  // Handle Headphone / Bluetooth Audio Output Disconnect cleanly
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    let prevOutputCount = null;
+    const countOutputs = async () => {
+      try {
+        const devs = await navigator.mediaDevices.enumerateDevices();
+        return devs.filter((d) => d.kind === 'audiooutput').length;
+      } catch {
+        return null;
+      }
+    };
+    countOutputs().then((c) => { prevOutputCount = c; });
+
+    const handleDeviceChange = async () => {
+      const nextCount = await countOutputs();
+      if (prevOutputCount !== null && nextCount !== null && nextCount < prevOutputCount && isPlayingRef.current) {
+        shouldAutoPlayRef.current = false;
+        if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
+          try { ytPlayerRef.current.pauseVideo(); } catch (_) {}
+        } else if (audioRef.current) {
+          audioRef.current.pause();
+        }
+        setIsPlaying(false);
+        showToast('Audio device disconnected — playback paused');
+      }
+      if (nextCount !== null) prevOutputCount = nextCount;
+    };
+
+    navigator.mediaDevices.addEventListener?.('devicechange', handleDeviceChange);
+    return () => {
+      navigator.mediaDevices.removeEventListener?.('devicechange', handleDeviceChange);
+    };
+  }, [showToast]);
 
   // Previous Track
   const handlePrevTrack = useCallback(() => {

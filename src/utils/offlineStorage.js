@@ -2,6 +2,7 @@
 const DB_NAME = 'as_music_offline_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'cached_tracks';
+const MAX_LRU_TRACKS = 35;
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -63,7 +64,23 @@ export async function saveTrackOffline(track, audioUrl) {
       };
 
       const putRequest = store.put(record);
-      putRequest.onsuccess = () => resolve(true);
+      putRequest.onsuccess = () => {
+        // LRU Disk Cache Eviction: keep latest MAX_LRU_TRACKS by savedAt
+        try {
+          const allReq = store.getAll();
+          allReq.onsuccess = () => {
+            const items = allReq.result || [];
+            if (items.length > MAX_LRU_TRACKS) {
+              items.sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0));
+              const toDelete = items.slice(0, items.length - MAX_LRU_TRACKS);
+              for (const old of toDelete) {
+                if (old?.id && old.id !== track.id) store.delete(old.id);
+              }
+            }
+          };
+        } catch (_) {}
+        resolve(true);
+      };
       putRequest.onerror = () => reject(putRequest.error);
     });
   } catch (error) {

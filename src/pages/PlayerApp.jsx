@@ -705,7 +705,7 @@ export default function PlayerApp() {
       setCorrectedSearchQuery(res.correctedQuery || null);
       setLyricMatchInfo(res.matchedFromLyrics && res.lyricMatchInfo ? res.lyricMatchInfo : null);
       setIsSearching(false);
-    }, 350);
+    }, 300);
 
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);

@@ -1725,28 +1725,37 @@ app.get('/api/next-mix', async (req, res) => {
   }
 });
 
-// Fast-load format selector: prioritizes 128kbps Opus/M4A (~96-160kbps) for instant <1s startup
-function pickFastAudioFormat(formats) {
+// Fast-load format selector: prioritizes 128kbps Opus/M4A (or 48-96kbps in low-data mode)
+function pickFastAudioFormat(formats, quality = 'normal') {
   if (!formats || formats.length === 0) return null;
 
   // Filter to valid audio formats with direct playable URL
   const audioOnly = formats.filter(f => f.has_audio && !f.has_video && f.url);
   if (audioOnly.length === 0) return formats[0];
 
-  // Scoring function: prioritize lightweight 128kbps M4A (itag 140) and Opus (itag 250 / 251)
+  const isLowData = quality === 'low';
+
+  // Scoring function: prioritize lightweight 128kbps M4A/Opus (or 48-96kbps Opus itag 249/250 in low-data mode)
   const scored = audioOnly.map(f => {
     let score = 0;
     const itag = Number(f.itag);
     const bitrate = Number(f.bitrate || f.average_bitrate || 0);
 
-    // 1. Itag 140 (128kbps AAC M4A) & Itag 250 (Opus) start fastest on mobile networks
-    if (itag === 140) score += 100;
-    else if (itag === 250) score += 98;
-    else if (itag === 251) score += 92;
-    // 3. Bitrate sweet spot: 96kbps - 160kbps (starts instantly without stutter)
-    else if (bitrate >= 96000 && bitrate <= 165000) score += 80;
-    else if (bitrate > 0 && bitrate < 96000) score += 60;
-    else score += 40; // High bitrate files (>200kbps) get lower priority to prevent buffer stalls
+    if (isLowData) {
+      if (itag === 249 || itag === 250) score += 110;
+      else if (bitrate >= 45000 && bitrate <= 98000) score += 100;
+      else if (itag === 140) score += 85;
+      else score += 40;
+    } else {
+      // 1. Itag 140 (128kbps AAC M4A) & Itag 250 (Opus) start fastest on mobile networks
+      if (itag === 140) score += 100;
+      else if (itag === 250) score += 98;
+      else if (itag === 251) score += 92;
+      // 3. Bitrate sweet spot: 96kbps - 160kbps (starts instantly without stutter)
+      else if (bitrate >= 96000 && bitrate <= 165000) score += 80;
+      else if (bitrate > 0 && bitrate < 96000) score += 60;
+      else score += 40; // High bitrate files (>200kbps) get lower priority to prevent buffer stalls
+    }
 
     return { format: f, score, bitrate };
   });
@@ -1772,7 +1781,7 @@ async function fetchOEmbedTitle(videoId) {
 }
 
 // Helper to resolve high-speed, direct audio stream format with multi-tier fallback & 2-hour in-memory caching
-async function getStreamFormat(videoId, songTitle = '', skipInnertube = false) {
+async function getStreamFormat(videoId, songTitle = '', skipInnertube = false, quality = 'normal') {
   // If songTitle was not provided in query, fetch it via oEmbed in ~150ms for reliable cloud fallback
   if (!songTitle && !videoId.startsWith('saavn_')) {
     songTitle = await fetchOEmbedTitle(videoId);
@@ -1871,7 +1880,7 @@ async function getStreamFormat(videoId, songTitle = '', skipInnertube = false) {
             const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('YT getInfo timeout')), 1400));
             const info = await Promise.race([infoPromise, timeoutPromise]);
             const formats = info.streaming_data?.adaptive_formats || [];
-            const best = pickFastAudioFormat(formats);
+            const best = pickFastAudioFormat(formats, quality);
 
             if (best && best.url) {
               const contentLength = parseInt(best.content_length, 10) || 3500000;
@@ -2108,12 +2117,13 @@ app.all('/api/stream/:videoId', async (req, res) => {
 
   const { videoId } = req.params;
   const songTitle = [req.query.title, req.query.artist].filter(Boolean).join(' ').trim();
+  const quality = (req.query.quality === 'low' || req.headers['save-data'] === 'on') ? 'low' : 'normal';
   if (!videoId) {
     return res.status(400).json({ error: 'Missing videoId' });
   }
 
   try {
-    let streamFormat = await getStreamFormat(videoId, songTitle);
+    let streamFormat = await getStreamFormat(videoId, songTitle, false, quality);
 
     // Support HEAD probes for fast metadata checks
     if (req.method === 'HEAD') {

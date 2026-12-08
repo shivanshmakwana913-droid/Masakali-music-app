@@ -27,17 +27,51 @@ const getApiRoot = () => {
 export const API_ROOT = getApiRoot();
 export const API_BASE = API_ROOT ? `${API_ROOT}/api` : '/api';
 
+const inFlightRequests = new Map();
+
 /**
- * Mobile-safe fetch with timeout (avoids AbortSignal.timeout incompatibility on older iOS Safari)
+ * Mobile-safe fetch with timeout, GET request deduplication, and exponential backoff retries.
  */
-async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
+async function fetchWithTimeout(url, options = {}, timeoutMs = 8000, maxRetries = 2) {
+  const method = String(options.method || 'GET').toUpperCase();
+  const dedupeKey = method === 'GET' ? `${method}:${url}` : null;
+
+  if (dedupeKey && inFlightRequests.has(dedupeKey)) {
+    return inFlightRequests.get(dedupeKey).then((r) => r.clone());
   }
+
+  const execute = async () => {
+    let lastErr;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { ...options, signal: controller.signal });
+        clearTimeout(timer);
+        if (res.ok || (res.status < 500 && res.status !== 429)) {
+          return res;
+        }
+        lastErr = new Error(`HTTP ${res.status}`);
+      } catch (err) {
+        clearTimeout(timer);
+        lastErr = err;
+      }
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 300 * Math.pow(2, attempt)));
+      }
+    }
+    throw lastErr;
+  };
+
+  if (dedupeKey) {
+    const promise = execute().finally(() => {
+      inFlightRequests.delete(dedupeKey);
+    });
+    inFlightRequests.set(dedupeKey, promise);
+    return promise.then((r) => r.clone());
+  }
+
+  return execute();
 }
 
 // Soft-blurred, dreamy monochrome/frosted Masakali Dove + Musical Note cover art fallback (zero network overhead, 0ms load, zero grey ... boxes)
@@ -363,21 +397,49 @@ export async function fetchSearchSuggestions(query) {
   return [];
 }
 
+const TRENDING_CACHE_KEY = 'masakali_trending_cache_v1';
+const TRENDING_CACHE_TTL_MS = 90 * 60 * 1000; // 1.5 hours
+
 /**
- * Fetch top trending songs from backend
+ * Fetch top trending songs from backend with 1.5h local cache for instant loading
  */
 export async function fetchTrendingMusic(bustCache = true) {
+  if (!bustCache) {
+    try {
+      const raw = localStorage.getItem(TRENDING_CACHE_KEY);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (cached?.savedAt && Date.now() - cached.savedAt < TRENDING_CACHE_TTL_MS && Array.isArray(cached.tracks) && cached.tracks.length > 0) {
+          return cached.tracks;
+        }
+      }
+    } catch (_) {}
+  }
+
   try {
     const cacheSuffix = bustCache ? `?_t=${Date.now()}` : '';
     const res = await fetchWithTimeout(`${API_BASE}/trending${cacheSuffix}`, {}, 20000);
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data.tracks) && data.tracks.length > 0) {
-        return data.tracks.map(t => ({ ...t, cover: getHighResThumbnail(t.cover, t.id) }));
+        const mapped = data.tracks.map(t => ({ ...t, cover: getHighResThumbnail(t.cover, t.id) }));
+        try {
+          localStorage.setItem(TRENDING_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), tracks: mapped }));
+        } catch (_) {}
+        return mapped;
       }
     }
   } catch (err) {
     console.info('Backend trending unavailable:', err.message);
+    try {
+      const raw = localStorage.getItem(TRENDING_CACHE_KEY);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (Array.isArray(cached?.tracks) && cached.tracks.length > 0) {
+          return cached.tracks;
+        }
+      }
+    } catch (_) {}
   }
   return [];
 }
