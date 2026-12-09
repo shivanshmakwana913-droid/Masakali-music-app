@@ -224,12 +224,16 @@ export default function FullScreenPlayer({
     const bufferLength = analyserNode ? analyserNode.frequencyBinCount : 32;
     const dataArray = new Uint8Array(bufferLength);
 
-    const render = () => {
+    let lastDrawAt = 0;
+    const render = (now = 0) => {
       if (document.hidden) {
         animationRef.current = null;
         return;
       }
       animationRef.current = requestAnimationFrame(render);
+      if (now - lastDrawAt < 42) return; // ~24fps cap saves mobile battery
+      lastDrawAt = now;
+
       const width = canvas.width;
       const height = canvas.height;
       ctx.clearRect(0, 0, width, height);
@@ -243,19 +247,19 @@ export default function FullScreenPlayer({
       }
 
       const barWidth = (width / bufferLength) * 2.2;
-      let x = 0;
+      const gradient = ctx.createLinearGradient(0, height, 0, 0);
+      if (isDark) {
+        gradient.addColorStop(0, '#FFFFFF');
+        gradient.addColorStop(1, 'rgba(255,255,255,0.25)');
+      } else {
+        gradient.addColorStop(0, '#09090B');
+        gradient.addColorStop(1, 'rgba(9,9,11,0.25)');
+      }
+      ctx.fillStyle = gradient;
 
+      let x = 0;
       for (let i = 0; i < bufferLength; i++) {
         const barHeight = (dataArray[i] / 255) * height * 0.9;
-        const gradient = ctx.createLinearGradient(0, height, 0, height - barHeight);
-        if (isDark) {
-          gradient.addColorStop(0, '#FFFFFF');
-          gradient.addColorStop(1, 'rgba(255,255,255,0.25)');
-        } else {
-          gradient.addColorStop(0, '#09090B');
-          gradient.addColorStop(1, 'rgba(9,9,11,0.25)');
-        }
-        ctx.fillStyle = gradient;
         ctx.fillRect(x, height - barHeight, barWidth - 2, barHeight);
         x += barWidth;
       }
@@ -288,19 +292,26 @@ export default function FullScreenPlayer({
     }
 
     const freqData = new Uint8Array(analyserNode.frequencyBinCount);
-    const tick = () => {
+    let lastAuraAt = 0;
+    let lastBassVal = 0;
+    const tick = (now = 0) => {
       if (document.hidden) {
         auraAnimRef.current = null;
         return;
       }
       auraAnimRef.current = requestAnimationFrame(tick);
+      if (now - lastAuraAt < 85) return; // ~12fps aura cap stops 60Hz React re-renders
+      lastAuraAt = now;
+
       analyserNode.getByteFrequencyData(freqData);
       // Low-frequency bins (20Hz-120Hz)
       const bassAvg = (freqData[0] + freqData[1] + (freqData[2] || 0)) / (3 * 255);
-      setBassEnergy(bassAvg);
+      if (Math.abs(bassAvg - lastBassVal) > 0.04) {
+        lastBassVal = bassAvg;
+        setBassEnergy(bassAvg);
+      }
 
       if (isBassHaptics && bassAvg > 0.78 && typeof navigator !== 'undefined' && navigator.vibrate) {
-        const now = performance.now();
         if (now - lastHapticRef.current > 220) {
           lastHapticRef.current = now;
           try { navigator.vibrate(18); } catch (_) {}

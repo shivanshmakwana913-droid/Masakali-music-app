@@ -5,7 +5,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
-import { Innertube, UniversalCache } from 'youtubei.js';
+import { Innertube, UniversalCache, Log } from 'youtubei.js';
+try { Log.setLevel(Log.Level.NONE); } catch (_) {}
 import { Ytdl } from '@distube/ytdl-core';
 
 // Resolve static dist directory for unified standalone 24/7 serving
@@ -605,16 +606,82 @@ function normalizeYouTubeRawItems(rawItems, req) {
   return results;
 }
 
-async function resolveSongFromLyrics(query, timeoutMs = 1500) {
+function extractSongTitleFromVideoTitle(rawTitle = '') {
+  const firstSeg = String(rawTitle || '').split('|')[0] || '';
+  const cleaned = firstSeg
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\b(full\s*(video|audio|song)|official\s*(music\s*)?(video|audio)|lyrical\s*video|lyric\s*video|lyrics?|title\s*track|video\s*song|audio\s*song|hd|4k)\b/gi, ' ')
+    .replace(/[-–—:"'""]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned;
+}
+
+async function resolveViaYouTubeVideoSearch(query, timeoutMs = 1800) {
+  try {
+    const client = await getYouTubeClient();
+    if (!client || typeof client.search !== 'function') return null;
+
+    const res = await Promise.race([
+      client.search(`${query} song`, { type: 'video' }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('YT video lyric timeout')), timeoutMs))
+    ]);
+
+    const videos = (res?.results || []).filter((v) => {
+      const id = v?.id || v?.content_id;
+      const title = v?.title?.text || v?.metadata?.title?.text || (typeof v?.title === 'string' ? v.title : '');
+      if (!id || !title) return false;
+      if (BLOCKED_KEYWORDS_REGEX.test(title)) return false;
+      if (/\b(status|whatsapp|ringtone|1\s*min|shorts|reels)\b/i.test(title)) return false;
+      return true;
+    });
+
+    if (videos.length === 0) return null;
+
+    // Prefer a result whose title contains Latin/English characters so JioSaavn can match the exact title
+    const asciiVideo = videos.find((v) => {
+      const t = v?.title?.text || v?.metadata?.title?.text || String(v?.title || '');
+      const clean = extractSongTitleFromVideoTitle(t);
+      return /[a-zA-Z]{3,}/.test(clean);
+    }) || videos[0];
+
+    const rawTitle = asciiVideo?.title?.text || asciiVideo?.metadata?.title?.text || String(asciiVideo?.title || '');
+    const cleanTitle = extractSongTitleFromVideoTitle(rawTitle) || rawTitle.split('|')[0].trim();
+    const videoId = asciiVideo.id || asciiVideo.content_id;
+    const author = asciiVideo?.author?.name || 'YouTube Music';
+    const durSec = Number(asciiVideo?.duration?.seconds || 210);
+    const thumb = Array.isArray(asciiVideo?.thumbnails)
+      ? (asciiVideo.thumbnails[asciiVideo.thumbnails.length - 1]?.url || '')
+      : '';
+
+    return {
+      trackName: cleanTitle,
+      artistName: author && !/lyrical|bam|mix|t-series|sony|zee/i.test(author) ? author : '',
+      resolvedQuery: cleanTitle,
+      videoId,
+      rawVideoTitle: rawTitle,
+      videoAuthor: author,
+      videoDuration: durSec >= 45 && durSec <= 600 ? durSec : 210,
+      videoThumb: thumb,
+      source: 'youtube_video_lyrics'
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+async function resolveSongFromLyrics(query, timeoutMs = 1800) {
   const cleanQ = String(query || '').trim();
   if (!cleanQ) return null;
 
-  const [lrcRes, ytSugRes] = await Promise.allSettled([
+  const [lrcRes, ytVideoRes, ytSugRes] = await Promise.allSettled([
     fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(cleanQ)}`, {
       headers: { 'User-Agent': 'Masakali-Player/1.0' },
       signal: AbortSignal.timeout(timeoutMs)
     }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-    fetchYouTubeSuggestList(`${cleanQ} song`, Math.min(timeoutMs, 1100))
+    resolveViaYouTubeVideoSearch(cleanQ, timeoutMs),
+    fetchYouTubeSuggestList(`${cleanQ} song`, Math.min(timeoutMs, 1000))
   ]);
 
   const rawTokens = cleanQ.toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
@@ -640,9 +707,8 @@ async function resolveSongFromLyrics(query, timeoutMs = 1500) {
         best = c;
       }
     }
-    if (!best) best = lrcRes.value.find((c) => c?.trackName && c?.artistName);
 
-    if (best?.trackName && best?.artistName) {
+    if (best?.trackName && best?.artistName && bestScore >= 2) {
       const cleanTrack = best.trackName.replace(/\([^)]*\)/g, '').trim() || best.trackName;
       const cleanArtist = best.artistName.split(',')[0].trim();
       return {
@@ -654,10 +720,15 @@ async function resolveSongFromLyrics(query, timeoutMs = 1500) {
     }
   }
 
+  // Primary mid-song lyric resolver: YouTube full-video search (indexes full lyrics & descriptions)
+  if (ytVideoRes.status === 'fulfilled' && ytVideoRes.value?.resolvedQuery) {
+    return ytVideoRes.value;
+  }
+
   if (ytSugRes.status === 'fulfilled' && Array.isArray(ytSugRes.value) && ytSugRes.value.length > 0) {
     const cleanSug = ytSugRes.value.find((s) => {
       const sl = s.toLowerCase();
-      return sl !== cleanQ.toLowerCase() && !/\b(status|ringtone|whatsapp|1 min|shorts|reels)\b/i.test(sl);
+      return sl !== cleanQ.toLowerCase() && !/\b(status|ringtone|whatsapp|1 min|shorts|reels|indian idol|karaoke)\b/i.test(sl);
     });
     if (cleanSug) {
       const stripped = cleanSuggestQuery(cleanSug, false);
@@ -749,7 +820,7 @@ app.get('/api/search', async (req, res) => {
         return [];
       })(),
       searchJioSaavn(effectiveQuery, req, 1, limit),
-      wordCount >= 2 ? resolveSongFromLyrics(cleanQuery, 1500) : Promise.resolve(null)
+      wordCount >= 2 ? resolveSongFromLyrics(cleanQuery, 1800) : Promise.resolve(null)
     ]);
 
     if (ytRes.status === 'fulfilled') pushUniqueTracks(ytRes.value);
@@ -763,11 +834,32 @@ app.get('/api/search', async (req, res) => {
       correctedQuery = lm.resolvedQuery;
       effectiveQuery = lm.resolvedQuery;
 
+      if (lm.videoId) {
+        const baseUrl = getPublicBaseUrl(req);
+        const thumb = getHighResThumbnail(lm.videoThumb || '', lm.videoId);
+        pushUniqueTracks([{
+          id: lm.videoId,
+          title: lm.trackName || lm.rawVideoTitle,
+          artist: lm.artistName || lm.videoAuthor || 'YouTube Music',
+          album: 'YouTube Music',
+          duration: lm.videoDuration || 210,
+          durationFormatted: formatDuration(lm.videoDuration || 210),
+          cover: thumb,
+          thumbnail: thumb,
+          audioUrl: `${baseUrl}/api/stream/${lm.videoId}?title=${encodeURIComponent(lm.trackName || '')}`,
+          directAudioUrl: null,
+          source: 'youtube',
+          genre: 'Song',
+          tags: ['Music', 'Lyric Match'],
+          lyrics: []
+        }]);
+      }
+
       const lmTitlePhon = phoneticNormalize(lm.trackName);
-      const alreadyHasMatch = Array.from(mergedMap.values()).some((t) =>
-        lmTitlePhon && phoneticNormalize(t.title).includes(lmTitlePhon)
+      const alreadyHasJioMatch = Array.from(mergedMap.values()).some((t) =>
+        t.source === 'jiosaavn' && lmTitlePhon && phoneticNormalize(t.title).includes(lmTitlePhon)
       );
-      if (!alreadyHasMatch) {
+      if (!alreadyHasJioMatch) {
         try {
           pushUniqueTracks(await searchJioSaavn(lm.resolvedQuery, req, 1, 15));
         } catch (_) {}
@@ -856,14 +948,21 @@ app.get('/api/search', async (req, res) => {
         } else if (compilationRegex.test(albumLower) || compilationRegex.test(titleLower)) {
           score -= 55;
         } else {
-          // Pin exact Lyric-to-Song resolved track at #1 (+120)
+          // Pin exact Lyric-to-Song resolved track at #1 (+140)
           if (matchedFromLyrics && lyricMatchInfo?.title) {
             const lmTitleNorm = phoneticNormalize(lyricMatchInfo.title);
             const lmArtistNorm = phoneticNormalize(lyricMatchInfo.artist || '');
-            if (lmTitleNorm && phonTitle.includes(lmTitleNorm)) {
-              score += 80;
+            const phonTitleCore = phoneticNormalize(String(t.title || '').replace(/\([^)]*\)/g, ''));
+            if (
+              lmTitleNorm &&
+              (phonTitle.includes(lmTitleNorm) ||
+                (phonTitleCore.length >= 4 && lmTitleNorm.includes(phonTitleCore)))
+            ) {
+              score += 120;
               if (lmArtistNorm && phoneticNormalize(t.artist).includes(lmArtistNorm)) {
                 score += 40;
+              } else if (phonTitleCore.length >= 4 && lmTitleNorm.includes(phonTitleCore) && lmTitleNorm.includes(phoneticNormalize(t.artist.split(',')[0]))) {
+                score += 30;
               }
             }
           }

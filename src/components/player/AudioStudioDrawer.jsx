@@ -48,8 +48,16 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
     const bufferLength = analyserNode ? analyserNode.frequencyBinCount : 32;
     const dataArray = new Uint8Array(bufferLength);
 
-    const render = () => {
+    let lastDrawAt = 0;
+    const render = (now = 0) => {
+      if (document.hidden) {
+        animationRef.current = null;
+        return;
+      }
       animationRef.current = requestAnimationFrame(render);
+      if (now - lastDrawAt < 42) return; // ~24fps cap saves mobile battery
+      lastDrawAt = now;
+
       const width = canvas.width;
       const height = canvas.height;
       ctx.clearRect(0, 0, width, height);
@@ -63,25 +71,39 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
       }
 
       const barWidth = (width / bufferLength) * 2.2;
+      const gradient = ctx.createLinearGradient(0, height, 0, 0);
+      if (isDark) {
+        gradient.addColorStop(0, '#FFFFFF');
+        gradient.addColorStop(1, '#52525B');
+      } else {
+        gradient.addColorStop(0, '#09090B');
+        gradient.addColorStop(1, '#A1A1AA');
+      }
+      ctx.fillStyle = gradient;
+
       let x = 0;
       for (let i = 0; i < bufferLength; i++) {
         const barHeight = (dataArray[i] / 255) * height * 0.9;
-        const gradient = ctx.createLinearGradient(0, height, 0, height - barHeight);
-        if (isDark) {
-          gradient.addColorStop(0, '#FFFFFF');
-          gradient.addColorStop(1, '#52525B');
-        } else {
-          gradient.addColorStop(0, '#09090B');
-          gradient.addColorStop(1, '#A1A1AA');
-        }
-        ctx.fillStyle = gradient;
         ctx.fillRect(x, height - barHeight, barWidth - 2, barHeight);
         x += barWidth;
       }
     };
 
-    render();
+    const handleVisibility = () => {
+      if (document.hidden) {
+        if (animationRef.current) {
+          cancelAnimationFrame(animationRef.current);
+          animationRef.current = null;
+        }
+      } else if (!animationRef.current) {
+        render();
+      }
+    };
+
+    if (!document.hidden) render();
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (animationRef.current) cancelAnimationFrame(animationRef.current);
     };
   }, [isOpen, analyserNode, isPlaying, isDark]);

@@ -168,8 +168,8 @@ async function generateGlassNotificationBanner(track) {
 
   try {
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
+    canvas.width = 256;
+    canvas.height = 256;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
@@ -177,37 +177,30 @@ async function generateGlassNotificationBanner(track) {
     const coverImg = hasCustomCover ? await loadImageSafe(track.cover, 3000) : null;
 
     if (coverImg) {
-      // Case A: Track Has Cover Art -> Atmospheric Glass Backdrop + Frosted Frame + Sharp Cover + Pill Watermark
+      // Lightweight dark atmospheric gradient + sharp cover (no CPU-heavy Gaussian blur filter)
+      ctx.fillStyle = '#09090B';
+      ctx.fillRect(0, 0, 256, 256);
       ctx.save();
-      ctx.filter = 'blur(28px) brightness(0.55) saturate(140%)';
-      ctx.drawImage(coverImg, -36, -36, 584, 584);
+      ctx.globalAlpha = 0.35;
+      ctx.drawImage(coverImg, 0, 0, 256, 256);
       ctx.restore();
 
-      const vignette = ctx.createLinearGradient(0, 0, 0, 512);
-      vignette.addColorStop(0, 'rgba(9, 9, 11, 0.22)');
-      vignette.addColorStop(1, 'rgba(9, 9, 11, 0.55)');
+      const vignette = ctx.createLinearGradient(0, 0, 0, 256);
+      vignette.addColorStop(0, 'rgba(9, 9, 11, 0.45)');
+      vignette.addColorStop(1, 'rgba(9, 9, 11, 0.85)');
       ctx.fillStyle = vignette;
-      ctx.fillRect(0, 0, 512, 512);
+      ctx.fillRect(0, 0, 256, 256);
 
-      // Frosted translucent outer card frame
-      ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-      ctx.shadowBlur = 32;
-      ctx.shadowOffsetY = 14;
-      drawRoundedRectPath(ctx, 78, 70, 356, 356, 28);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-      ctx.fill();
-      ctx.restore();
-
-      drawRoundedRectPath(ctx, 78, 70, 356, 356, 28);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      drawRoundedRectPath(ctx, 28, 28, 200, 200, 18);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Sharp centered 340x340 square album cover
       ctx.save();
-      drawRoundedRectPath(ctx, 86, 78, 340, 340, 22);
+      drawRoundedRectPath(ctx, 32, 32, 192, 192, 16);
       ctx.clip();
+      ctx.drawImage(coverImg, 32, 32, 192, 192);
+      ctx.restore();
       const iw = coverImg.naturalWidth || coverImg.width || 512;
       const ih = coverImg.naturalHeight || coverImg.height || 512;
       const scale = Math.max(340 / iw, 340 / ih);
@@ -379,6 +372,10 @@ export function useAudioEngine(initialTracks = []) {
   const sponsorSegmentsRef = useRef([]);
   const skippedSponsorKeysRef = useRef(new Set());
   const lastBgTimeUpdateRef = useRef(0);
+  const lastPositionStateAtRef = useRef(0);
+  const userPausedRef = useRef(false);
+  const lastCtxResumeAtRef = useRef(0);
+  const bgResumeTimerRef = useRef(null);
   const titleFallbackAttemptedRef = useRef(new Set());
 
   // Refs for Web Audio API nodes & HTMLAudioElement
@@ -492,8 +489,16 @@ export function useAudioEngine(initialTracks = []) {
                   }
                 } else if (state === 2) {
                   // YT.PlayerState.PAUSED
-                  setIsPlaying(false);
-                  setIsBuffering(false);
+                  if (document.hidden && shouldAutoPlayRef.current && !userPausedRef.current) {
+                    setTimeout(() => {
+                      if (activeEngineModeRef.current === 'youtube' && shouldAutoPlayRef.current && !userPausedRef.current) {
+                        try { player.playVideo(); } catch (_) {}
+                      }
+                    }, 220);
+                  } else {
+                    setIsPlaying(false);
+                    setIsBuffering(false);
+                  }
                 } else if (state === 3) {
                   // YT.PlayerState.BUFFERING
                   setIsBuffering(true);
@@ -647,9 +652,11 @@ export function useAudioEngine(initialTracks = []) {
         }
       }
 
-      // AudioContext state keeper: immediately resume if mobile OS attempts to suspend during playback
+      // AudioContext state keeper: resume with 500ms cooldown so OS background suspension never spins CPU
       ctx.onstatechange = () => {
-        if (ctx.state === 'suspended' && isPlayingRef.current) {
+        const now = Date.now();
+        if (ctx.state === 'suspended' && isPlayingRef.current && !userPausedRef.current && now - lastCtxResumeAtRef.current > 500) {
+          lastCtxResumeAtRef.current = now;
           ctx.resume().catch(() => {});
         }
       };
@@ -1119,6 +1126,7 @@ export function useAudioEngine(initialTracks = []) {
       } catch (_) {}
 
       setCurrentTime(0);
+      userPausedRef.current = false;
       shouldAutoPlayRef.current = true;
       setIsPlaying(true);    // Instant optimistic visual feedback
       setIsBuffering(true);  // Smart micro-spinner until audio starts flowing
@@ -1552,8 +1560,16 @@ export function useAudioEngine(initialTracks = []) {
         }
       }
 
-      // Continuously synchronize Lock-Screen Position State for smooth lock-screen scrub bars
-      if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && Number.isFinite(audio.duration) && audio.duration > 0) {
+      // Throttle Lock-Screen Position State updates (2s foreground, 5s background) to save battery
+      const posThrottleMs = document.hidden ? 5000 : 2000;
+      if (
+        'mediaSession' in navigator &&
+        navigator.mediaSession.setPositionState &&
+        Number.isFinite(audio.duration) &&
+        audio.duration > 0 &&
+        nowMs - lastPositionStateAtRef.current >= posThrottleMs
+      ) {
+        lastPositionStateAtRef.current = nowMs;
         try {
           navigator.mediaSession.setPositionState({
             duration: audio.duration,
@@ -1686,8 +1702,26 @@ export function useAudioEngine(initialTracks = []) {
     const handlePause = () => {
       setIsBuffering(false);
       clearStallRecovery();
-      // Sync Audio Focus loss (e.g. phone call or external media app) with React UI state
-      if (activeEngineModeRef.current === 'html5' && isPlayingRef.current) {
+      if (activeEngineModeRef.current !== 'html5') return;
+
+      // If browser/OS transiently paused background audio (e.g. opening Chrome), auto-resume once
+      if (!userPausedRef.current && shouldAutoPlayRef.current && document.hidden) {
+        if (bgResumeTimerRef.current) clearTimeout(bgResumeTimerRef.current);
+        bgResumeTimerRef.current = setTimeout(() => {
+          if (!userPausedRef.current && shouldAutoPlayRef.current && audio.paused && activeEngineModeRef.current === 'html5') {
+            if (audioCtxRef.current?.state === 'suspended') {
+              audioCtxRef.current.resume().catch(() => {});
+            }
+            audio.play().catch(() => {
+              shouldAutoPlayRef.current = false;
+              setIsPlaying(false);
+            });
+          }
+        }, 180);
+        return;
+      }
+
+      if (isPlayingRef.current) {
         shouldAutoPlayRef.current = false;
         setIsPlaying(false);
       }
@@ -1893,15 +1927,23 @@ export function useAudioEngine(initialTracks = []) {
     }
 
     let lastTime = performance.now();
+    let lastPanUiAt = 0;
     const orbitSpeed = 0.8;
 
     const animate8D = (now) => {
+      if (document.hidden) {
+        animationFrame8DRef.current = null;
+        return;
+      }
       const dt = (now - lastTime) / 1000;
       lastTime = now;
       panAngleRef.current += orbitSpeed * dt;
 
       const panValue = Math.sin(panAngleRef.current);
-      setPanPosition(panValue);
+      if (now - lastPanUiAt >= 120) {
+        lastPanUiAt = now;
+        setPanPosition(panValue);
+      }
 
       if (pannerNodeRef.current && pannerNodeRef.current.pan) {
         pannerNodeRef.current.pan.value = panValue;
@@ -1910,9 +1952,25 @@ export function useAudioEngine(initialTracks = []) {
       animationFrame8DRef.current = requestAnimationFrame(animate8D);
     };
 
-    animationFrame8DRef.current = requestAnimationFrame(animate8D);
+    const handle8DVisibility = () => {
+      if (document.hidden) {
+        if (animationFrame8DRef.current) {
+          cancelAnimationFrame(animationFrame8DRef.current);
+          animationFrame8DRef.current = null;
+        }
+      } else if (!animationFrame8DRef.current) {
+        lastTime = performance.now();
+        animationFrame8DRef.current = requestAnimationFrame(animate8D);
+      }
+    };
+
+    if (!document.hidden) {
+      animationFrame8DRef.current = requestAnimationFrame(animate8D);
+    }
+    document.addEventListener('visibilitychange', handle8DVisibility);
 
     return () => {
+      document.removeEventListener('visibilitychange', handle8DVisibility);
       if (animationFrame8DRef.current) {
         cancelAnimationFrame(animationFrame8DRef.current);
       }
@@ -1964,10 +2022,12 @@ export function useAudioEngine(initialTracks = []) {
     triggerHaptic(10);
     if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
       if (isPlaying) {
+        userPausedRef.current = true;
         shouldAutoPlayRef.current = false;
         try { ytPlayerRef.current.pauseVideo(); } catch (_) {}
         setIsPlaying(false);
       } else {
+        userPausedRef.current = false;
         shouldAutoPlayRef.current = true;
         try { ytPlayerRef.current.playVideo(); } catch (_) {}
         setIsPlaying(true);
@@ -1979,6 +2039,7 @@ export function useAudioEngine(initialTracks = []) {
 
     // If resuming from a restored session where <audio>.src is not loaded yet
     if (!audioRef.current.src && currentTrack?.audioUrl) {
+      userPausedRef.current = false;
       const resumeAt = pendingResumeTimeRef.current || currentTime || 0;
       pendingResumeTimeRef.current = 0;
       playTrack(currentTrack, currentTrackIndex, { isAutoAdvance: true, resumeAt });
@@ -1986,6 +2047,7 @@ export function useAudioEngine(initialTracks = []) {
     }
 
     if (isPlaying) {
+      userPausedRef.current = true;
       shouldAutoPlayRef.current = false;
       if (stallWatchdogRef.current) {
         clearTimeout(stallWatchdogRef.current);
@@ -1994,6 +2056,7 @@ export function useAudioEngine(initialTracks = []) {
       audioRef.current.pause();
       setIsPlaying(false);
     } else {
+      userPausedRef.current = false;
       shouldAutoPlayRef.current = true;
       audioRef.current.play()
         .then(() => setIsPlaying(true))
@@ -2103,7 +2166,7 @@ export function useAudioEngine(initialTracks = []) {
           setCurrentTime(audioRef.current.currentTime || 0);
         }
       }
-      if (isPlayingRef.current) {
+      if ((isPlayingRef.current || shouldAutoPlayRef.current) && !userPausedRef.current) {
         if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
           try {
             const st = ytPlayerRef.current.getPlayerState?.();
@@ -2206,6 +2269,7 @@ export function useAudioEngine(initialTracks = []) {
 
     const actionHandlers = [
       ['play', () => {
+        userPausedRef.current = false;
         shouldAutoPlayRef.current = true;
         if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
           try { ytPlayerRef.current.playVideo(); setIsPlaying(true); } catch (_) {}
@@ -2219,6 +2283,7 @@ export function useAudioEngine(initialTracks = []) {
         }
       }],
       ['pause', () => {
+        userPausedRef.current = true;
         shouldAutoPlayRef.current = false;
         if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
           try { ytPlayerRef.current.pauseVideo(); setIsPlaying(false); } catch (_) {}
@@ -2252,6 +2317,7 @@ export function useAudioEngine(initialTracks = []) {
         seek(Math.min(effDur, cur + offset));
       }],
       ['stop', () => {
+        userPausedRef.current = true;
         shouldAutoPlayRef.current = false;
         if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
           try { ytPlayerRef.current.stopVideo(); } catch (_) {}
