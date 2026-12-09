@@ -1689,6 +1689,10 @@ export function useAudioEngine(initialTracks = []) {
       if (currentTrack?.id) {
         saveImmediateHistory(currentTrack);
       }
+      if ('mediaSession' in navigator && currentTrack) {
+        syncMediaSessionMetadata(currentTrack);
+        try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
+      }
     };
     const forceAutoPlayOnReady = () => {
       setIsBuffering(false);
@@ -2202,58 +2206,45 @@ export function useAudioEngine(initialTracks = []) {
     };
   }, []);
 
-  // Full Lock-Screen & Notification Media Session Controls (navigator.mediaSession)
-  useEffect(() => {
-    if (!('mediaSession' in navigator) || !currentTrack) return;
+  // Stable helper to register Lock-Screen & Notification MediaMetadata with absolute HTTPS URLs (Android WebAPK/PWA safe)
+  const syncMediaSessionMetadata = useCallback((track) => {
+    if (typeof window === 'undefined' || !('mediaSession' in navigator) || !track) return;
+    const origin = window.location.origin;
+    const absLogo = `${origin}/logo.png`;
+    const artwork = [];
 
-    let cancelled = false;
-
-    // 1. Register immediate MediaMetadata while glassmorphic 512x512 banner renders
-    const baseArtwork = [];
-    if (currentTrack.cover && !currentTrack.cover.startsWith('data:') && currentTrack.cover !== '/logo.png') {
-      baseArtwork.push(
-        { src: currentTrack.cover, sizes: '96x96', type: 'image/jpeg' },
-        { src: currentTrack.cover, sizes: '256x256', type: 'image/jpeg' },
-        { src: currentTrack.cover, sizes: '512x512', type: 'image/jpeg' }
+    if (track.cover && !track.cover.startsWith('data:') && track.cover !== '/logo.png') {
+      const absCover = track.cover.startsWith('http')
+        ? track.cover
+        : `${origin}${track.cover.startsWith('/') ? '' : '/'}${track.cover}`;
+      artwork.push(
+        { src: absCover, sizes: '96x96' },
+        { src: absCover, sizes: '192x192' },
+        { src: absCover, sizes: '256x256' },
+        { src: absCover, sizes: '512x512' }
       );
     }
-    baseArtwork.push(
-      { src: '/logo.png', sizes: '96x96', type: 'image/png' },
-      { src: '/logo.png', sizes: '192x192', type: 'image/png' },
-      { src: '/logo.png', sizes: '512x512', type: 'image/png' }
+    artwork.push(
+      { src: absLogo, sizes: '96x96', type: 'image/png' },
+      { src: absLogo, sizes: '192x192', type: 'image/png' },
+      { src: absLogo, sizes: '512x512', type: 'image/png' }
     );
 
     try {
       navigator.mediaSession.metadata = new window.MediaMetadata({
-        title: currentTrack.title || 'Masakali',
-        artist: currentTrack.artist || 'Free Your Music',
-        album: 'Masakali 🕊️',
-        artwork: baseArtwork
+        title: track.title || 'Masakali',
+        artist: track.artist || 'Free Your Music',
+        album: track.album || 'Masakali',
+        artwork
       });
-    } catch (e) {
-      console.warn('MediaMetadata registration error:', e);
-    }
+    } catch (_) {}
+  }, []);
 
-    // 2. Render sleek 512x512 Glassmorphic Notification & Lock-Screen Banner
-    generateGlassNotificationBanner(currentTrack).then((bannerDataUrl) => {
-      if (cancelled || !bannerDataUrl) return;
-      try {
-        navigator.mediaSession.metadata = new window.MediaMetadata({
-          title: currentTrack.title || 'Masakali',
-          artist: currentTrack.artist || 'Free Your Music',
-          album: 'Masakali 🕊️',
-          artwork: [
-            { src: bannerDataUrl, sizes: '512x512', type: 'image/png' },
-            ...baseArtwork
-          ]
-        });
-      } catch (_) {}
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [currentTrack]);
+  // Full Lock-Screen & Notification Media Session Controls (navigator.mediaSession)
+  useEffect(() => {
+    if (!currentTrack) return;
+    syncMediaSessionMetadata(currentTrack);
+  }, [currentTrack, syncMediaSessionMetadata]);
 
   // Synchronize MediaSession playbackState
   useEffect(() => {
@@ -2263,7 +2254,20 @@ export function useAudioEngine(initialTracks = []) {
     } catch (_) {}
   }, [isPlaying]);
 
-  // Wire Hardware & Lock-Screen Action Handlers
+  const mediaPrevTrackRef = useRef(handlePrevTrack);
+  const mediaNextTrackRef = useRef(handleNextTrack);
+  const mediaSeekRef = useRef(seek);
+  const mediaCurrentTimeRef = useRef(currentTime);
+  const mediaDurationRef = useRef(duration);
+  useEffect(() => {
+    mediaPrevTrackRef.current = handlePrevTrack;
+    mediaNextTrackRef.current = handleNextTrack;
+    mediaSeekRef.current = seek;
+    mediaCurrentTimeRef.current = currentTime;
+    mediaDurationRef.current = duration;
+  }, [handlePrevTrack, handleNextTrack, seek, currentTime, duration]);
+
+  // Wire Hardware & Lock-Screen Action Handlers ONCE (never tear down on timeupdate)
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
 
@@ -2294,27 +2298,29 @@ export function useAudioEngine(initialTracks = []) {
           setIsPlaying(false);
         }
       }],
-      ['previoustrack', () => handlePrevTrack()],
-      ['nexttrack', () => handleNextTrack()],
+      ['previoustrack', () => mediaPrevTrackRef.current?.()],
+      ['nexttrack', () => mediaNextTrackRef.current?.()],
       ['seekto', (details) => {
         if (details.seekTime !== undefined && details.seekTime !== null) {
-          seek(details.seekTime);
+          mediaSeekRef.current?.(details.seekTime);
         }
       }],
       ['seekbackward', (details) => {
         const offset = details.seekOffset || 10;
         const cur = activeEngineModeRef.current === 'youtube'
-          ? (ytPlayerRef.current?.getCurrentTime?.() || currentTime)
-          : (audioRef.current?.currentTime || currentTime);
-        seek(Math.max(0, cur - offset));
+          ? (ytPlayerRef.current?.getCurrentTime?.() || mediaCurrentTimeRef.current)
+          : (audioRef.current?.currentTime || mediaCurrentTimeRef.current);
+        mediaSeekRef.current?.(Math.max(0, cur - offset));
       }],
       ['seekforward', (details) => {
         const offset = details.seekOffset || 10;
         const cur = activeEngineModeRef.current === 'youtube'
-          ? (ytPlayerRef.current?.getCurrentTime?.() || currentTime)
-          : (audioRef.current?.currentTime || currentTime);
-        const effDur = (duration && Number.isFinite(duration) && duration > 0) ? duration : 180;
-        seek(Math.min(effDur, cur + offset));
+          ? (ytPlayerRef.current?.getCurrentTime?.() || mediaCurrentTimeRef.current)
+          : (audioRef.current?.currentTime || mediaCurrentTimeRef.current);
+        const effDur = (mediaDurationRef.current && Number.isFinite(mediaDurationRef.current) && mediaDurationRef.current > 0)
+          ? mediaDurationRef.current
+          : 180;
+        mediaSeekRef.current?.(Math.min(effDur, cur + offset));
       }],
       ['stop', () => {
         userPausedRef.current = true;
@@ -2342,7 +2348,7 @@ export function useAudioEngine(initialTracks = []) {
         } catch (_) {}
       }
     };
-  }, [handlePrevTrack, handleNextTrack, seek]);
+  }, []);
 
   // Equalizer Band Gain Change
   const setEqBand = useCallback((bandIndex, gainDb) => {
