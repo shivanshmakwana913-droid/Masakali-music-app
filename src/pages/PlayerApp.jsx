@@ -730,7 +730,7 @@ export default function PlayerApp() {
       setCorrectedSearchQuery(res.correctedQuery || null);
       setLyricMatchInfo(res.matchedFromLyrics && res.lyricMatchInfo ? res.lyricMatchInfo : null);
       setIsSearching(false);
-    }, 220);
+    }, 250);
 
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
@@ -1082,6 +1082,36 @@ export default function PlayerApp() {
                 {track.artist}
               </p>
             </div>
+            {track.matchedLyricLine && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                <span
+                  className={`inline-flex items-center max-w-full px-2 py-0.5 rounded-full text-[11px] italic truncate border ${
+                    isDark
+                      ? 'bg-[#1DB954]/10 border-[#1DB954]/30 text-[#1DB954]'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  }`}
+                  title={track.matchedLyricLine}
+                >
+                  &ldquo; ...{track.matchedLyricLine}... &rdquo;
+                </span>
+                {typeof track.lyricTimestampSeconds === 'number' && track.lyricTimestampSeconds >= 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const list = prefix === 'search-res' && searchResults.length > 0 ? searchResults : undefined;
+                      playTrack(track, list);
+                      engine.seek(track.lyricTimestampSeconds);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#1DB954] text-black hover:brightness-110 active:scale-95 transition-all shrink-0"
+                    title={`Play from ${engine.formatTime(track.lyricTimestampSeconds)}`}
+                  >
+                    <Play className="w-2.5 h-2.5 fill-current" />
+                    <span>Play from {engine.formatTime(track.lyricTimestampSeconds)}</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 

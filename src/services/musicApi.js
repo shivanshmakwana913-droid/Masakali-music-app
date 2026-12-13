@@ -224,8 +224,145 @@ export async function wakeUpBackend(onWakingChange) {
 const searchLruCache = new Map();
 const MAX_SEARCH_CACHE_ENTRIES = 50;
 
+function extractBestLyricLineClient(entry, queryTokens) {
+  const synced = String(entry?.syncedLyrics || '');
+  const plain = String(entry?.plainLyrics || '');
+  const lines = [];
+
+  if (synced) {
+    for (const rawLine of synced.split(/\r?\n/)) {
+      const m = rawLine.match(/^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.+)$/);
+      if (m) {
+        const text = m[4].trim();
+        if (text && !/^[\[\(].*[\]\)]$/.test(text)) {
+          lines.push({ text, ts: (parseInt(m[1], 10) || 0) * 60 + (parseInt(m[2], 10) || 0) });
+        }
+      }
+    }
+  }
+  if (lines.length === 0 && plain) {
+    for (const rawLine of plain.split(/\r?\n/)) {
+      const text = rawLine.trim();
+      if (text) lines.push({ text, ts: null });
+    }
+  }
+  if (lines.length === 0) return { matchedLyricLine: null, lyricTimestampSeconds: null };
+
+  let best = lines[0];
+  let bestHits = -1;
+  for (const line of lines) {
+    const low = line.text.toLowerCase();
+    let hits = 0;
+    for (const tok of queryTokens) {
+      if (low.includes(tok)) hits += 1;
+    }
+    if (hits > bestHits) {
+      bestHits = hits;
+      best = line;
+    }
+  }
+  return bestHits > 0
+    ? { matchedLyricLine: best.text, lyricTimestampSeconds: best.ts }
+    : { matchedLyricLine: null, lyricTimestampSeconds: null };
+}
+
+function getTasteArtistBoost(artistName) {
+  if (!artistName || typeof localStorage === 'undefined') return 0;
+  let boost = 0;
+  const lowArtist = String(artistName).toLowerCase();
+  try {
+    const affRaw = localStorage.getItem('masakali_affinity');
+    if (affRaw) {
+      const aff = JSON.parse(affRaw);
+      const artists = aff?.artists || {};
+      for (const [k, score] of Object.entries(artists)) {
+        if (lowArtist.includes(String(k).toLowerCase())) boost += Math.min(20, Number(score) || 0);
+      }
+    }
+    const tasteRaw = localStorage.getItem('masakali_user_taste');
+    if (tasteRaw) {
+      const taste = JSON.parse(tasteRaw);
+      const favArtists = taste?.artists || taste?.favoriteArtists || [];
+      if (Array.isArray(favArtists) && favArtists.some((a) => lowArtist.includes(String(a).toLowerCase()))) {
+        boost += 15;
+      }
+    }
+  } catch (_) {}
+  return boost;
+}
+
+async function fetchLiveLyricLineMatch(cleanQ) {
+  const words = cleanQ.split(/\s+/).filter(Boolean);
+  const looksLikeCategory = /\b(hits|songs?|bollywood|punjabi|hindi|lofi|lo-fi|chill|romantic|acoustic|unplugged|chartbusters|playlist|remix|mix|latest|202\d)\b/i.test(cleanQ);
+  if (words.length < 2 || looksLikeCategory) return null;
+
+  const tokens = cleanQ.toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
+
+  try {
+    const lrcRes = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(cleanQ)}`, {
+      signal: AbortSignal.timeout(2200)
+    });
+    if (lrcRes.ok) {
+      const list = await lrcRes.json();
+      if (Array.isArray(list) && list.length > 0) {
+        let best = null;
+        let bestScore = 0;
+        for (const c of list) {
+          if (!c?.trackName || !c?.artistName) continue;
+          const body = `${c.plainLyrics || ''} ${c.syncedLyrics || ''}`.toLowerCase();
+          if (!body) continue;
+          let hits = 0;
+          for (const tok of tokens) {
+            if (body.includes(tok)) hits += 2;
+          }
+          // Prefer exact phrase match in lyrics
+          if (body.includes(cleanQ.toLowerCase())) hits += 6;
+          hits += getTasteArtistBoost(c.artistName) * 0.2;
+          if (hits > bestScore) {
+            bestScore = hits;
+            best = c;
+          }
+        }
+        if (best && bestScore >= 4) {
+          const cleanTrack = best.trackName.replace(/\([^)]*\)/g, '').trim() || best.trackName;
+          const cleanArtist = best.artistName.split(',')[0].trim();
+          const snippet = extractBestLyricLineClient(best, tokens);
+          if (snippet.matchedLyricLine) {
+            return {
+              title: cleanTrack,
+              artist: cleanArtist,
+              resolvedQuery: `${cleanTrack} ${cleanArtist}`.trim(),
+              matchedLyricLine: snippet.matchedLyricLine,
+              lyricTimestampSeconds: snippet.lyricTimestampSeconds
+            };
+          }
+        }
+      }
+    }
+  } catch (_) {}
+
+  // Backend fallback if client LRCLIB timed out
+  try {
+    const fbRes = await fetchWithTimeout(`${API_BASE}/lyric-search?q=${encodeURIComponent(cleanQ)}`, {}, 2200);
+    if (fbRes.ok) {
+      const data = await fbRes.json();
+      if (data?.match?.resolvedQuery) {
+        return {
+          title: data.match.trackName,
+          artist: data.match.artistName,
+          resolvedQuery: data.match.resolvedQuery,
+          matchedLyricLine: data.match.matchedLyricLine || null,
+          lyricTimestampSeconds: typeof data.match.lyricTimestampSeconds === 'number' ? data.match.lyricTimestampSeconds : null
+        };
+      }
+    }
+  } catch (_) {}
+
+  return null;
+}
+
 /**
- * Search real tracks with session LRU cache, pagination, and multi-category results
+ * Search real tracks with session LRU cache, parallel Instagram-style LRCLIB lyric search, and pagination
  */
 export async function searchMusic(query, bustCache = false, page = 1, limit = 30) {
   if (!query || !query.trim()) {
@@ -251,26 +388,109 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
       searchLruCache.delete(oldest);
     }
     searchLruCache.set(cacheKey, payload);
+    if (safePage === 1 && payload.tracks[0]?.id) {
+      warmTrack(payload.tracks[0].id, payload.tracks[0].title);
+    }
     return payload;
   };
+
+  // Run Track A (Direct Catalog Search) & Track B (Live LRCLIB Lyric-Line Search) simultaneously in parallel on page 1
+  const lyricPromise = safePage === 1 ? fetchLiveLyricLineMatch(cleanQ) : Promise.resolve(null);
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const cacheSuffix = bustCache ? `&_t=${Date.now()}` : '';
-      const res = await fetchWithTimeout(`${API_BASE}/search?q=${encodeURIComponent(cleanQ)}&page=${safePage}&limit=${limit}${cacheSuffix}`, {}, 15000);
+      const [res, liveLyricMatch] = await Promise.all([
+        fetchWithTimeout(`${API_BASE}/search?q=${encodeURIComponent(cleanQ)}&page=${safePage}&limit=${limit}${cacheSuffix}`, {}, 15000),
+        attempt === 0 ? lyricPromise : Promise.resolve(null)
+      ]);
 
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data.tracks) && data.tracks.length > 0) {
-          return saveSearchCache({ 
-            tracks: data.tracks.map(t => ({ ...t, cover: getHighResThumbnail(t.cover, t.id) })), 
+        let tracks = Array.isArray(data.tracks)
+          ? data.tracks.map((t) => ({ ...t, cover: getHighResThumbnail(t.cover, t.id) }))
+          : [];
+        let matchedFromLyrics = Boolean(data.matchedFromLyrics);
+        let lyricMatchInfo = data.lyricMatchInfo || null;
+        let correctedQuery = data.correctedQuery || null;
+
+        // Smart Mind-Match Merging: if LRCLIB found a lyric-line match, pin its official playable track at #1
+        const activeLyric = liveLyricMatch || (matchedFromLyrics && lyricMatchInfo ? lyricMatchInfo : null);
+        if (safePage === 1 && activeLyric?.title) {
+          const normLyrTitle = activeLyric.title.toLowerCase().replace(/[^a-z0-9]/g, '');
+          const normLyrArtist = (activeLyric.artist || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+          // Check if catalog already has a matching track (score by title + user taste/affinity)
+          let bestIdx = -1;
+          let bestMatchScore = -1;
+          tracks.forEach((t, idx) => {
+            const nt = (t.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+            const na = (t.artist || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+            if (normLyrTitle && nt.includes(normLyrTitle)) {
+              let s = 50 + getTasteArtistBoost(t.artist);
+              if (normLyrArtist && na.includes(normLyrArtist)) s += 30;
+              if (!/\b(lofi|lo-fi|slowed|reverb|cover|remix|karaoke)\b/i.test(t.title || '')) s += 20;
+              if (s > bestMatchScore) {
+                bestMatchScore = s;
+                bestIdx = idx;
+              }
+            }
+          });
+
+          // If catalog didn't have the lyric-matched song yet, fetch its official playable track immediately
+          if (bestIdx === -1 && activeLyric.resolvedQuery) {
+            try {
+              const targetedRes = await fetchWithTimeout(
+                `${API_BASE}/search?q=${encodeURIComponent(activeLyric.resolvedQuery)}&page=1&limit=15`,
+                {},
+                5000
+              );
+              if (targetedRes.ok) {
+                const tData = await targetedRes.json();
+                if (Array.isArray(tData.tracks) && tData.tracks.length > 0) {
+                  const mappedTargeted = tData.tracks.map((t) => ({ ...t, cover: getHighResThumbnail(t.cover, t.id) }));
+                  const existingIds = new Set(tracks.map((t) => t.id));
+                  const fresh = mappedTargeted.filter((t) => t?.id && !existingIds.has(t.id));
+                  tracks = [...fresh, ...tracks];
+                  bestIdx = 0;
+                }
+              }
+            } catch (_) {}
+          }
+
+          if (bestIdx >= 0 && tracks[bestIdx]) {
+            const pinned = {
+              ...tracks[bestIdx],
+              matchedLyricLine: activeLyric.matchedLyricLine || lyricMatchInfo?.matchedLyricLine || null,
+              lyricTimestampSeconds:
+                typeof activeLyric.lyricTimestampSeconds === 'number'
+                  ? activeLyric.lyricTimestampSeconds
+                  : typeof lyricMatchInfo?.lyricTimestampSeconds === 'number'
+                  ? lyricMatchInfo.lyricTimestampSeconds
+                  : null
+            };
+            tracks = [pinned, ...tracks.filter((_, idx) => idx !== bestIdx)];
+            matchedFromLyrics = true;
+            lyricMatchInfo = {
+              title: activeLyric.title,
+              artist: activeLyric.artist,
+              matchedLyricLine: pinned.matchedLyricLine,
+              lyricTimestampSeconds: pinned.lyricTimestampSeconds
+            };
+            if (!correctedQuery) correctedQuery = activeLyric.resolvedQuery || activeLyric.title;
+          }
+        }
+
+        if (tracks.length > 0) {
+          return saveSearchCache({
+            tracks,
             artists: Array.isArray(data.artists) ? data.artists : [],
             albums: Array.isArray(data.albums) ? data.albums : [],
             hasMore: Boolean(data.hasMore),
-            correctedQuery: data.correctedQuery || null,
-            matchedFromLyrics: Boolean(data.matchedFromLyrics),
-            lyricMatchInfo: data.lyricMatchInfo || null,
-            isRealBackend: true 
+            correctedQuery,
+            matchedFromLyrics,
+            lyricMatchInfo,
+            isRealBackend: true
           });
         }
       }

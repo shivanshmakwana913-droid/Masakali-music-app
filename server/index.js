@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import { Innertube, UniversalCache, Log } from 'youtubei.js';
-try { Log.setLevel(Log.Level.NONE); } catch (_) {}
+try { Log.setLevel(Log.Level.NONE); } catch (_) { }
 import { Ytdl } from '@distube/ytdl-core';
 
 // Resolve static dist directory for unified standalone 24/7 serving
@@ -26,7 +26,7 @@ if (!fs.existsSync(distPath)) {
 // Force IPv4 lookup first to prevent connect timeout errors on Windows
 try {
   dns.setDefaultResultOrder('ipv4first');
-} catch (_) {}
+} catch (_) { }
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -130,8 +130,8 @@ async function fetchYouTubeTranscript(videoId, client, estDuration) {
     if (captionTracks.length > 0) {
       // Preferred language order: Hindi / Hindi-Latin -> English -> first available
       const preferredTrack = captionTracks.find(t => t.language_code === 'hi' || t.language_code === 'hi-Latn') ||
-                             captionTracks.find(t => t.language_code?.startsWith('en')) ||
-                             captionTracks[0];
+        captionTracks.find(t => t.language_code?.startsWith('en')) ||
+        captionTracks[0];
 
       if (preferredTrack?.base_url) {
         const jsonUrl = preferredTrack.base_url + '&fmt=json3';
@@ -182,7 +182,7 @@ async function fetchYouTubeTranscript(videoId, client, estDuration) {
             lyrics: parsed
           };
         }
-      } catch (_) {}
+      } catch (_) { }
     }
   } catch (e) {
     console.warn(`YouTube transcript fallback error for ${videoId}:`, e.message);
@@ -200,10 +200,10 @@ function sanitizeTrackInfo(rawTitle, rawArtist) {
 
   // 1. Clean artist string
   artist = artist.replace(/\s*-\s*Topic\b/gi, '')
-                 .replace(/\bTopic\b/gi, '')
-                 .replace(/\bOfficial\s*(Channel|Artist|Music)?\b/gi, '')
-                 .replace(/\bVEVO\b/gi, '')
-                 .trim();
+    .replace(/\bTopic\b/gi, '')
+    .replace(/\bOfficial\s*(Channel|Artist|Music)?\b/gi, '')
+    .replace(/\bVEVO\b/gi, '')
+    .trim();
 
   const isGenericArtist = !artist || /^(various artists|youtube stream|unknown|as music)$/i.test(artist);
 
@@ -255,7 +255,7 @@ async function getYouTubeClient() {
       cache: new UniversalCache(false),
       generate_session_locally: true
     });
-    const timeoutPromise = new Promise((_, reject) => 
+    const timeoutPromise = new Promise((_, reject) =>
       setTimeout(() => reject(new Error('Innertube init timeout')), 2200)
     );
     yt = await Promise.race([initPromise, timeoutPromise]);
@@ -374,7 +374,7 @@ async function searchPipedMirrors(query, req) {
           }
         }
       }
-    } catch (_) {}
+    } catch (_) { }
   }
   return [];
 }
@@ -520,7 +520,7 @@ async function fetchYouTubeSuggestList(query, timeoutMs = 1500) {
         return gData[1].map((s) => String(s || '').trim()).filter(Boolean);
       }
     }
-  } catch (_) {}
+  } catch (_) { }
   return [];
 }
 
@@ -671,6 +671,55 @@ async function resolveViaYouTubeVideoSearch(query, timeoutMs = 1800) {
   }
 }
 
+function extractMatchedLyricSnippet(lrcEntry, rawTokens, phonTokens) {
+  const synced = String(lrcEntry?.syncedLyrics || '');
+  const plain = String(lrcEntry?.plainLyrics || '');
+
+  const lines = [];
+  if (synced) {
+    for (const rawLine of synced.split(/\r?\n/)) {
+      const m = rawLine.match(/^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.+)$/);
+      if (m) {
+        const mins = parseInt(m[1], 10) || 0;
+        const secs = parseInt(m[2], 10) || 0;
+        const text = m[4].trim();
+        if (text && !/^[\[\(].*[\]\)]$/.test(text)) {
+          lines.push({ text, ts: mins * 60 + secs });
+        }
+      }
+    }
+  }
+  if (lines.length === 0 && plain) {
+    for (const rawLine of plain.split(/\r?\n/)) {
+      const text = rawLine.trim();
+      if (text) lines.push({ text, ts: null });
+    }
+  }
+  if (lines.length === 0) return { matchedLyricLine: null, lyricTimestampSeconds: null };
+
+  let bestLine = lines[0];
+  let bestScore = -1;
+  for (const line of lines) {
+    const low = line.text.toLowerCase();
+    const phon = phoneticNormalize(low);
+    let score = 0;
+    for (const tok of rawTokens) {
+      if (low.includes(tok)) score += 3;
+    }
+    for (const pTok of phonTokens) {
+      if (phon.includes(pTok)) score += 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestLine = line;
+    }
+  }
+
+  return bestScore > 0
+    ? { matchedLyricLine: bestLine.text, lyricTimestampSeconds: bestLine.ts }
+    : { matchedLyricLine: null, lyricTimestampSeconds: null };
+}
+
 async function resolveSongFromLyrics(query, timeoutMs = 1800) {
   const cleanQ = String(query || '').trim();
   if (!cleanQ) return null;
@@ -711,10 +760,13 @@ async function resolveSongFromLyrics(query, timeoutMs = 1800) {
     if (best?.trackName && best?.artistName && bestScore >= 2) {
       const cleanTrack = best.trackName.replace(/\([^)]*\)/g, '').trim() || best.trackName;
       const cleanArtist = best.artistName.split(',')[0].trim();
+      const snippet = extractMatchedLyricSnippet(best, rawTokens, phonTokens);
       return {
         trackName: cleanTrack,
         artistName: cleanArtist,
         resolvedQuery: `${cleanTrack} ${cleanArtist}`.trim(),
+        matchedLyricLine: snippet.matchedLyricLine,
+        lyricTimestampSeconds: snippet.lyricTimestampSeconds,
         source: 'lrclib'
       };
     }
@@ -745,6 +797,18 @@ async function resolveSongFromLyrics(query, timeoutMs = 1800) {
 
   return null;
 }
+
+// 2b. Dedicated Lyric-to-Song endpoint (/api/lyric-search?q=...) for parallel Instagram-style search
+app.get('/api/lyric-search', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) return res.json({ match: null });
+  try {
+    const match = await resolveSongFromLyrics(q, 2200);
+    return res.json({ match: match || null });
+  } catch (_) {
+    return res.json({ match: null });
+  }
+});
 
 // 3. Multi-Source Music Search (YouTube Music -> JioSaavn -> Piped + Lyric-to-Song Finder)
 // Non-blocking & ultra-fast: guarantees results on Render cloud IPs without 503 or timeout hangs!
@@ -811,7 +875,12 @@ app.get('/api/search', async (req, res) => {
     if (lyricRes.status === 'fulfilled' && lyricRes.value?.resolvedQuery) {
       const lm = lyricRes.value;
       matchedFromLyrics = true;
-      lyricMatchInfo = { title: lm.trackName, artist: lm.artistName };
+      lyricMatchInfo = {
+        title: lm.trackName,
+        artist: lm.artistName,
+        matchedLyricLine: lm.matchedLyricLine || null,
+        lyricTimestampSeconds: typeof lm.lyricTimestampSeconds === 'number' ? lm.lyricTimestampSeconds : null
+      };
       correctedQuery = lm.resolvedQuery;
       effectiveQuery = lm.resolvedQuery;
 
@@ -843,7 +912,7 @@ app.get('/api/search', async (req, res) => {
       if (!alreadyHasJioMatch) {
         try {
           pushUniqueTracks(await searchJioSaavn(lm.resolvedQuery, req, 1, 15));
-        } catch (_) {}
+        } catch (_) { }
       }
     }
 
@@ -871,7 +940,7 @@ app.get('/api/search', async (req, res) => {
     if (effectiveQuery !== cleanQuery) {
       try {
         pushUniqueTracks(await searchJioSaavn(cleanQuery, req, 1, limit));
-      } catch (_) {}
+      } catch (_) { }
     }
   } else {
     // Paginated Infinite Scroll (page >= 2): fetch next JioSaavn page + diverse version/artist expansion
@@ -896,17 +965,7 @@ app.get('/api/search', async (req, res) => {
     } catch (pErr) {
       console.warn('Piped search error:', pErr.message);
     }
-    // Tier 3: Piped Public API Mirrors if still empty
-    if (tracks.length === 0 && page === 1) {
-      console.log(`[Search] Falling back to Piped mirrors for "${effectiveQuery}"...`);
-      try {
-        const piped = await searchPipedMirrors(effectiveQuery, req);
-        pushUniqueTracks(piped);
-        tracks = Array.from(mergedMap.values());
-      } catch (pErr) {
-        console.warn('Piped search error:', pErr.message);
-      }
-    }
+  }
 
   // Tier 4: Empty-result recovery via Lyric Resolver or unfiltered JioSaavn
   if (tracks.length === 0 && page === 1) {
@@ -924,7 +983,7 @@ app.get('/api/search', async (req, res) => {
       if (tracks.length === 0) {
         tracks = await searchJioSaavn(cleanQuery, req, 1, limit);
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   // Smart Original-Track + Phonetic Fuzzy Ranking Scorer
@@ -1039,7 +1098,7 @@ app.get('/api/search', async (req, res) => {
   // Asynchronously pre-warm top 2 non-cached tracks so tapping search results starts instantly
   for (const t of tracks.slice(0, 2)) {
     if (t?.id && !t.directAudioUrl) {
-      getStreamFormat(t.id, `${t.title || ''} ${t.artist || ''}`.trim()).catch(() => {});
+      getStreamFormat(t.id, `${t.title || ''} ${t.artist || ''}`.trim()).catch(() => { });
     }
   }
 
@@ -1087,7 +1146,7 @@ app.get('/api/trending', async (req, res) => {
     if (jioTrending.length > 0) {
       return res.json({ count: jioTrending.length, tracks: jioTrending.slice(0, 16) });
     }
-  } catch (_) {}
+  } catch (_) { }
 
   // Tier 2: ytdl search with timeout
   try {
@@ -1099,9 +1158,9 @@ app.get('/api/trending', async (req, res) => {
     const tracks = items.slice(0, 16).map((item) => {
       const durationSeconds = item.lengthSeconds || 180;
       const durationFormatted = formatDuration(durationSeconds);
-      const rawCover = item.thumbnails?.[item.thumbnails.length - 1]?.url || 
-                       item.thumbnails?.[0]?.url || 
-                       'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800';
+      const rawCover = item.thumbnails?.[item.thumbnails.length - 1]?.url ||
+        item.thumbnails?.[0]?.url ||
+        'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800';
       const cover = getHighResThumbnail(rawCover, item.id);
 
       return {
@@ -1163,7 +1222,7 @@ app.get('/api/trending', async (req, res) => {
         return res.json({ count: tracks.length, tracks });
       }
     }
-  } catch (_) {}
+  } catch (_) { }
 
   res.json({ count: 0, tracks: [] });
 });
@@ -1197,7 +1256,7 @@ app.get('/api/related', async (req, res) => {
               thumbnails: item.thumbnail || item.thumbnails || []
             }));
           }
-        } catch (_) {}
+        } catch (_) { }
       }
 
       // Secondary fallback: general search via Innertube
@@ -1212,7 +1271,7 @@ app.get('/api/related', async (req, res) => {
             lengthSeconds: item.duration?.seconds || 180,
             thumbnails: item.thumbnails || []
           }));
-        } catch (_) {}
+        } catch (_) { }
       }
     }
 
@@ -1222,8 +1281,8 @@ app.get('/api/related', async (req, res) => {
       .map((item) => {
         const durationSeconds = item.lengthSeconds || 180;
         const rawCover = item.thumbnails?.[item.thumbnails.length - 1]?.url ||
-                      item.thumbnails?.[0]?.url ||
-                      'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=80';
+          item.thumbnails?.[0]?.url ||
+          'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=80';
         const cover = getHighResThumbnail(rawCover, item.id);
 
         return {
@@ -1250,7 +1309,7 @@ app.get('/api/related', async (req, res) => {
         const fallbackQuery = artist ? `${artist} songs` : `${title}`;
         const jioRelated = await searchJioSaavn(fallbackQuery, req);
         tracks = jioRelated.filter(t => t.id !== videoId).slice(0, 15);
-      } catch (_) {}
+      } catch (_) { }
     }
 
     res.json({
@@ -1461,7 +1520,7 @@ app.get('/api/radio/:videoId', async (req, res) => {
           if (firstItem?.id && /^[a-zA-Z0-9_-]{11}$/.test(firstItem.id)) {
             resolvedYtId = firstItem.id;
           }
-        } catch (_) {}
+        } catch (_) { }
       }
 
       const tasks = [];
@@ -1484,7 +1543,7 @@ app.get('/api/radio/:videoId', async (req, res) => {
                 }
               });
             })
-            .catch(() => {})
+            .catch(() => { })
         );
       }
 
@@ -1518,7 +1577,7 @@ app.get('/api/radio/:videoId', async (req, res) => {
                 if (normalized) candidates.push({ track: normalized, sourceBoost: 20 });
               }
             })
-            .catch(() => {})
+            .catch(() => { })
         );
       }
 
@@ -1532,7 +1591,7 @@ app.get('/api/radio/:videoId', async (req, res) => {
         for (const jt of jioTracks) {
           candidates.push({ track: jt, sourceBoost: 18 });
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     // 4. Strict Vibe Scoring, Language/Scene Lock, Same-Song Core-Title Deduplication & Last-25 Exclusion
@@ -1617,7 +1676,7 @@ app.get('/api/radio/:videoId', async (req, res) => {
       try {
         const jioTracks = await searchJioSaavn(vibe.query || `${vibe.primaryArtist} songs` || title, req, 1, 20);
         scoreAndPushCandidates(jioTracks.map((jt) => ({ track: jt, sourceBoost: 18 })));
-      } catch (_) {}
+      } catch (_) { }
     }
 
     ranked.sort((a, b) => b.score - a.score);
@@ -1735,7 +1794,7 @@ app.get('/api/mood-mix', async (req, res) => {
       try {
         const jioTracks = await searchJioSaavn(cleanQuery, req);
         for (const jt of jioTracks) candidates.push(jt);
-      } catch (_) {}
+      } catch (_) { }
     }
 
     const seen = new Set();
@@ -1806,7 +1865,7 @@ app.post('/api/rooms/:code/sync', (req, res) => {
   for (const clientRes of room.clients) {
     try {
       clientRes.write(`data: ${payload}\n\n`);
-    } catch (_) {}
+    } catch (_) { }
   }
 
   res.json({ ok: true, state: { track: room.track, isPlaying: room.isPlaying, currentTime: room.currentTime, updatedAt: room.updatedAt } });
@@ -1826,7 +1885,7 @@ app.get('/api/rooms/:code/events', (req, res) => {
   res.write(`data: ${JSON.stringify({ code, state: { track: room.track, isPlaying: room.isPlaying, currentTime: room.currentTime, updatedAt: room.updatedAt } })}\n\n`);
 
   const keepAlive = setInterval(() => {
-    try { res.write(': ping\n\n'); } catch (_) {}
+    try { res.write(': ping\n\n'); } catch (_) { }
   }, 20000);
 
   req.on('close', () => {
@@ -1912,7 +1971,7 @@ app.get('/api/next-mix', async (req, res) => {
                 if (normalized) candidates.push({ track: normalized, sourceBoost: 20 });
               }
             })
-            .catch(() => {})
+            .catch(() => { })
         );
       }
 
@@ -1932,7 +1991,7 @@ app.get('/api/next-mix', async (req, res) => {
                 if (normalized) candidates.push({ track: normalized, sourceBoost: 10 });
               }
             })
-            .catch(() => {})
+            .catch(() => { })
         );
       }
 
@@ -1948,7 +2007,7 @@ app.get('/api/next-mix', async (req, res) => {
         for (const jt of jioTracks) {
           candidates.push({ track: jt, sourceBoost: 8 });
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     // 4. Deduplicate by id & normalized title, exclude current videoId, and rank top 10
@@ -2043,7 +2102,7 @@ async function fetchOEmbedTitle(videoId) {
       const data = await res.json();
       return cleanHtmlEntities(data.title || '');
     }
-  } catch (_) {}
+  } catch (_) { }
   return '';
 }
 
@@ -2212,7 +2271,7 @@ async function getStreamFormat(videoId, songTitle = '', skipInnertube = false, q
           streamUrlCache.set(videoId, result);
           return result;
         }
-      } catch (_) {}
+      } catch (_) { }
       return null;
     };
 
@@ -2222,7 +2281,7 @@ async function getStreamFormat(videoId, songTitle = '', skipInnertube = false, q
         new Promise((resolve) => setTimeout(() => resolve(null), 4000))
       ]);
       if (ytOrPiped) return ytOrPiped;
-    } catch (_) {}
+    } catch (_) { }
   }
 
   // 5. Ultimate Cloud IP Fallback: JioSaavn Search by Title
@@ -2294,7 +2353,7 @@ async function getStreamFormat(videoId, songTitle = '', skipInnertube = false, q
           return result;
         }
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   throw new Error('No playable audio stream format found');
@@ -2400,14 +2459,14 @@ app.all('/api/stream/:videoId', async (req, res) => {
 
     const upstreamHeaders = streamFormat.isSaavn
       ? {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          'Referer': 'https://www.jiosaavn.com/',
-          'Accept': '*/*'
-        }
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Referer': 'https://www.jiosaavn.com/',
+        'Accept': '*/*'
+      }
       : {
-          'User-Agent': 'com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X; en_US)',
-          'Accept': '*/*'
-        };
+        'User-Agent': 'com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X; en_US)',
+        'Accept': '*/*'
+      };
     if (rangeHeader) {
       upstreamHeaders['Range'] = rangeHeader;
     }
@@ -2430,10 +2489,10 @@ app.all('/api/stream/:videoId', async (req, res) => {
       }
       const retryHeaders = streamFormat.isSaavn
         ? {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Referer': 'https://www.jiosaavn.com/',
-            'Accept': '*/*'
-          }
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          'Referer': 'https://www.jiosaavn.com/',
+          'Accept': '*/*'
+        }
         : upstreamHeaders;
       if (rangeHeader) retryHeaders['Range'] = rangeHeader;
       upstreamRes = await fetch(streamFormat.url, {
