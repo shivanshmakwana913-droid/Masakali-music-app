@@ -1165,6 +1165,13 @@ export function useAudioEngine(initialTracks = []) {
           return;
         }
 
+        if (consecutiveErrorsRef.current < 3 && (queue.length > 0 || autoPlayRadio) && typeof handleNextTrackRef.current === 'function') {
+          consecutiveErrorsRef.current += 1;
+          showToast('Stream hiccup — playing next vibe...');
+          handleNextTrackRef.current();
+          return;
+        }
+
         shouldAutoPlayRef.current = false;
         setIsPlaying(false);
         setIsBuffering(false);
@@ -1596,7 +1603,7 @@ export function useAudioEngine(initialTracks = []) {
         setQueue((prev) => reRankQueue(prev, currentTrack));
       }
 
-      if (effDur > 0 && audio.currentTime / effDur >= 0.5) {
+      if (effDur > 0 && audio.currentTime / effDur >= 0.3) {
         const nextCandidate = (queue.length > 0 ? queue[0] : tracks[(currentTrackIndex + 1) % tracks.length]);
         if (nextCandidate?.id && !prewarmedIdsRef.current.has(nextCandidate.id)) {
           prewarmedIdsRef.current.add(nextCandidate.id);
@@ -1605,6 +1612,13 @@ export function useAudioEngine(initialTracks = []) {
           const preUrl = nextCandidate.audioUrl;
           if (preUrl && preUrl.includes('/api/stream/')) {
             fetch(preUrl, { headers: { Range: 'bytes=0-262143' }, signal: AbortSignal.timeout(4000) }).catch(() => {});
+          }
+        }
+        if (audio.currentTime / effDur >= 0.65 && queue.length > 1) {
+          const secondCandidate = queue[1];
+          if (secondCandidate?.id && !prewarmedIdsRef.current.has(secondCandidate.id)) {
+            prewarmedIdsRef.current.add(secondCandidate.id);
+            warmTrack(secondCandidate.id, secondCandidate.title);
           }
         }
       }
@@ -1663,6 +1677,12 @@ export function useAudioEngine(initialTracks = []) {
         }
         if (isYouTubeId(currentTrack?.id)) {
           playWithYouTubeIframe(currentTrack.id, audioRef.current.currentTime || 0);
+          return;
+        }
+        if (consecutiveErrorsRef.current < 3 && (queue.length > 0 || autoPlayRadio) && typeof handleNextTrackRef.current === 'function') {
+          consecutiveErrorsRef.current += 1;
+          showToast('Stream hiccup — playing next vibe...');
+          handleNextTrackRef.current();
           return;
         }
         shouldAutoPlayRef.current = false;
@@ -1799,6 +1819,13 @@ export function useAudioEngine(initialTracks = []) {
       // Fall back to unblockable YouTube IFrame if track has a YouTube videoId (NEVER auto-skip!)
       if (isYouTubeId(currentTrack?.id)) {
         playWithYouTubeIframe(currentTrack.id, 0);
+        return;
+      }
+
+      if (consecutiveErrorsRef.current < 3 && (queue.length > 0 || autoPlayRadio) && typeof handleNextTrackRef.current === 'function') {
+        consecutiveErrorsRef.current += 1;
+        showToast('Stream hiccup — playing next vibe...');
+        handleNextTrackRef.current();
         return;
       }
 

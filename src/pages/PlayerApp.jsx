@@ -56,12 +56,10 @@ import DownloadAppModal from '../components/player/DownloadAppModal';
 import ListenTogetherModal from '../components/player/ListenTogetherModal';
 import TasteOnboardingModal from '../components/player/TasteOnboardingModal';
 import SettingsDrawer from '../components/player/SettingsDrawer';
-import VoiceAssistantOverlay from '../components/player/VoiceAssistantOverlay';
 import MasakaliLogo from '../components/common/MasakaliLogo';
 import MasakaliHeader from '../components/common/MasakaliHeader';
 import { MasakaliInlineLoader } from '../components/common/SplashLoader';
 import { useInstallPrompt } from '../hooks/useInstallPrompt';
-import { useVoiceAssistant } from '../hooks/useVoiceAssistant';
 import { useTheme } from '../context/ThemeContext';
 
 const VIBE_CATEGORIES = [
@@ -296,33 +294,6 @@ export default function PlayerApp() {
       prev.includes(trackId) ? prev.filter((id) => id !== trackId) : [...prev, trackId]
     );
   };
-
-  // Hands-free Voice Assistant ("Masakali" wake word + 1-tap mic)
-  const handleVoicePlayQuery = async (query) => {
-    if (!query || !query.trim()) return null;
-    let res = await searchMusic(query);
-    if (!res || !Array.isArray(res.tracks) || res.tracks.length === 0) {
-      res = await searchMusic(query, true);
-    }
-    if (res && Array.isArray(res.tracks) && res.tracks.length > 0) {
-      const topTrack = res.tracks[0];
-      playTrack(topTrack, res.tracks);
-      return topTrack;
-    }
-    return null;
-  };
-
-  const handleVoiceLikeCurrent = () => {
-    if (engine.currentTrack?.id && !likedTrackIds.includes(engine.currentTrack.id)) {
-      toggleLike(engine.currentTrack.id);
-    }
-  };
-
-  const voice = useVoiceAssistant({
-    engine,
-    onVoicePlayQuery: handleVoicePlayQuery,
-    onLikeCurrentTrack: handleVoiceLikeCurrent
-  });
 
   // Greeting + Time-of-Day dynamic mood context
   const greeting = useMemo(() => {
@@ -1220,10 +1191,6 @@ export default function PlayerApp() {
                     setTimeout(() => globalSearchInputRef.current?.focus(), 120);
                   }}
                   onOpenSettings={() => setIsSettingsOpen(true)}
-                  onOpenVoice={voice.startManualListening}
-                  wakeEnabled={voice.wakeEnabled}
-                  onToggleWake={voice.toggleWakeMode}
-                  isVoiceSupported={voice.isSupported}
                 />
               </div>
 
@@ -2893,7 +2860,6 @@ export default function PlayerApp() {
         roomCode={roomCode}
         isInstalled={isInstalled}
         showToast={engine.showToast}
-        voice={voice}
       />
 
       {/* First-Time & Editable Music Taste Onboarding Modal */}
@@ -2933,17 +2899,6 @@ export default function PlayerApp() {
         canInstallNative={canInstall}
         isInstalled={isInstalled}
         isIOS={isIOS}
-      />
-
-      {/* Alexa-Style Hands-Free Voice Assistant Overlay */}
-      <VoiceAssistantOverlay
-        isOpen={voice.isOverlayOpen}
-        status={voice.assistantStatus}
-        transcript={voice.transcript}
-        feedbackText={voice.feedbackText}
-        ttsEnabled={voice.ttsEnabled}
-        onToggleTts={voice.toggleTtsFeedback}
-        onClose={voice.closeOverlay}
       />
 
     </div>
