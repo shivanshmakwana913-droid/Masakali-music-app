@@ -164,33 +164,37 @@ export default function FullScreenPlayer({
     };
   }, [currentTrack]);
 
-  const handleSeekByPointer = (clientX) => {
+  const getRatioFromPointer = (clientX) => {
     const rect = seekbarRef.current?.getBoundingClientRect();
-    if (!rect || rect.width === 0) return;
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    setDragPercent(ratio * 100);
-    seek(ratio * effectiveDuration);
+    if (!rect || rect.width === 0) return null;
+    return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
   };
 
   const handlePointerDown = (e) => {
     e.stopPropagation();
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
     setIsDragging(true);
-    handleSeekByPointer(e.clientX);
+    const ratio = getRatioFromPointer(e.clientX);
+    if (ratio !== null) setDragPercent(ratio * 100);
   };
 
   const handlePointerMove = (e) => {
     if (!isDragging) return;
     e.stopPropagation();
-    handleSeekByPointer(e.clientX);
+    const ratio = getRatioFromPointer(e.clientX);
+    if (ratio !== null) setDragPercent(ratio * 100);
   };
 
   const handlePointerUp = (e) => {
     if (!isDragging) return;
     e.stopPropagation();
     try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (_) {}
+    const ratio = getRatioFromPointer(e.clientX);
     setIsDragging(false);
-    handleSeekByPointer(e.clientX);
+    if (ratio !== null) {
+      setDragPercent(ratio * 100);
+      seek(ratio * effectiveDuration);
+    }
   };
 
   // Sync lyrics line

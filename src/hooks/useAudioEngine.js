@@ -405,11 +405,28 @@ export function useAudioEngine(initialTracks = []) {
   const isPlayingRef = useRef(false);
   const shouldAutoPlayRef = useRef(false);
   const stallWatchdogRef = useRef(null);
+  const pendingSeekRef = useRef(null);
   const consecutiveErrorsRef = useRef(0);
   const handleNextTrackRef = useRef(null);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+
+  // Smooth 250ms timeline progress polling when playing via YouTube IFrame fallback
+  useEffect(() => {
+    if (!isPlaying) return;
+    const id = setInterval(() => {
+      if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
+        try {
+          const cur = ytPlayerRef.current.getCurrentTime?.();
+          const dur = ytPlayerRef.current.getDuration?.();
+          if (Number.isFinite(cur) && cur >= 0) setCurrentTime(cur);
+          if (Number.isFinite(dur) && dur > 0) setDuration(dur);
+        } catch (_) {}
+      }
+    }, 250);
+    return () => clearInterval(id);
   }, [isPlaying]);
 
   const currentTrack = tracks[currentTrackIndex] || tracks[0];
@@ -1543,6 +1560,9 @@ export function useAudioEngine(initialTracks = []) {
       if (nowMs - lastBgTimeUpdateRef.current >= throttleMs) {
         lastBgTimeUpdateRef.current = nowMs;
         setCurrentTime(audio.currentTime);
+        if (audio.duration && Number.isFinite(audio.duration) && audio.duration > 0) {
+          setDuration((prev) => (prev > 0 && Math.abs(prev - audio.duration) < 1 ? prev : audio.duration));
+        }
       }
 
       // SponsorBlock non-music intro/outro auto-skipper
@@ -1717,6 +1737,14 @@ export function useAudioEngine(initialTracks = []) {
     const forceAutoPlayOnReady = () => {
       setIsBuffering(false);
       clearStallRecovery();
+      if (pendingSeekRef.current !== null && audio.readyState >= 1) {
+        const targetSeek = pendingSeekRef.current;
+        pendingSeekRef.current = null;
+        try {
+          audio.currentTime = targetSeek;
+          setCurrentTime(targetSeek);
+        } catch (_) {}
+      }
       if (shouldAutoPlayRef.current && audio.paused) {
         audio.play().catch(() => {});
       }
@@ -2171,7 +2199,12 @@ export function useAudioEngine(initialTracks = []) {
     if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
       try { ytPlayerRef.current.seekTo(clamped, true); } catch (_) {}
     } else if (audioRef.current) {
-      audioRef.current.currentTime = clamped;
+      if (audioRef.current.readyState === 0) {
+        pendingSeekRef.current = clamped;
+      } else {
+        pendingSeekRef.current = null;
+        try { audioRef.current.currentTime = clamped; } catch (_) {}
+      }
     }
     setCurrentTime(clamped);
 

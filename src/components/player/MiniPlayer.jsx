@@ -98,26 +98,24 @@ export default function MiniPlayer({
   const displayPercent = isDragging ? dragPercent : actualPercent;
   const isLiked = currentTrack ? likedTrackIds.includes(currentTrack.id) : false;
 
-  const handleSeekByPointer = (clientX) => {
+  const getRatioFromPointer = (clientX) => {
     const rect = seekbarRef.current?.getBoundingClientRect();
-    if (!rect || rect.width === 0) return;
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    setDragPercent(ratio * 100);
-    seek(ratio * effectiveDuration);
+    if (!rect || rect.width === 0) return null;
+    return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
   };
 
   const handlePointerDown = (e) => {
     e.stopPropagation();
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
     setIsDragging(true);
-    handleSeekByPointer(e.clientX);
+    const ratio = getRatioFromPointer(e.clientX);
+    if (ratio !== null) setDragPercent(ratio * 100);
   };
 
   const handlePointerMove = (e) => {
     e.stopPropagation();
-    const rect = seekbarRef.current?.getBoundingClientRect();
-    if (rect && rect.width > 0) {
-      const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const ratio = getRatioFromPointer(e.clientX);
+    if (ratio !== null) {
       setHoverPosition(ratio * 100);
       setHoverTime(ratio * effectiveDuration);
       if (isDragging) setDragPercent(ratio * 100);
@@ -128,8 +126,12 @@ export default function MiniPlayer({
     if (!isDragging) return;
     e.stopPropagation();
     try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (_) {}
+    const ratio = getRatioFromPointer(e.clientX);
     setIsDragging(false);
-    handleSeekByPointer(e.clientX);
+    if (ratio !== null) {
+      setDragPercent(ratio * 100);
+      seek(ratio * effectiveDuration);
+    }
   };
 
   const isDefaultLogo = !displayTrack.cover || displayTrack.cover === '/logo.png' || displayTrack.cover === FALLBACK_COVER_SVG || displayTrack.id === 'masakali-init' || String(displayTrack.cover).includes('track-');
