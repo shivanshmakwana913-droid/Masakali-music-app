@@ -3,7 +3,7 @@ import {
   X, Moon, Sun, Check, User, Video, Smartphone, 
   Heart, RotateCcw, ExternalLink, ShieldCheck, Sparkles, 
   LogOut, Edit3, Save, ChevronRight, Github, AlertTriangle,
-  Share2, BarChart2, Download, Users, Copy, QrCode
+  Share2, BarChart2, Download, Users, Copy, QrCode, Mic, Volume2
 } from 'lucide-react';
 import { UPI_ID } from './SupportDevModal';
 import { useTheme } from '../../context/ThemeContext';
@@ -23,7 +23,8 @@ export default function SettingsDrawer({
   onOpenTastePicker,
   roomCode = null,
   isInstalled = false,
-  showToast
+  showToast,
+  voice = null
 }) {
   const { theme, setTheme, isDark } = useTheme();
 
@@ -363,6 +364,81 @@ export default function SettingsDrawer({
               </div>
             )}
           </section>
+
+          {/* 2b. MASAKALI HANDS-FREE VOICE ASSISTANT */}
+          {voice && (
+            <section className="space-y-2.5">
+              <div>
+                <h3 className="text-sm font-bold tracking-tight">Masakali Voice Assistant</h3>
+                <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                  Hands-free Alexa-style control via wake word &ldquo;Masakali&rdquo;
+                </p>
+              </div>
+
+              <div className={`rounded-2xl border divide-y ${
+                isDark ? 'bg-zinc-900/60 border-zinc-800 divide-zinc-800' : 'bg-zinc-50 border-zinc-200 divide-zinc-200'
+              }`}>
+                <div className="p-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                      voice.wakeEnabled
+                        ? 'bg-[#1DB954]/15 border-[#1DB954]/40 text-[#1DB954]'
+                        : isDark ? 'bg-black border-zinc-700 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-700'
+                    }`}>
+                      <Mic className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold">Hands-Free Wake Word</div>
+                      <p className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        {voice.isSupported
+                          ? 'Say "Masakali" or "Masakali play Kesariya"'
+                          : 'Use Chrome, Edge, or Android browser'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!voice.isSupported}
+                    onClick={voice.toggleWakeMode}
+                    className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all ${
+                      voice.wakeEnabled
+                        ? 'bg-[#1DB954] text-black'
+                        : isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-200 text-zinc-700'
+                    } ${!voice.isSupported ? 'opacity-40 cursor-not-allowed' : ''}`}
+                  >
+                    {voice.wakeEnabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="p-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                      isDark ? 'bg-black border-zinc-700 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-700'
+                    }`}>
+                      <Volume2 className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold">Voice Confirmations</div>
+                      <p className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        Speak short replies (e.g. &ldquo;Playing Kesariya&rdquo;)
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={voice.toggleTtsFeedback}
+                    className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all ${
+                      voice.ttsEnabled
+                        ? 'bg-[#1DB954] text-black'
+                        : isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-200 text-zinc-700'
+                    }`}
+                  >
+                    {voice.ttsEnabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
 
           {/* 3. DEVELOPER VLOG */}
           <section className="space-y-2.5">
