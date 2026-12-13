@@ -583,6 +583,16 @@ export default function PlayerApp() {
   // Check Backend Server on Mount (with silent Render wake-up ping) & Fetch Trending Songs
   useEffect(() => {
     let active = true;
+    let hasLoadedTrending = false;
+
+    fetchTrendingMusic(false).then((data) => {
+      if (active && Array.isArray(data) && data.length > 0) {
+        hasLoadedTrending = true;
+        setTrendingTracks(shuffleList(data));
+        setIsLoadingTrending(false);
+      }
+    });
+
     wakeUpBackend((waking) => {
       if (active) setIsWakingServer(waking);
     }).then((status) => {
@@ -590,20 +600,14 @@ export default function PlayerApp() {
       setIsBackendOnline(status.online);
       setIsWakingServer(false);
       if (status.online) {
-        fetchTrendingMusic().then((data) => {
+        fetchTrendingMusic(!hasLoadedTrending).then((data) => {
           if (active && Array.isArray(data) && data.length > 0) {
+            hasLoadedTrending = true;
             setTrendingTracks(shuffleList(data));
           }
           if (active) setIsLoadingTrending(false);
         });
       } else {
-        setIsLoadingTrending(false);
-      }
-    });
-
-    fetchTrendingMusic().then((data) => {
-      if (active && Array.isArray(data) && data.length > 0) {
-        setTrendingTracks(shuffleList(data));
         setIsLoadingTrending(false);
       }
     });
@@ -838,7 +842,10 @@ export default function PlayerApp() {
 
     setIsLoadingMood(true);
     try {
-      const res = await searchMusic(chip.query);
+      let res = await searchMusic(chip.query);
+      if (!res || !Array.isArray(res.tracks) || res.tracks.length === 0) {
+        res = await searchMusic(chip.query, true);
+      }
       if (res && Array.isArray(res.tracks)) {
         setMoodTracks(res.tracks);
       }
@@ -1763,13 +1770,20 @@ export default function PlayerApp() {
                     }`}>
                       <p className="text-sm">No tracks loaded yet.</p>
                       <button
-                        onClick={() => {
+                        onClick={async () => {
                           if (activeMood === 'trending') {
                             setIsLoadingTrending(true);
-                            fetchTrendingMusic().then((data) => {
-                              if (Array.isArray(data) && data.length > 0) setTrendingTracks(data);
+                            try {
+                              const status = await wakeUpBackend((waking) => setIsWakingServer(waking));
+                              setIsBackendOnline(status.online);
+                              setIsWakingServer(false);
+                              const data = await fetchTrendingMusic(true);
+                              if (Array.isArray(data) && data.length > 0) {
+                                setTrendingTracks(shuffleList(data));
+                              }
+                            } finally {
                               setIsLoadingTrending(false);
-                            });
+                            }
                           } else {
                             const chip = MOOD_CHIPS.find((c) => c.id === activeMood);
                             if (chip) handleMoodChipClick(chip);

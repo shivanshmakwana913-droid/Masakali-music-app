@@ -254,27 +254,30 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
     return payload;
   };
 
-  try {
-    const cacheSuffix = bustCache ? `&_t=${Date.now()}` : '';
-    const res = await fetchWithTimeout(`${API_BASE}/search?q=${encodeURIComponent(cleanQ)}&page=${safePage}&limit=${limit}${cacheSuffix}`, {}, 15000);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const cacheSuffix = bustCache ? `&_t=${Date.now()}` : '';
+      const res = await fetchWithTimeout(`${API_BASE}/search?q=${encodeURIComponent(cleanQ)}&page=${safePage}&limit=${limit}${cacheSuffix}`, {}, 15000);
 
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data.tracks) && data.tracks.length > 0) {
-        return saveSearchCache({ 
-          tracks: data.tracks.map(t => ({ ...t, cover: getHighResThumbnail(t.cover, t.id) })), 
-          artists: Array.isArray(data.artists) ? data.artists : [],
-          albums: Array.isArray(data.albums) ? data.albums : [],
-          hasMore: Boolean(data.hasMore),
-          correctedQuery: data.correctedQuery || null,
-          matchedFromLyrics: Boolean(data.matchedFromLyrics),
-          lyricMatchInfo: data.lyricMatchInfo || null,
-          isRealBackend: true 
-        });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.tracks) && data.tracks.length > 0) {
+          return saveSearchCache({ 
+            tracks: data.tracks.map(t => ({ ...t, cover: getHighResThumbnail(t.cover, t.id) })), 
+            artists: Array.isArray(data.artists) ? data.artists : [],
+            albums: Array.isArray(data.albums) ? data.albums : [],
+            hasMore: Boolean(data.hasMore),
+            correctedQuery: data.correctedQuery || null,
+            matchedFromLyrics: Boolean(data.matchedFromLyrics),
+            lyricMatchInfo: data.lyricMatchInfo || null,
+            isRealBackend: true 
+          });
+        }
       }
+    } catch (err) {
+      console.info('Backend search unavailable:', err.message);
     }
-  } catch (err) {
-    console.info('Backend search unavailable:', err.message);
+    if (attempt === 0) await new Promise((r) => setTimeout(r, 1500));
   }
 
   // Client-Side Multi-Source Fallback (if Render is waking up or returned 0 tracks)
@@ -423,7 +426,7 @@ const TRENDING_CACHE_TTL_MS = 90 * 60 * 1000; // 1.5 hours
 /**
  * Fetch top trending songs from backend with 1.5h local cache for instant loading
  */
-export async function fetchTrendingMusic(bustCache = true) {
+export async function fetchTrendingMusic(bustCache = false) {
   if (!bustCache) {
     try {
       const raw = localStorage.getItem(TRENDING_CACHE_KEY);
@@ -436,31 +439,35 @@ export async function fetchTrendingMusic(bustCache = true) {
     } catch (_) {}
   }
 
-  try {
-    const cacheSuffix = bustCache ? `?_t=${Date.now()}` : '';
-    const res = await fetchWithTimeout(`${API_BASE}/trending${cacheSuffix}`, {}, 20000);
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data.tracks) && data.tracks.length > 0) {
-        const mapped = data.tracks.map(t => ({ ...t, cover: getHighResThumbnail(t.cover, t.id) }));
-        try {
-          localStorage.setItem(TRENDING_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), tracks: mapped }));
-        } catch (_) {}
-        return mapped;
-      }
-    }
-  } catch (err) {
-    console.info('Backend trending unavailable:', err.message);
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const raw = localStorage.getItem(TRENDING_CACHE_KEY);
-      if (raw) {
-        const cached = JSON.parse(raw);
-        if (Array.isArray(cached?.tracks) && cached.tracks.length > 0) {
-          return cached.tracks;
+      const cacheSuffix = bustCache ? `?_t=${Date.now()}` : '';
+      const res = await fetchWithTimeout(`${API_BASE}/trending${cacheSuffix}`, {}, 20000);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.tracks) && data.tracks.length > 0) {
+          const mapped = data.tracks.map(t => ({ ...t, cover: getHighResThumbnail(t.cover, t.id) }));
+          try {
+            localStorage.setItem(TRENDING_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), tracks: mapped }));
+          } catch (_) {}
+          return mapped;
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      console.info(`Backend trending attempt ${attempt + 1} unavailable:`, err.message);
+    }
+    if (attempt < 2) await new Promise((r) => setTimeout(r, 1500));
   }
+
+  try {
+    const raw = localStorage.getItem(TRENDING_CACHE_KEY);
+    if (raw) {
+      const cached = JSON.parse(raw);
+      if (Array.isArray(cached?.tracks) && cached.tracks.length > 0) {
+        return cached.tracks;
+      }
+    }
+  } catch (_) {}
   return [];
 }
 
