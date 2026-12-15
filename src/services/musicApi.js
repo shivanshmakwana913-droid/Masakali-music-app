@@ -324,45 +324,26 @@ export async function resolveClientBackupStream(track) {
   const q = `${track.title} ${track.artist || ''}`.trim();
   try {
     return await Promise.any([
-      fetch(`https://saavn.dev/api/search/songs?query=${encodeURIComponent(q)}&limit=3`, {
-        signal: AbortSignal.timeout(3500)
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => {
-          const item = j?.data?.results?.[0];
-          const dl = Array.isArray(item?.downloadUrl) ? item.downloadUrl : [];
-          const url = (dl.find((d) => d.quality === '160kbps') || dl[dl.length - 1])?.url;
-          if (!url) throw new Error('No saavn url');
-          return String(url).replace('http://', 'https://');
-        }),
       fetch(`https://jiosaavn-api-privatecvc2.vercel.app/search/songs?query=${encodeURIComponent(q)}&limit=3`, {
-        signal: AbortSignal.timeout(3500)
+        signal: AbortSignal.timeout(4000)
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => {
-          const item = j?.data?.results?.[0];
+          const item = j?.data?.results?.[0] || j?.results?.[0];
           const dl = Array.isArray(item?.downloadUrl) ? item.downloadUrl : [];
-          const url = (dl.find((d) => d.quality === '160kbps') || dl[dl.length - 1])?.url;
+          const pick = dl.find((d) => d.quality === '160kbps') || dl.find((d) => d.quality === '320kbps') || dl[dl.length - 1];
+          const url = pick?.link || pick?.url;
           if (!url) throw new Error('No saavn mirror url');
           return String(url).replace('http://', 'https://');
         }),
       fetch(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(q)}&app_name=Masakali`, {
-        signal: AbortSignal.timeout(3500)
+        signal: AbortSignal.timeout(4000)
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => {
-          const id = j?.data?.[0]?.id;
-          if (!id) throw new Error('No audius id');
-          return `https://discoveryprovider.audius.co/v1/tracks/${id}/stream?app_name=Masakali`;
-        }),
-      fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=1`, {
-        signal: AbortSignal.timeout(3500)
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => {
-          const url = j?.results?.[0]?.previewUrl;
-          if (!url) throw new Error('No itunes url');
-          return url;
+          const first = (j?.data || []).find((t) => t?.id && (!t.duration || t.duration >= 75));
+          if (!first?.id) throw new Error('No full-length audius track');
+          return `https://discoveryprovider.audius.co/v1/tracks/${first.id}/stream?app_name=Masakali`;
         })
     ]);
   } catch (_) {}

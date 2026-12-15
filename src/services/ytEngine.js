@@ -2,10 +2,8 @@
 // Zero Render backend required: YouTube Autocomplete + Piped/Invidious Race + JioSaavn Mirror + LRCLIB
 
 const PIPED_MIRRORS = [
-  'https://pipedapi.kavin.rocks',
-  'https://pipedapi.adminforge.de',
   'https://api.piped.private.coffee',
-  'https://pipedapi.r4fo.com',
+  'https://pipedapi.kavin.rocks',
   'https://pipedapi.us.projectsegfau.lt'
 ];
 
@@ -16,8 +14,8 @@ const INVIDIOUS_MIRRORS = [
 ];
 
 const JIOSAAVN_MIRRORS = [
-  'https://saavn.dev/api',
-  'https://jiosaavn-api-privatecvc2.vercel.app'
+  'https://jiosaavn-api-privatecvc2.vercel.app',
+  'https://saavn.dev/api'
 ];
 
 export function isValidYouTubeId(id) {
@@ -122,8 +120,9 @@ function normalizeSaavnItem(item) {
 
   const dl = Array.isArray(item.downloadUrl) ? item.downloadUrl : [];
   const bestDl = dl.find((d) => d.quality === '160kbps') || dl.find((d) => d.quality === '320kbps') || dl[dl.length - 1];
+  const dlLink = bestDl?.link || bestDl?.url;
   const imgList = Array.isArray(item.image) ? item.image : [];
-  const bestImg = imgList[imgList.length - 1]?.url || imgList[0]?.url || '/logo.png';
+  const bestImg = imgList[imgList.length - 1]?.link || imgList[imgList.length - 1]?.url || imgList[0]?.link || imgList[0]?.url || '/logo.png';
   const artists = item.artists?.primary?.map((a) => a.name).join(', ') || item.primaryArtists || 'Artist';
 
   return {
@@ -135,8 +134,8 @@ function normalizeSaavnItem(item) {
     durationFormatted: formatDuration(duration || 210),
     cover: String(bestImg).replace('http://', 'https://'),
     thumbnail: String(bestImg).replace('http://', 'https://'),
-    directAudioUrl: bestDl?.url ? String(bestDl.url).replace('http://', 'https://') : null,
-    audioUrl: bestDl?.url ? String(bestDl.url).replace('http://', 'https://') : null,
+    directAudioUrl: dlLink ? String(dlLink).replace('http://', 'https://') : null,
+    audioUrl: dlLink ? String(dlLink).replace('http://', 'https://') : null,
     source: 'jiosaavn',
     isOfficialChannel: true,
     genre: item.language || 'Music',
