@@ -1754,6 +1754,81 @@ export default function PlayerApp() {
                   </div>
                 )}
 
+                {/* 3a-extra. Dynamic Commute Mood Mix (Morning Commute Boost / Evening Drive & Unwind) */}
+                {activeMood === 'trending' && (() => {
+                  const hr = new Date().getHours();
+                  const isMorning = hr >= 5 && hr < 12;
+                  const isEvening = hr >= 17 && hr <= 23;
+                  const commuteTitle = isMorning
+                    ? '🌅 Morning Commute Boost'
+                    : isEvening
+                    ? '🌆 Evening Drive & Unwind'
+                    : '🚆 Travel & Focus Mix';
+                  const commutePool = deduplicateTracks([
+                    ...personalizedFeed.vibeRow,
+                    ...listeningHistory.slice(0, 8),
+                    ...uniqueTrendingTracks
+                  ]).slice(0, 10);
+                  if (commutePool.length === 0) return null;
+                  return (
+                    <section className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className={`text-base sm:text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-zinc-950'}`}>
+                          {commuteTitle}
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => engine.toggleCommuteMode?.()}
+                          className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition-all ${
+                            engine.isCommuteMode
+                              ? 'bg-[#1DB954] text-black border-[#1DB954]'
+                              : isDark ? 'bg-zinc-900 border-white/10 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-zinc-700'
+                          }`}
+                        >
+                          {engine.isCommuteMode ? '🚆 Commute EQ ON' : '🚆 Commute EQ'}
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-3 overflow-x-auto pb-1 scrollbar-none snap-x">
+                        {commutePool.map((track, idx) => (
+                          <div
+                            key={`commute-${track.id}-${idx}`}
+                            onPointerEnter={() => predictiveWarmTrack(track.id)}
+                            onTouchStart={() => predictiveWarmTrack(track.id)}
+                            onClick={() => {
+                              triggerHaptic(10);
+                              playTrack(track, commutePool);
+                            }}
+                            className={`group shrink-0 w-36 sm:w-40 snap-start p-2.5 rounded-2xl border cursor-pointer transition-all space-y-2 ${
+                              isDark
+                                ? 'bg-[#14141A] hover:bg-[#1C1C24] border-white/5'
+                                : 'bg-white hover:bg-zinc-50 border-zinc-200 shadow-sm'
+                            }`}
+                          >
+                            <div className="aspect-square w-full rounded-xl overflow-hidden relative">
+                              <img
+                                src={getHighResThumbnail(track.cover, track.id)}
+                                alt={track.title}
+                                referrerPolicy="no-referrer"
+                                onError={(e) => handleCoverImageError(e, track?.id)}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                loading="lazy"
+                              />
+                            </div>
+                            <div>
+                              <h4 className={`text-xs font-bold truncate ${currentTrack?.id === track.id ? 'text-[#1DB954]' : isDark ? 'text-white' : 'text-zinc-950'}`}>
+                                {track.title}
+                              </h4>
+                              <p className={`text-[11px] truncate mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                                {track.artist}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })()}
+
                 {/* 3b. Personalized Row: Because You Listen to [Top Artist] */}
                 {activeMood === 'trending' && personalizedFeed.artistRow.length > 0 && (
                   <section className="space-y-3">
@@ -2861,7 +2936,6 @@ export default function PlayerApp() {
           setLyricCardInitialIndex(idx);
           setIsLyricCardOpen(true);
         }}
-        onOpenListenTogether={() => setIsListenTogetherOpen(true)}
         onShareApp={handleShareApp}
         onOpenSupport={() => setIsSupportModalOpen(true)}
         onOpenSearch={() => {
@@ -2884,7 +2958,6 @@ export default function PlayerApp() {
           setLyricCardInitialIndex(idx);
           setIsLyricCardOpen(true);
         }}
-        onOpenListenTogether={() => setIsListenTogetherOpen(true)}
         onShareApp={handleShareApp}
         onOpenSupport={() => setIsSupportModalOpen(true)}
       />
@@ -2953,7 +3026,6 @@ export default function PlayerApp() {
         onShareApp={handleShareApp}
         onOpenStats={() => setIsStatsOpen(true)}
         onOpenDownload={handleOpenDownload}
-        onOpenListenTogether={() => setIsListenTogetherOpen(true)}
         onOpenTastePicker={() => {
           setIsTasteMandatory(false);
           setIsTasteModalOpen(true);
@@ -2963,6 +3035,11 @@ export default function PlayerApp() {
         showToast={engine.showToast}
         crossfadeDuration={engine.crossfadeDuration}
         setCrossfadeDuration={engine.setCrossfadeDuration}
+        dataSaver={engine.dataSaver}
+        isSlowNetwork={engine.isSlowNetwork}
+        toggleDataSaver={engine.toggleDataSaver}
+        oledBatterySaver={engine.oledBatterySaver}
+        toggleOledBatterySaver={engine.toggleOledBatterySaver}
       />
 
       {/* First-Time & Editable Music Taste Onboarding Modal */}

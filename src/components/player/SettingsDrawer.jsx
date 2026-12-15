@@ -25,7 +25,12 @@ export default function SettingsDrawer({
   isInstalled = false,
   showToast,
   crossfadeDuration = 0,
-  setCrossfadeDuration
+  setCrossfadeDuration,
+  dataSaver = false,
+  isSlowNetwork = false,
+  toggleDataSaver,
+  oledBatterySaver = false,
+  toggleOledBatterySaver
 }) {
   const { theme, setTheme, isDark } = useTheme();
 
@@ -401,6 +406,58 @@ export default function SettingsDrawer({
                   ))}
                 </div>
               </div>
+
+              {(typeof toggleDataSaver === 'function' || typeof toggleOledBatterySaver === 'function') && (
+                <div className={`rounded-2xl border divide-y ${
+                  isDark ? 'bg-zinc-900/60 border-zinc-800 divide-zinc-800' : 'bg-zinc-50 border-zinc-200 divide-zinc-200'
+                }`}>
+                  {typeof toggleDataSaver === 'function' && (
+                    <div className="p-3.5 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-bold">
+                          Data Saver (96kbps) {isSlowNetwork && !dataSaver ? '• Auto Active' : ''}
+                        </div>
+                        <p className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                          Zero-buffer streams on highways, trains &amp; 2G/3G
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={toggleDataSaver}
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all ${
+                          dataSaver
+                            ? 'bg-[#1DB954] text-black'
+                            : isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-200 text-zinc-700'
+                        }`}
+                      >
+                        {dataSaver ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+                  )}
+
+                  {typeof toggleOledBatterySaver === 'function' && (
+                    <div className="p-3.5 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-bold">OLED Battery Saver (#000000)</div>
+                        <p className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                          Pauses heavy blur &amp; visualizers during long travel
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={toggleOledBatterySaver}
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all ${
+                          oledBatterySaver
+                            ? 'bg-[#1DB954] text-black'
+                            : isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-200 text-zinc-700'
+                        }`}
+                      >
+                        {oledBatterySaver ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
           )}
 

@@ -351,11 +351,14 @@ export default function FullScreenPlayer({
   return (
     <div
       className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden select-none transition-colors duration-300 animate-in fade-in slide-in-from-bottom-8 ${
-        isDark ? 'bg-[#050507] text-white' : 'bg-[#FAFAFA] text-zinc-950'
+        engine?.oledBatterySaver
+          ? 'bg-[#000000] text-white'
+          : isDark ? 'bg-[#050507] text-white' : 'bg-[#FAFAFA] text-zinc-950'
       }`}
     >
-      {/* Dynamic Album-Art Mesh Backdrop */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none -z-10">
+      {/* Dynamic Album-Art Mesh Backdrop (paused in OLED Battery Saver) */}
+      {!engine?.oledBatterySaver && (
+        <div className="absolute inset-0 overflow-hidden pointer-events-none -z-10">
         <img
           key={`bg-${currentTrack?.id || 'none'}`}
           src={coverUrl}
@@ -379,7 +382,8 @@ export default function FullScreenPlayer({
               : 'linear-gradient(180deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0.65) 60%, rgba(255,255,255,0.92) 100%)'
           }}
         />
-      </div>
+        </div>
+      )}
 
       {/* 1. Top Header Bar (Swipe Down to minimize, 44px+ touch targets) */}
       <header {...minimizeSwipeHandlers} className="px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between shrink-0 z-10">

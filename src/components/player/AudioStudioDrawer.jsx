@@ -30,6 +30,8 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
     setVinylLevel,
     isBassHaptics,
     toggleBassHaptics,
+    isCommuteMode,
+    toggleCommuteMode,
     panPosition,
     crossfadeDuration,
     setCrossfadeDuration,
@@ -232,6 +234,25 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
                   <div className="text-[10px] opacity-65 mt-0.5">{isVolumeLeveler ? 'Balanced Output' : 'Off'}</div>
                 </button>
               )}
+
+              {toggleCommuteMode && (
+                <button
+                  onClick={toggleCommuteMode}
+                  className={`col-span-2 p-3 rounded-xl border text-left transition-all flex items-center justify-between ${
+                    isCommuteMode
+                      ? 'bg-[#1DB954] text-black border-[#1DB954] font-bold'
+                      : isDark ? 'bg-zinc-950/60 border-zinc-800 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-700'
+                  }`}
+                >
+                  <div>
+                    <div className="text-xs font-bold">🚆 Commute Mode</div>
+                    <div className="text-[10px] opacity-75 mt-0.5">
+                      {isCommuteMode ? 'Traffic Vocal Clarity + Auto-Leveler ON' : 'Boost vocals (+4dB) over bus/train noise'}
+                    </div>
+                  </div>
+                  <span className="font-mono text-[10px] font-bold">{isCommuteMode ? 'ON' : 'OFF'}</span>
+                </button>
+              )}
             </div>
 
             {/* Compact Speed & Crossfade Sliders */}
@@ -402,7 +423,7 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
               </div>
             )}
 
-            {toggleBassHaptics && (
+            {typeof navigator !== 'undefined' && 'vibrate' in navigator && toggleBassHaptics && (
               <button
                 onClick={toggleBassHaptics}
                 className={`w-full p-3 rounded-xl border flex items-center justify-between text-xs font-bold transition-all ${

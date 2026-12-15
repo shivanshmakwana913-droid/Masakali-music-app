@@ -319,6 +319,29 @@ export function useAudioEngine(initialTracks = []) {
   const [rainLevel, setRainLevel] = useState(0); // 0 to 1
   const [vinylLevel, setVinylLevel] = useState(0); // 0 to 1
   const [isBassHaptics, setIsBassHaptics] = useState(false);
+  const [isCommuteMode, setIsCommuteMode] = useState(false);
+  const [dataSaver, setDataSaver] = useState(() => {
+    try {
+      return localStorage.getItem('masakali_data_saver') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [oledBatterySaver, setOledBatterySaver] = useState(() => {
+    try {
+      return localStorage.getItem('masakali_oled_saver') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const isSlowNetwork = (() => {
+    try {
+      const conn = typeof navigator !== 'undefined' ? navigator.connection : null;
+      return Boolean(conn?.saveData || /^(slow-2g|2g|3g)$/i.test(conn?.effectiveType || ''));
+    } catch {
+      return false;
+    }
+  })();
   const [crossfadeDuration, setCrossfadeDuration] = useState(() => {
     try {
       const saved = parseInt(localStorage.getItem('masakali_crossfade_duration'), 10);
@@ -2515,6 +2538,10 @@ export function useAudioEngine(initialTracks = []) {
     rainLevel,
     vinylLevel,
     isBassHaptics,
+    isCommuteMode,
+    dataSaver,
+    isSlowNetwork,
+    oledBatterySaver,
     crossfadeDuration,
     panPosition,
     analyserNode: analyserRef.current,
@@ -2563,6 +2590,40 @@ export function useAudioEngine(initialTracks = []) {
     setRainLevel,
     setVinylLevel,
     toggleBassHaptics: () => setIsBassHaptics((prev) => !prev),
+    toggleCommuteMode: () => {
+      setIsCommuteMode((prev) => {
+        const next = !prev;
+        if (next) {
+          setIsVolumeLeveler(true);
+          // Traffic Vocal Clarity EQ: +2.5dB warm bass, +4dB at 1kHz-4kHz
+          setEqGains([2.5, 2.5, 1.5, 0, 1, 3.5, 4, 3.5, 2, 1]);
+          setActivePreset('Commute');
+          showToast('🚆 Commute Mode ON (Vocal Clarity + Auto-Leveler)');
+        } else {
+          setIsVolumeLeveler(false);
+          setEqGains([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+          setActivePreset('Flat');
+          showToast('Commute Mode OFF');
+        }
+        return next;
+      });
+    },
+    toggleDataSaver: () => {
+      setDataSaver((prev) => {
+        const next = !prev;
+        try { localStorage.setItem('masakali_data_saver', String(next)); } catch (_) {}
+        showToast(next ? 'Data Saver ON (96kbps mobile streams)' : 'Data Saver OFF');
+        return next;
+      });
+    },
+    toggleOledBatterySaver: () => {
+      setOledBatterySaver((prev) => {
+        const next = !prev;
+        try { localStorage.setItem('masakali_oled_saver', String(next)); } catch (_) {}
+        showToast(next ? 'OLED Battery Saver ON (#000000)' : 'OLED Battery Saver OFF');
+        return next;
+      });
+    },
     setCrossfadeDuration,
     notifyTrackLiked: (likedTrack) => {
       if (!likedTrack) return;

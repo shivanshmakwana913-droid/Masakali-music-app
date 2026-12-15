@@ -113,13 +113,30 @@ function normalizeInvidiousItem(item) {
   };
 }
 
+function isDataSaverActive() {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('masakali_data_saver') === 'true') {
+      return true;
+    }
+    const conn = typeof navigator !== 'undefined' ? navigator.connection : null;
+    if (conn) {
+      if (conn.saveData) return true;
+      if (/^(slow-2g|2g|3g)$/i.test(conn.effectiveType || '')) return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
 function normalizeSaavnItem(item) {
   if (!item?.id || !(item.name || item.title)) return null;
   const duration = Number(item.duration || 0);
   if (duration > 0 && duration < 75) return null;
 
   const dl = Array.isArray(item.downloadUrl) ? item.downloadUrl : [];
-  const bestDl = dl.find((d) => d.quality === '160kbps') || dl.find((d) => d.quality === '320kbps') || dl[dl.length - 1];
+  const lowData = isDataSaverActive();
+  const bestDl = lowData
+    ? (dl.find((d) => d.quality === '96kbps') || dl.find((d) => d.quality === '48kbps') || dl.find((d) => d.quality === '160kbps') || dl[0])
+    : (dl.find((d) => d.quality === '160kbps') || dl.find((d) => d.quality === '320kbps') || dl[dl.length - 1]);
   const dlLink = bestDl?.link || bestDl?.url;
   const imgList = Array.isArray(item.image) ? item.image : [];
   const bestImg = imgList[imgList.length - 1]?.link || imgList[imgList.length - 1]?.url || imgList[0]?.link || imgList[0]?.url || '/logo.png';
