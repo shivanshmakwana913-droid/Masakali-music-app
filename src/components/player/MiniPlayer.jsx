@@ -106,7 +106,7 @@ export default function MiniPlayer({
 
   const handlePointerDown = (e) => {
     e.stopPropagation();
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) { }
     setIsDragging(true);
     const ratio = getRatioFromPointer(e.clientX);
     if (ratio !== null) setDragPercent(ratio * 100);
@@ -125,7 +125,7 @@ export default function MiniPlayer({
   const handlePointerUp = (e) => {
     if (!isDragging) return;
     e.stopPropagation();
-    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (_) {}
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (_) { }
     const ratio = getRatioFromPointer(e.clientX);
     setIsDragging(false);
     if (ratio !== null) {
@@ -140,11 +140,10 @@ export default function MiniPlayer({
     <>
       <footer
         {...capsuleSwipeHandlers}
-        className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[58px] md:h-[64px] backdrop-blur-xl rounded-[8px] border px-3 sm:px-4 items-center justify-between select-none shadow-2xl overflow-hidden transition-all duration-200 ${
-          isDark
-            ? 'bg-[#282828]/95 border-white/10 text-white shadow-black/70'
-            : 'bg-white/95 border-zinc-200/90 text-zinc-950 shadow-zinc-300/60'
-        }`}
+        className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[58px] md:h-[64px] backdrop-blur-xl rounded-[8px] border px-3 sm:px-4 items-center justify-between select-none shadow-2xl overflow-hidden transition-all duration-200 ${isDark
+          ? 'bg-[#282828]/95 border-white/10 text-white shadow-black/70'
+          : 'bg-white/95 border-zinc-200/90 text-zinc-950 shadow-zinc-300/60'
+          }`}
       >
         {/* Thin 2px Progress Bar flush along bottom edge */}
         <div className="md:hidden absolute bottom-0 left-0 right-0 h-[2px] bg-white/15 pointer-events-none">
@@ -158,9 +157,8 @@ export default function MiniPlayer({
         <div className="flex items-center gap-2.5 flex-1 md:flex-none md:w-1/4 min-w-0 md:min-w-[220px]">
           <div
             onClick={onOpenFullScreen}
-            className={`relative w-10 h-10 rounded-[6px] overflow-hidden shrink-0 cursor-pointer group flex items-center justify-center shadow-sm ${
-              isDark ? 'bg-black' : 'bg-zinc-100'
-            }`}
+            className={`relative w-10 h-10 rounded-[6px] overflow-hidden shrink-0 cursor-pointer group flex items-center justify-center shadow-sm ${isDark ? 'bg-black' : 'bg-zinc-100'
+              }`}
             title="Open Full-Screen Player"
           >
             {isDefaultLogo ? (
@@ -176,9 +174,8 @@ export default function MiniPlayer({
                   e.currentTarget.src = '/logo.png';
                   e.currentTarget.className = 'w-full h-full object-contain p-2 bg-black';
                 }}
-                className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 ${
-                  isPlaying ? 'scale-105' : 'scale-100'
-                }`}
+                className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 ${isPlaying ? 'scale-105' : 'scale-100'
+                  }`}
               />
             )}
 
@@ -209,16 +206,14 @@ export default function MiniPlayer({
                 {displayTrack.title}
               </h4>
               {isSlowedReverb && (
-                <span className={`hidden lg:inline text-[9px] font-semibold px-1.5 py-0.2 rounded border ${
-                  isDark ? 'bg-white/10 border-white/15 text-zinc-200' : 'bg-zinc-200 border-zinc-300 text-zinc-700'
-                }`}>
+                <span className={`hidden lg:inline text-[9px] font-semibold px-1.5 py-0.2 rounded border ${isDark ? 'bg-white/10 border-white/15 text-zinc-200' : 'bg-zinc-200 border-zinc-300 text-zinc-700'
+                  }`}>
                   Slowed
                 </span>
               )}
               {is8DActive && (
-                <span className={`hidden lg:inline text-[9px] font-semibold px-1.5 py-0.2 rounded border ${
-                  isDark ? 'bg-white/10 border-white/15 text-zinc-200' : 'bg-zinc-200 border-zinc-300 text-zinc-700'
-                }`}>
+                <span className={`hidden lg:inline text-[9px] font-semibold px-1.5 py-0.2 rounded border ${isDark ? 'bg-white/10 border-white/15 text-zinc-200' : 'bg-zinc-200 border-zinc-300 text-zinc-700'
+                  }`}>
                   8D
                 </span>
               )}
@@ -236,9 +231,8 @@ export default function MiniPlayer({
               title={isLiked ? 'Unlike Song' : 'Like Song'}
             >
               <Heart
-                className={`w-4 h-4 transition-transform ${
-                  isLiked ? 'fill-rose-500 text-rose-500' : isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'
-                }`}
+                className={`w-4 h-4 transition-transform ${isLiked ? 'fill-rose-500 text-rose-500' : isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'
+                  }`}
               />
             </button>
             <button
@@ -262,17 +256,15 @@ export default function MiniPlayer({
             title={isLiked ? 'Unlike' : 'Like'}
           >
             <Heart
-              className={`w-5 h-5 ${
-                isLiked ? 'fill-[#1DB954] text-[#1DB954]' : isDark ? 'text-[#B3B3B3]' : 'text-zinc-500'
-              }`}
+              className={`w-5 h-5 ${isLiked ? 'fill-[#1DB954] text-[#1DB954]' : isDark ? 'text-[#B3B3B3]' : 'text-zinc-500'
+                }`}
             />
           </button>
 
           <button
             onClick={togglePlay}
-            className={`w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-transform ${
-              isDark ? 'text-white' : 'text-black'
-            }`}
+            className={`w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-transform ${isDark ? 'text-white' : 'text-black'
+              }`}
             title={isPlaying ? 'Pause' : 'Play'}
           >
             {isBuffering && isPlaying ? (
@@ -301,9 +293,8 @@ export default function MiniPlayer({
           <div className="flex items-center gap-5 mb-1">
             <button
               onClick={toggleShuffle}
-              className={`p-1 rounded transition-colors ${
-                isShuffle ? (isDark ? 'text-white' : 'text-black') : isDark ? 'text-zinc-500 hover:text-white' : 'text-zinc-400 hover:text-black'
-              }`}
+              className={`p-1 rounded transition-colors ${isShuffle ? (isDark ? 'text-white' : 'text-black') : isDark ? 'text-zinc-500 hover:text-white' : 'text-zinc-400 hover:text-black'
+                }`}
               title={isShuffle ? 'Shuffle On' : 'Shuffle Off'}
             >
               <Shuffle className={`w-4 h-4 ${isShuffle ? 'stroke-[2.5]' : ''}`} />
@@ -319,9 +310,8 @@ export default function MiniPlayer({
 
             <button
               onClick={togglePlay}
-              className={`w-9 h-9 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-md ${
-                isDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'
-              }`}
+              className={`w-9 h-9 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-md ${isDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'
+                }`}
               title={isBuffering && isPlaying ? 'Buffering...' : isPlaying ? 'Pause' : 'Play'}
             >
               {isBuffering && isPlaying ? (
@@ -343,9 +333,8 @@ export default function MiniPlayer({
 
             <button
               onClick={cycleRepeat}
-              className={`p-1 rounded transition-colors ${
-                repeatMode !== 'off' ? (isDark ? 'text-white' : 'text-black') : isDark ? 'text-zinc-500 hover:text-white' : 'text-zinc-400 hover:text-black'
-              }`}
+              className={`p-1 rounded transition-colors ${repeatMode !== 'off' ? (isDark ? 'text-white' : 'text-black') : isDark ? 'text-zinc-500 hover:text-white' : 'text-zinc-400 hover:text-black'
+                }`}
               title={`Repeat: ${repeatMode}`}
             >
               {repeatMode === 'one' ? <Repeat1 className="w-4 h-4 stroke-[2.5]" /> : <Repeat className={`w-4 h-4 ${repeatMode !== 'off' ? 'stroke-[2.5]' : ''}`} />}
@@ -373,18 +362,16 @@ export default function MiniPlayer({
             >
               {hoverTime !== null && !isDragging && (
                 <div
-                  className={`absolute -top-7 -translate-x-1/2 px-1.5 py-0.5 rounded text-[9px] font-mono border shadow-md pointer-events-none ${
-                    isDark ? 'bg-black text-white border-zinc-700' : 'bg-white text-black border-zinc-300'
-                  }`}
+                  className={`absolute -top-7 -translate-x-1/2 px-1.5 py-0.5 rounded text-[9px] font-mono border shadow-md pointer-events-none ${isDark ? 'bg-black text-white border-zinc-700' : 'bg-white text-black border-zinc-300'
+                    }`}
                   style={{ left: `${hoverPosition}%` }}
                 >
                   {formatTime(hoverTime)}
                 </div>
               )}
 
-              <div className={`w-full h-1 group-hover:h-1.5 rounded-full overflow-hidden transition-all pointer-events-none ${
-                isDark ? 'bg-white/15' : 'bg-zinc-200'
-              }`}>
+              <div className={`w-full h-1 group-hover:h-1.5 rounded-full overflow-hidden transition-all pointer-events-none ${isDark ? 'bg-white/15' : 'bg-zinc-200'
+                }`}>
                 <div
                   className={`h-full rounded-full pointer-events-none ${isDark ? 'bg-white' : 'bg-black'}`}
                   style={{ width: `${displayPercent}%` }}
@@ -392,9 +379,8 @@ export default function MiniPlayer({
               </div>
 
               <div
-                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full shadow-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none ${
-                  isDark ? 'bg-white' : 'bg-black'
-                }`}
+                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full shadow-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none ${isDark ? 'bg-white' : 'bg-black'
+                  }`}
                 style={{ left: `${displayPercent}%`, opacity: isDragging ? 1 : undefined }}
               />
             </div>
@@ -407,11 +393,10 @@ export default function MiniPlayer({
         <div className="hidden md:flex items-center justify-end gap-1.5 lg:gap-2 w-1/4 min-w-[210px]">
           <button
             onClick={toggleAutoPlayRadio}
-            className={`hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-all ${
-              autoPlayRadio
-                ? isDark ? 'bg-white/15 text-white border-white/20' : 'bg-zinc-200 text-black border-zinc-300'
-                : isDark ? 'bg-white/5 border-white/10 text-zinc-400 hover:text-white' : 'bg-zinc-100 border-zinc-200 text-zinc-500 hover:text-black'
-            }`}
+            className={`hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-all ${autoPlayRadio
+              ? isDark ? 'bg-white/15 text-white border-white/20' : 'bg-zinc-200 text-black border-zinc-300'
+              : isDark ? 'bg-white/5 border-white/10 text-zinc-400 hover:text-white' : 'bg-zinc-100 border-zinc-200 text-zinc-500 hover:text-black'
+              }`}
             title="Continuous Smart Auto-Mix"
           >
             <Radio className="w-3.5 h-3.5" />
@@ -424,18 +409,16 @@ export default function MiniPlayer({
               if (isLyricsOpen) setIsLyricsOpen(false);
               if (isStudioOpen) setIsStudioOpen(false);
             }}
-            className={`p-2 rounded-xl border text-xs font-medium flex items-center gap-1 transition-all relative ${
-              isQueueOpen
-                ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                : isDark ? 'bg-white/5 text-zinc-400 border-white/10 hover:text-white hover:bg-white/10' : 'bg-zinc-100 text-zinc-600 border-zinc-200 hover:text-black'
-            }`}
+            className={`p-2 rounded-xl border text-xs font-medium flex items-center gap-1 transition-all relative ${isQueueOpen
+              ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+              : isDark ? 'bg-white/5 text-zinc-400 border-white/10 hover:text-white hover:bg-white/10' : 'bg-zinc-100 text-zinc-600 border-zinc-200 hover:text-black'
+              }`}
             title="Play Queue"
           >
             <ListMusic className="w-4 h-4" />
             {queue.length > 0 && (
-              <span className={`w-4 h-4 text-[9px] font-extrabold rounded-full flex items-center justify-center ${
-                isQueueOpen ? (isDark ? 'bg-black text-white' : 'bg-white text-black') : isDark ? 'bg-white text-black' : 'bg-black text-white'
-              }`}>
+              <span className={`w-4 h-4 text-[9px] font-extrabold rounded-full flex items-center justify-center ${isQueueOpen ? (isDark ? 'bg-black text-white' : 'bg-white text-black') : isDark ? 'bg-white text-black' : 'bg-black text-white'
+                }`}>
                 {queue.length}
               </span>
             )}
@@ -447,11 +430,10 @@ export default function MiniPlayer({
               if (isStudioOpen) setIsStudioOpen(false);
               if (isQueueOpen) setIsQueueOpen(false);
             }}
-            className={`p-2 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition-all ${
-              isLyricsOpen
-                ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                : isDark ? 'bg-white/5 text-zinc-400 border-white/10 hover:text-white hover:bg-white/10' : 'bg-zinc-100 text-zinc-600 border-zinc-200 hover:text-black'
-            }`}
+            className={`p-2 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition-all ${isLyricsOpen
+              ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+              : isDark ? 'bg-white/5 text-zinc-400 border-white/10 hover:text-white hover:bg-white/10' : 'bg-zinc-100 text-zinc-600 border-zinc-200 hover:text-black'
+              }`}
             title="Lyrics"
           >
             <Mic2 className="w-4 h-4" />
@@ -463,11 +445,10 @@ export default function MiniPlayer({
               if (isLyricsOpen) setIsLyricsOpen(false);
               if (isQueueOpen) setIsQueueOpen(false);
             }}
-            className={`p-2 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition-all ${
-              isStudioOpen
-                ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                : isDark ? 'bg-white/5 text-zinc-400 border-white/10 hover:text-white hover:bg-white/10' : 'bg-zinc-100 text-zinc-600 border-zinc-200 hover:text-black'
-            }`}
+            className={`p-2 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition-all ${isStudioOpen
+              ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+              : isDark ? 'bg-white/5 text-zinc-400 border-white/10 hover:text-white hover:bg-white/10' : 'bg-zinc-100 text-zinc-600 border-zinc-200 hover:text-black'
+              }`}
             title="Equalizer & Sound Effects"
           >
             <Sliders className="w-4 h-4" />
@@ -475,9 +456,8 @@ export default function MiniPlayer({
 
           <button
             onClick={onOpenFullScreen}
-            className={`p-2 rounded-xl border transition-colors ${
-              isDark ? 'bg-white/5 text-zinc-400 border-white/10 hover:text-white hover:bg-white/10' : 'bg-zinc-100 text-zinc-600 border-zinc-200 hover:text-black'
-            }`}
+            className={`p-2 rounded-xl border transition-colors ${isDark ? 'bg-white/5 text-zinc-400 border-white/10 hover:text-white hover:bg-white/10' : 'bg-zinc-100 text-zinc-600 border-zinc-200 hover:text-black'
+              }`}
             title="Expand to Full Screen"
           >
             <Maximize2 className="w-4 h-4" />

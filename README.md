@@ -1,163 +1,249 @@
-<p align="center">
-  <img src="public/logo.png" width="130" alt="Masakali Logo" style="border-radius: 32px; box-shadow: 0 0 45px rgba(6,182,212,0.45);" />
-</p>
+<div align="center"> <img src="https://raw.githubusercontent.com/maxrave-dev/SimpMusic/dev/fastlane/metadata/android/en-US/images/featureGraphic.png"> 
+<h1>SimpMusic</h1> A FOSS YouTube Music client for Android, iOS and Desktop with many features from<br>Spotify, SponsorBlock, ReturnYouTubeDislike using Compose Multiplatform to develop.  
+<br> 
+<h3>SimpMusic is now available on iOS</h3>  
+<br>  
+<a href="https://github.com/maxrave-dev/SimpMusic/releases"><img src="https://img.shields.io/github/v/release/maxrave-dev/SimpMusic"></a> <a href="https://github.com/maxrave-dev/SimpMusic/releases"><img src="https://img.shields.io/github/downloads/maxrave-dev/SimpMusic/total"></a> <br> <br> <a href="https://trendshift.io/repositories/13482" target="_blank"><img src="https://trendshift.io/api/badge/repositories/13482" alt="maxrave-dev%2FSimpMusic | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>  
+<br>  
+<br>  
+<a href="https://www.producthunt.com/products/simpmusic/reviews?utm_source=badge-product_rating&utm_medium=badge&utm_source=badge-simpmusic" target="_blank"><img src="https://api.producthunt.com/widgets/embed-image/v1/product_rating.svg?product_id=903836&theme=dark" alt="SimpMusic - A&#0032;FOSS&#0032;YouTube&#0032;Music&#0032;client&#0032;for&#0032;Android&#0032;with&#0032;many&#0032;features | Product Hunt" style="width: 242px; height: 108px;" width="242" height="108" /></a>  
+<br> <h4>Download</h4> <a href="https://apt.izzysoft.de/packages/com.maxrave.simpmusic/"><img src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" width="200"></a> <a href="https://f-droid.org/en/packages/com.maxrave.simpmusic/"><img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" width="200"></a> <a href="https://www.openapk.net/simpmusic/com.maxrave.simpmusic/"><img src="https://www.openapk.net/images/openapk-badge.png" width="200"></a> <a href="https://github.com/maxrave-dev/SimpMusic/releases"><img src="https://raw.githubusercontent.com/NeoApplications/Neo-Backup/034b226cea5c1b30eb4f6a6f313e4dadcbb0ece4/badge_github.png" width="200"></a> <br><sub>On vivo phones, install <code>SimpMusic-full-vivo-*.apk</code> from <a href="https://github.com/maxrave-dev/SimpMusic/releases">Releases</a> for Origin Island and the music widget. It installs as a separate app and can't sit next to Spotify.</sub>  
+<h4>Nightly Build</h4> <a href="https://www.simpmusic.org/download/nightly"><img src="https://github.com/maxrave-dev/SimpMusic/actions/workflows/android.yml/badge.svg"></a><br/> <a href="https://www.simpmusic.org/download/nightly"><img src="https://raw.githubusercontent.com/NeoApplications/Neo-Backup/034b226cea5c1b30eb4f6a6f313e4dadcbb0ece4/badge_github.png" width="200"></a> <br>  
+<br>  
+<a href="https://apps.apple.com/app/id6813831686"><img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/kaout-banner.png?raw=true" alt="kaout: karaoke out of anything playing, from the maker of SimpMusic" width="800"></a>  
+</div>   
 
-<h1 align="center">Masakali 🕊️ — Free Your Music</h1>
+> [kotlin-footguns](https://github.com/maxrave-dev/kotlin-footguns) — the Kotlin, Compose Multiplatform and desktop JVM traps this project ran into the hard way. Star it if it saves you a night.  
+  
+## Features ✨️      
+- Play music from YouTube Music or YouTube for free, without ads and in the background  
+- Available on iOS now (NEW)  
+- ListenBrainz scrobbling in every build, and scrobbles made offline are sent once you are back online (NEW)  
+- Skip AI-generated artists in radio (NEW)  
+- Library sync between your phone and your computer: likes, followed artists, saved albums and podcasts, playlists and listening history  
+- Radio builder: pick artists, songs and genres and tune one radio from all of them, plus a daily Replay Mix of the songs you play most  
+- 8D audio that moves the song around your head  
+- Delete lyrics, and an animated lyrics background that pulses to the beat  
+- Choose the app icon (Android), full screen on Desktop, search in Settings and a switch to stop long titles scrolling  
+- Import your YouTube and Spotify sign-ins from a browser on Desktop  
+- Recognize the song playing near you, then find it in SimpMusic (Android)  
+- Add your own synced lyrics, line by line or word by word, to songs that have none  
+- Read YouTube comments in Now Playing, and post, reply or like them when signed in  
+- Your library sidebar on Desktop with your playlists, albums, artists and podcasts  
+- Four Now Playing styles: Classic, Material 3 Expressive, a redesigned Apple Music player with Apple Music-style lyrics, and SoundCloud  
+- Ten-band equalizer with presets and AutoEq headphone profiles, plus Delay and Reverb effects, or your phone's system equalizer on Android  
+- Pick the speaker, headphones or Cast device SimpMusic plays on, without moving other apps' audio  
+- SimpMusic Wrapped: your year in music, plus monthly recap playlists  
+- On-device listening analytics: charts, period history, listening clock, a listening calendar with milestones and a shareable listening receipt  
+- Word-by-word Apple Music-style lyrics, romanization for 12 languages, share lyrics as an image, landscape fullscreen lyrics and a timing offset  
+- Home screen widgets: turntable, playlists and listening insights  
+- Send your sign-ins from Android to Desktop by scanning a QR code  
+- Preferred audio language for videos with several audio tracks  
+- High quality up-to 256kbps stream (Opus or AAC) for YouTube Music Premium users  
+- Browsing Home, Charts, Podcast, Moods & Genre with YouTube Music data at high speed      
+- Search everything on YouTube      
+- Spotify Canvas and Animated Album Art supported  
+- Power your experience with SimpMusic Chart (https://chart.simpmusic.org/)  
+- Play 1080p video option with subtitle      
+- Play YouTube Music live stations  
+- AI song suggestions and an AI reading of your music taste  
+- Import Spotify and Apple Music playlists from a link, or playlists converted from other apps (NEW)  
+- Customize your playlist, synced with YouTube Music  
+- Notifications from followed artists      
+- Caching and offline playback support, plus Smart downloads of the songs you play most (Android and iOS)
+- Crossfade with DJ-style like Apple Music  
+- Customizing THEME (Light, Dark, AMOLED, Color, presets from popular music apps, system font, liquid glass look, etc)  
+- Synced lyrics from SimpMusic Lyrics, LRCLIB, BetterLyrics, Spotify (require login) and YouTube Transcript - AI lyrics translation (BETA) (\*)
+- Personalize data (\**) and multi-YouTube-account support      
+- Dislike songs on YouTube Music so it recommends them less  
+- Last.fm scrobbling (Full version)  
+- Supports SponsorBlock and Return YouTube Dislike  
+- Sleep Timer      
+- Android Auto with online content and voice requests, feature rich UI/UX  
+- Discord Rich Presence support  
+- Listen Together: shared rooms that play in sync with friends, joined by QR code or link, compatible with Metrolist  
+- And many more!      
+    
+> (\*) Use your own API key from OpenAI, Gemini, OpenRouter, Groq, DeepSeek, Mistral AI, xAI, Together AI, Fireworks AI, Cerebras, Anthropic or any OpenAI-compatible service, or no API key needed with the Kilo provider      
+> (\**) For users who chose "Send back to Google" feature      
+      
+> **Warning**      
+> This app is in the beta stage, so it may have many bugs and make it crash. If you find any bugs,        
+> please create an issue or contact me via email or Discord server.     
+> Because of depending on YouTube Music, the player error will happen and it's normally, please don't ask me about the stable state of this app.  
+      
+## Screenshots      
+ <p align="center">            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/01.png?raw=true" width="200" />            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/02.png?raw=true" width="200" />            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/03.png?raw=true" width="200" />            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/04.png?raw=true" width="200" /> </p> <p align="center">            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/05.png?raw=true" width="200" />            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/06.png?raw=true" width="200" />            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/07.png?raw=true" width="200" />            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/08.png?raw=true" width="200" /> </p> <p align="center">            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/09.png?raw=true" width="200" />            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/10.png?raw=true" width="200" />            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/11.png?raw=true" width="200" />            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/12.png?raw=true" width="200" /> </p> <p align="center">            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/13.png?raw=true" width="200" />            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/14.png?raw=true" width="200" />            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/15.png?raw=true" width="200" />            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/16.png?raw=true" width="200" /> </p> <p align="center">            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/17.png?raw=true" width="200" />            
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/18.png?raw=true" width="200" /> </p> <p align="center">    
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/screenshot/19.png?raw=true" width="800" /> </p>  
+  
+  #### More [screenshots](https://photos.app.goo.gl/AbieoXG5ctDrpwzp7) here.  
 
-<p align="center">
-  <strong>"Free Your Music. Fly Without Ads."</strong><br>
-  <em>An ultra-lightweight (<1MB bundle), high-fidelity ad-free music streaming player & real-time audio studio for Android, iOS, and Desktop.</em>
-</p>
+## Data
+- This app uses hidden API from YouTube Music with some tricks to get data from YouTube Music.      
+- Use Spotify Web API and some tricks to get Spotify Canvas and Lyrics      
+- Thanks to [InnerTune](https://github.com/z-huang/InnerTune/) for the idea to get data from YouTube Music. This repo is my inspiration to create this app.      
+- Special thanks to [SmartTube](https://github.com/yuliskov/SmartTube). This repo help me to extract the streaming URL of YouTube Music.      
+- My app is using [SponsorBlock](https://sponsor.ajay.app/) to skip sponsor in YouTube videos.      
+- ReturnYouTubeDislike for getting information on votes   
+- Main lyrics data from SimpMusic Lyrics  
+- Alternative lyrics data from LRCLIB, BetterLyrics, etc
+- Song recognition by Shazam.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Bundle%20Size-%3C%20112%20kB%20gzipped-06B6D4?style=for-the-badge&logo=speedtest&logoColor=white" alt="Bundle Size" />
-  <img src="https://img.shields.io/badge/Ads-100%25%20Free-10B981?style=for-the-badge&logo=adguard&logoColor=white" alt="Ad Free" />
-  <img src="https://img.shields.io/badge/Audio-10--Band%20EQ%20%2B%208D-8B5CF6?style=for-the-badge&logo=airplayaudio&logoColor=white" alt="Studio Audio" />
-  <img src="https://img.shields.io/badge/Platform-Android%20%7C%20iOS%20%7C%20Web-EC4899?style=for-the-badge&logo=pwa&logoColor=white" alt="Cross Platform" />
-  <img src="https://img.shields.io/badge/License-MIT-3B82F6?style=for-the-badge" alt="License" />
-</p>
+## Privacy      
+SimpMusic doesn't have any tracker or third-party server for collecting user data in FOSS version. If YouTube logged-in users enable "Send back to Google" feature, SimpMusic only uses YouTube Music Tracking API to send listening history and listening record of video to Google for better recommendations and supporting artist or YouTube Creator (For API reference, see [this](https://github.com/maxrave-dev/core/blob/master/service/kotlinYtmusicScraper/src/commonMain/kotlin/com/maxrave/kotlinytmusicscraper/Ytmusic.kt)).  
+  
+The Full version sends usage analytics and crashlytics. You can opt out of usage analytics in Settings (crashlytics is always sent in the Full version).  
+     
+## Full or FOSS version  
+Every Android release comes in two builds, `SimpMusic-full-*.apk` and `SimpMusic-foss-*.apk`. The Desktop and iOS apps are the Full build.  
+  
+| | Full | FOSS |  
+|---|---|---|  
+| Crash reports | [Sentry](https://github.com/getsentry/sentry) (open source) | None |  
+| Usage statistics | Sentry, can be turned off in Settings › About us | None |  
+| Google Cast | Yes | No (no Google Play Services) |  
+| Last.fm scrobbling | Yes | No |  
+| Discord Rich Presence | Log in on Discord's own page | Log in with your Discord account token |  
+  
+Last.fm and the Discord login need the app's own API keys, which only the official Full build carries. The FOSS build has no keys, no Google Play Services and no tracking. If you want neither crash reports nor usage statistics, use the FOSS version.  
+   
+## Desktop app  
+  
+### Which file should I download?  
+- For Windows: Download `SimpMusic-Windows-installer.zip`, unzip it and run `install.bat`.  
+- For macOS (macOS 15 or newer): Download the file with extension `.dmg`.  
+- For Linux: Download the file with extension `.AppImage` (all Linux distributions)  
+  
+### Log in guide: https://www.simpmusic.org/blogs/en/how-to-log-in-on-desktop-app  
+#### Discord: log in from Settings on Discord's own page in your browser, no token needed  
+  
+### Some limitations on Desktop app:  
+- Some Linux distributions may have stability issues (upstream JetBrains issue).  
+- ARM64 on Windows and Linux: use the x64 build.  
+  
+Please report issues on our Discord server if you find any bugs.  
+   
+## iOS app  
+- Download `SimpMusic-*-unsigned.ipa` from [Releases](https://github.com/maxrave-dev/SimpMusic/releases). Requires iOS 16 or newer.  
+- The IPA is not signed: sign and install it with an IPA signer such as Feather or ESign, using your own certificate.  
+  
+## Translation      
+[![Crowdin](https://badges.crowdin.net/simpmusic/localized.svg)](https://crowdin.com/project/simpmusic)
+<br/>
+You can help me translate this app into your language by using Crowdin [SimpMusic on Crowdin](https://crowdin.com/project/simpmusic)      
+ #### Special thanks to all translators on Crowdin ❤️      
+ ## FAQ      
+ #### 1. Wrong Lyrics?      
+ Lyrics are provided by LRCLIB and other sources. Sometimes lyrics may not match perfectly with the YouTube `videoId` parameter. So I need to use some "String Matcher" and "Duration" to search lyrics. So sometimes, some songs or videos get the wrong lyrics.      
+      
+#### 2. Why the name or brand is "SimpMusic"?      
+ Simply, because I love the name. It's a combination of 'Simple' and 'Music'. But SimpMusic is not a simple app, it's all you need for a powerful music streaming app.      
+    
+#### More FAQ, join [my Discord channel](https://discord.com/channels/1136988323819298856/1349800418745778196)   
+## Contributing  
+  
+Contributions are welcome — the full guide lives in [CONTRIBUTING.md](CONTRIBUTING.md). The short version:  
+  
+1. **Start from an issue.** Every PR needs an accepted issue behind it — open one first so the change is agreed before the code exists.  
+2. **Fork and branch from `dev`** (`main` tracks releases), and fill in the whole PR template — one checkbox is machine-checked.  
+3. **AI policy.** AI-*assisted* work is welcome; AI-*driven* work is not:  
+   - A human must have written or personally reviewed **every line** and be able to answer review comments about it.  
+   - Unattended agent submissions (Jules, Devin, and friends) are **closed automatically** by the triage bot, on sight.  
+   - Commits carrying AI co-author trailers (`Co-Authored-By: Claude/Copilot/…`) or "Generated with …" markers are rejected the same way — squash them out first.  
+   - Repeat offenders are blocked.  
+4. **Translations** go through [Crowdin](https://crowdin.com/project/simpmusic), never PRs editing the string files directly.  
+  
+See our [CODE OF CONDUCT](https://github.com/maxrave-dev/SimpMusic/blob/main/CODE_OF_CONDUCT.md). Thanks for all my contributors:  
+  
+<a href="https://github.com/maxrave-dev/SimpMusic/graphs/contributors">  
+  <img src="https://contrib.rocks/image?repo=maxrave-dev/SimpMusic" />  
+</a>  
+  
+## Legal Disclaimer & Terms of Use  
+  
+### 1. 100% Free, Open-Source & Strictly Non-Commercial  
+SimpMusic is a fully open-source project (FOSS) created purely for educational purposes and personal use. **We do not sell this application, nor do we monetize it in any way.** There are no advertisements, no premium features, no subscriptions, and no hidden fees within the app. This project has absolutely no commercial value or financial intent.   
+  
+### 2. A Custom Browser with Content Filtering  
+SimpMusic acts strictly as a specialized, third-party web browser and client. It simply parses the publicly available website content and APIs of YouTube and YouTube Music, rendering them in a custom user interface. The ad-free experience it provides is fundamentally no different from using a standard web browser (like Chrome, Firefox, or Brave) equipped with a common ad-blocking extension (such as uBlock Origin).   
+  
+### 3. Support Content Creators  
+We deeply respect the hard work of artists, musicians, and content creators. **We strongly encourage all users to subscribe to [YouTube Premium](https://www.youtube.com/premium).** Purchasing a Premium subscription is the best way to financially support the creators you listen to and ensure the continued growth of the platform. SimpMusic is built as a proof-of-concept for developers and enthusiasts, not to harm creators' revenues.  
+  
+### 4. No Hosting of Copyrighted Material  
+We do not host, upload, distribute, or store any audio, video, or copyrighted media files on our own servers. All content accessed through this application is stored entirely on Google's/YouTube's servers and remains the property of their respective copyright owners. The app merely acts as a conduit to stream publicly accessible links.  
+  
+### 5. User Responsibility & Legal Contact  
+The software is provided "AS IS", without warranty of any kind. The developers of SimpMusic do not encourage or condone piracy. Users are solely responsible for ensuring their usage of this app complies with their local copyright laws and the Terms of Service of the platforms they access.   
+  
+Because we do not host any media files, we cannot process DMCA takedown requests for audio or video content. However, if you represent a copyright holder or have legal concerns regarding the open-source code itself, please contact us via email at: **ndtminh2608@gmail.com**  
+  
+  ## Showcase  
+This project is following clean architecture and MVVM pattern (in UI, app module).  
+  
+ ### Dependencies graph  
+  <p float="left">          
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/dependencies_graph.svg?raw=true" width="800">   
+ </p>  
+  
+  ## Support & Donations   
+ #### Special thanks to all supporter ❤️      
+ <div align="left">   
+ <a href="https://simpmusic.org/"><img alt="Visit the website" height="50" src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/documentation/website_vector.svg"></a> &nbsp; <a href="https://discord.gg/Rq5tWVM9Hg"><img alt="Discord Server" height="50" src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/social/discord-plural_vector.svg"></a> &nbsp; <br> <a href="https://www.buymeacoffee.com/maxrave"><img alt="Buy me a Coffee" height="50" src="https://cdn.jsdelivr.net/npm/@intergrav/devins-badges@3/assets/cozy/donate/buymeacoffee-singular_vector.svg"></a> &nbsp; <a href="https://liberapay.com/maxrave/"><img alt="liberapay" height="50" src="https://raw.githubusercontent.com/liberapay/liberapay.com/master/www/assets/liberapay/logo-v2_black-on-yellow.svg"></a> </div>  
 
-<p align="center">
-  <a href="https://masakalimusicapp.vercel.app/">
-    <img src="https://img.shields.io/badge/🌐_Launch_App-Live_Web_App-06B6D4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Live Web App" />
-  </a>
-</p>
-
----
-
-## 🌟 What is Masakali?
-
-**Masakali 🕊️** is an ultra-fast, zero-bloat music streaming app designed to liberate your music from endless video ads, intrusive tracking, and slow mobile buffering. Engineered with native Web Audio API DSP nodes and progressive web app (PWA) architecture, Masakali delivers an uncompromising audiophile studio experience in **under 1 MB** total bundle size (**~112 kB gzipped**).
-
----
-
-## ⚖️ Masakali vs. Spotify vs. SimpMusic
-
-| Feature | **Masakali 🕊️** | **Spotify (Free)** | **SimpMusic** |
-| :--- | :--- | :--- | :--- |
-| **App / Bundle Size** | `< 1 MB` (`~495 KB` dist / `~112 KB` gzipped) | `~100+ MB` | `~55 MB` |
-| **Ads & Subscriptions** | `100% Ad-Free Forever` | `Ads + Skip Limits` | `100% Ad-Free` |
-| **Platform Support** | `Android, iPhone/iOS, Windows, Mac via Web/PWA` | `All` | `Android/Desktop only` |
-| **Studio Audio Tools** | `10-Band EQ, 8D Audio, Slowed+Reverb, Live Karaoke, 30s Ringtone Cutter` | `Basic EQ` | `10-Band EQ & Crossfade` |
-| **Synced Lyrics & Story Cards** | `LRCLIB + YouTube Captions + 9:16 Lyric Card Export` | `Paid Lyrics Limit` | `Multi-source Synced Lyrics` |
-
----
-
-## ✨ Features Showcase
-
-### 🎛️ Real-Time Audio Studio
-- **10-Band Precision Equalizer:** Cascaded `BiquadFilterNode` equalizer covering 32Hz to 16kHz with curated presets (*Bass Boost*, *Vocal Clarity*, *Electronic*, *Acoustic*, *Rock*, *R&B*, *Flat*).
-- **🌌 Slowed + Reverb:** Smooth playback speed adjustment (0.5x–2.0x) paired with an algorithmic stereo delay feedback loop for dreamy lofi vibes.
-- **🎧 8D Spatial Audio:** Real-time orbital binaural stereo panning with adjustable rotation speed for immersive headphone listening.
-- **🎤 Live Karaoke (Vocal Remover):** Real-time center stereo phase cancellation combined with a targeted **900Hz–2400Hz (-18dB) vocal band-stop** and **+4dB 100Hz bass compensation** to suppress vocals even on panned duet tracks while keeping drums punchy.
-- **✂️ 1-Tap 30s Ringtone Cutter:** In-browser `OfflineAudioContext` audio trimmer that bakes active EQ, Slowed+Reverb, and speed effects directly into downloadable `.wav` ringtones.
-
-### 📜 Synced Lyrics & Status Cards
-- **Real Time-Synced Lyrics:** Millisecond-accurate `.lrc` playback via LRCLIB with YouTube auto-captions fallback and auto-scrolling active line highlighting.
-- **🎨 9:16 Lyric Status Card Generator:** Design and download high-resolution Instagram Story & WhatsApp status quote cards with customizable themes (*OLED Dark Neon*, *Blurred Album Artwork*, *Frosted Glass*) watermarked with *"Made with Masakali 🕊️"*.
-
-### 📱 Native Mobile & Background Experience
-- **📲 1-Tap App Installation (PWA / Add to Home Screen):** Native `beforeinstallprompt` integration to add Masakali to your home screen with zero browser address bars.
-- **📱 Background Audio & Screen-Off Playback:** `AudioContext` keep-alive and `visibilitychange` listeners ensure music never pauses when locking your phone or switching apps.
-- **🎧 Lock-Screen Media Session:** Full `navigator.mediaSession` integration with album art, title, artist, seek scrubber, and headphone button actions.
-- **📁 Play Local Audio Files:** Play offline MP3, WAV, M4A, and FLAC files directly from your device through the 10-band EQ and 8D spatial engine.
-- **🎙️ Voice Search:** Hands-free song and artist search powered by the native Web Speech API.
-- **📊 Listening Analytics:** SimpMusic-style stats tracking play count, listening streaks, top genres, and favorite audio vibes.
-
----
-
-## 🚀 Quick Start & Installation
-
-### Prerequisites
-- [Node.js](https://nodejs.org/) (v18 or higher recommended)
-- [npm](https://www.npmjs.com/)
-
-### 1. Clone the Repository
-```bash
-git clone https://github.com/shivanshmakwana913-droid/Masakali-music-app.git
-cd Masakali-music-app
-```
-
-### 2. Install Dependencies
-```bash
-# Install frontend dependencies
-npm install
-
-# Install backend dependencies
-cd server
-npm install
-cd ..
-```
-
-### 3. Run Development Servers
-```bash
-# Start backend streaming & lyrics server (Port 5000)
-cd server
-node index.js
-
-# In a separate terminal, start frontend Vite dev server (Port 3000)
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) in your browser to start listening!
-
-### 4. Build for Production
-```bash
-npm run build
-```
-The optimized output is generated in `/dist` (**~112 kB gzipped** total).
-
----
-
-## 📲 Install on Mobile Devices
-
-### Android (Chrome / Brave / Edge)
-1. Tap the **"📲 Install App"** button in the top header (or the 3 dots **⋮** menu in Chrome).
-2. Tap **"Install app"** or **"Add to Home screen"**.
-3. Enjoy full-screen Masakali right from your mobile home screen with zero browser address bars.
-
-### iPhone & iPad (iOS Safari)
-1. Open the app in **Safari**.
-2. Tap the **Share** button (`⬆️`) at the bottom of the screen.
-3. Scroll down and select **"Add to Home Screen"** (`➕`).
-4. Tap **"Add"** in the top right. Masakali will now launch full-screen with no browser address bars!
-
----
-
-## 🕊️ Tech Stack
-
-| Layer | Technology |
-|---|---|
-| **Frontend Framework** | React 18, Vite 5 |
-| **Styling** | Tailwind CSS 3 (Hardware-accelerated animations) |
-| **Audio Processing** | Web Audio API (`AudioContext`, `BiquadFilterNode`, `StereoPannerNode`, `ConvolverNode`) |
-| **Icons** | Lucide React |
-| **Backend & Proxy** | Node.js, Express, yt-dlp / YouTube Music Scraper |
-| **Offline Storage** | IndexedDB (`idb-keyval` lightweight wrapper) & Cache Storage API |
-| **PWA Capabilities** | Web App Manifest, Service Worker (`sw.js`), `MediaSession` API |
-
----
-
-## ❤️ Support the Developer
-
-Masakali is **100% free, ad-free, and open source**. If Masakali made your music listening better, consider buying a coffee or supporting future development via UPI:
-
-<p align="center">
-  <strong>UPI ID:</strong> <code>shivanshmakwana913@okaxis</code>
-</p>
-
----
-
-## ⚖️ Disclaimer
-
-> Masakali is an educational open-source audio player interface. All media belongs to respective owners.
-
----
-
-## 📄 License
-
-Distributed under the **MIT License**. See `LICENSE` for more information.
-
-<p align="center">
-  <em>Made with ❤️ by Shivansh Makwana for music lovers worldwide.</em>
-</p>
+  ### MOMO or Vietnamese banking      
+ <p float="left">          
+ <img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/52770992.jpg?raw=true" width="300">   
+ </p>  
+  
+## SimpMusic is sponsored by:  
+<br />  
+<a href="https://crowdin.com">  
+<img src="https://support.crowdin.com/assets/logos/plate/png/crowdin-logo-with-plate.png" width="300"/>  
+</a>  
+<br>  
+<a href="https://sentry.io">  
+<img src="https://github.com/maxrave-dev/SimpMusic/blob/dev/asset/sentry.svg?raw=true" width="300"/>  
+</a>  
+<br>  
+<br>  
+  
+Crowdin and Sentry both have a free enterprise plan for Open-source projects. Follow the URLs:   
+- [Open Source License Request Form | Crowdin](https://crowdin.com/page/open-source-project-setup-request)  
+- [Sentry for Open Source | Sentry](https://sentry.io/for/open-source/)  
+  
+## Past sponsored:  
+<br />  
+<a href="https://vercel.com/oss">  
+  <img alt="Vercel OSS Program" src="https://vercel.com/oss/program-badge.svg" />  
+</a>  
+<br />  
+<br />  
+  
+Check out the Vercel open-source program:  
+- https://vercel.com/open-source-program  
+  
+This project is tested with BrowserStack  
+- Checkout BrowserStack now: https://www.browserstack.com/  
+  
+*This project is a part of SimpMusic.org Open-source project by me [maxrave-dev](https://github.com/maxrave-dev)*  
+  
+<!-- GitAds-Verify: 9788276LHF131ESPL12SWLJ8LACOJE89 -->

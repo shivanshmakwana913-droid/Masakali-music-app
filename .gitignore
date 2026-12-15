@@ -1,36 +1,51 @@
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-# Dependencies
-node_modules
-server/node_modules
-dist
-dist-ssr
-*.local
-
-# Environment variables
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-
-# Editor & OS files
-.vscode/*
-!.vscode/extensions.json
-.idea
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
 .DS_Store
-Thumbs.db
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+/app/release/
+crowdin.yml
+# Kotlin 2.0
+.kotlin/
+.idea
+/simpmusic.jks
+/ffmpeg-kit/build/
 
-.vercel
+#dev files
+ign.md
+.docs
+# Sentry Config File
+sentry.properties
+/composeApp/build/
+/composeApp/cache/
+/composeApp/kcef-bundle/
+/.mcp.json
+/.claude/settings.local.json
+/androidApp/build/
+/androidApp/cache/
+/vivoAndroidApp/build/
+/lastfm/build/
+/lastfm-empty/build/
+/iosFramework/build/
+# libmpv native libraries (downloaded by `./gradlew :composeApp:mpvSetupAll`)
+/mpv-natives/
+# Agent scratch state. NOT anchored to the repo root: agents drop .omc/ next to
+# whatever directory they happen to be working in, which is how 21 of these ended
+# up committed under composeApp/src/.
+.omc/
+/desktopApp/build/
+# Conveyor auto-generated config (run `./gradlew :desktopApp:writeConveyorConfig`)
+/desktopApp/generated.conveyor.conf
+# Conveyor output directory
+/output/
+/.openidea/

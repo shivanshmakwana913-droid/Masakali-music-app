@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { 
-  saveTrackOffline, 
-  removeOfflineTrack, 
-  getAllOfflineTracks, 
-  isTrackOffline 
+import {
+  saveTrackOffline,
+  removeOfflineTrack,
+  getAllOfflineTracks,
+  isTrackOffline
 } from '../utils/offlineStorage';
 import {
   fetchRadioTracks,
@@ -94,7 +94,7 @@ function saveImmediateHistory(track) {
     localStorage.setItem('as_music_history', JSON.stringify(updated));
     localStorage.setItem('as_music_recently_played', JSON.stringify(updated.slice(0, 25)));
     window.dispatchEvent(new Event('as_music_stats_updated'));
-  } catch (_) {}
+  } catch (_) { }
 }
 
 const notificationBannerCache = new Map();
@@ -303,7 +303,7 @@ export function useAudioEngine(initialTracks = []) {
   const [isMuted, setIsMuted] = useState(false);
   const [isShuffle, setIsShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState('off'); // 'off' | 'all' | 'one'
-  
+
   // Audio Studio DSP Controls
   const [eqGains, setEqGains] = useState(EQ_PRESETS.Flat);
   const [activePreset, setActivePreset] = useState('Flat');
@@ -423,7 +423,7 @@ export function useAudioEngine(initialTracks = []) {
           const dur = ytPlayerRef.current.getDuration?.();
           if (Number.isFinite(cur) && cur >= 0) setCurrentTime(cur);
           if (Number.isFinite(dur) && dur > 0) setDuration(dur);
-        } catch (_) {}
+        } catch (_) { }
       }
     }, 250);
     return () => clearInterval(id);
@@ -486,7 +486,7 @@ export function useAudioEngine(initialTracks = []) {
                 ytPlayerRef.current = player;
                 try {
                   player.setVolume(Math.round((isMutedRef.current ? 0 : volumeRef.current) * 100));
-                } catch (_) {}
+                } catch (_) { }
                 resolve(player);
               },
               onStateChange: (event) => {
@@ -500,7 +500,7 @@ export function useAudioEngine(initialTracks = []) {
                   try {
                     const ytDur = player.getDuration();
                     if (ytDur && Number.isFinite(ytDur) && ytDur > 0) setDuration(ytDur);
-                  } catch (_) {}
+                  } catch (_) { }
                   if (currentTrackRef.current?.id) {
                     saveImmediateHistory(currentTrackRef.current);
                   }
@@ -509,7 +509,7 @@ export function useAudioEngine(initialTracks = []) {
                   if (document.hidden && shouldAutoPlayRef.current && !userPausedRef.current) {
                     setTimeout(() => {
                       if (activeEngineModeRef.current === 'youtube' && shouldAutoPlayRef.current && !userPausedRef.current) {
-                        try { player.playVideo(); } catch (_) {}
+                        try { player.playVideo(); } catch (_) { }
                       }
                     }, 220);
                   } else {
@@ -546,7 +546,7 @@ export function useAudioEngine(initialTracks = []) {
         const prevReady = window.onYouTubeIframeAPIReady;
         window.onYouTubeIframeAPIReady = () => {
           if (typeof prevReady === 'function') {
-            try { prevReady(); } catch (_) {}
+            try { prevReady(); } catch (_) { }
           }
           initPlayerInstance();
         };
@@ -574,7 +574,7 @@ export function useAudioEngine(initialTracks = []) {
         audioRef.current.pause();
         audioRef.current.removeAttribute('src');
         audioRef.current.load();
-      } catch (_) {}
+      } catch (_) { }
     }
 
     shouldAutoPlayRef.current = true;
@@ -606,7 +606,7 @@ export function useAudioEngine(initialTracks = []) {
   useEffect(() => {
     getAllOfflineTracks().then((items) => {
       setCachedTrackIds(items.map((i) => i.id));
-    }).catch(() => {});
+    }).catch(() => { });
   }, []);
 
   // Initialize Web Audio Context safely on first user gesture
@@ -661,10 +661,10 @@ export function useAudioEngine(initialTracks = []) {
           audioRef.current.src = corsSrc;
           audioRef.current.load();
           if (resumeAt > 0.5) {
-            try { audioRef.current.currentTime = resumeAt; } catch (_) {}
+            try { audioRef.current.currentTime = resumeAt; } catch (_) { }
           }
           if (wasPlaying) {
-            audioRef.current.play().catch(() => {});
+            audioRef.current.play().catch(() => { });
           }
         }
       }
@@ -674,7 +674,7 @@ export function useAudioEngine(initialTracks = []) {
         const now = Date.now();
         if (ctx.state === 'suspended' && isPlayingRef.current && !userPausedRef.current && now - lastCtxResumeAtRef.current > 500) {
           lastCtxResumeAtRef.current = now;
-          ctx.resume().catch(() => {});
+          ctx.resume().catch(() => { });
         }
       };
 
@@ -853,7 +853,7 @@ export function useAudioEngine(initialTracks = []) {
       analyser.connect(ctx.destination);
 
       if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
+        ctx.resume().catch(() => { });
       }
       isWebAudioInitializedRef.current = true;
     } catch (error) {
@@ -909,7 +909,7 @@ export function useAudioEngine(initialTracks = []) {
         vinylSrcRef.current = vinylSrc;
 
         ambientStartedRef.current = true;
-      } catch (_) {}
+      } catch (_) { }
     }
     const t = ctx.currentTime;
     if (rainGainRef.current) rainGainRef.current.gain.setTargetAtTime(rainLevel * 0.35, t, 0.08);
@@ -1068,7 +1068,7 @@ export function useAudioEngine(initialTracks = []) {
             warmTrack(firstNext.id);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
 
     // Immediately seed duration from track object if finite & positive
@@ -1080,11 +1080,11 @@ export function useAudioEngine(initialTracks = []) {
     try {
       const activeVibe = isKaraokeMode ? 'Karaoke Mode'
         : isSlowedReverb ? 'Slowed + Reverb'
-        : is8DActive ? '8D Spatial Audio'
-        : activePreset && activePreset !== 'Flat' ? `${activePreset} EQ`
-        : 'Studio Clean';
+          : is8DActive ? '8D Spatial Audio'
+            : activePreset && activePreset !== 'Flat' ? `${activePreset} EQ`
+              : 'Studio Clean';
       recordTrackPlay(track, activeVibe);
-    } catch (e) {}
+    } catch (e) { }
 
     // Save to recently played in localStorage for backwards compatibility
     try {
@@ -1092,7 +1092,7 @@ export function useAudioEngine(initialTracks = []) {
       const list = stored ? JSON.parse(stored) : [];
       const updated = [track, ...list.filter(t => t.id !== track.id)].slice(0, 25);
       localStorage.setItem('as_music_recently_played', JSON.stringify(updated));
-    } catch (e) {}
+    } catch (e) { }
 
     // Add to played history & auto-cache frequent tracks (playCount >= 2) in IndexedDB
     playedHistoryIdsRef.current = [...new Set([...playedHistoryIdsRef.current, track.id])].slice(-40);
@@ -1106,7 +1106,7 @@ export function useAudioEngine(initialTracks = []) {
         if (nextCount >= 2 && !cachedTrackIds.includes(track.id)) {
           setTimeout(() => handleSaveOffline(track), 2500);
         }
-      } catch (_) {}
+      } catch (_) { }
 
       // Fetch SponsorBlock non-music intro/outro segments silently
       sponsorSegmentsRef.current = [];
@@ -1117,7 +1117,7 @@ export function useAudioEngine(initialTracks = []) {
             sponsorSegmentsRef.current = segs;
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
 
     const resumeSec = typeof options?.resumeAt === 'number' && options.resumeAt > 1 ? options.resumeAt : 0;
@@ -1133,14 +1133,14 @@ export function useAudioEngine(initialTracks = []) {
     // Stop YouTube IFrame player if switching to an HTML5 <audio> track
     activeEngineModeRef.current = 'html5';
     if (ytPlayerRef.current && typeof ytPlayerRef.current.stopVideo === 'function') {
-      try { ytPlayerRef.current.stopVideo(); } catch (_) {}
+      try { ytPlayerRef.current.stopVideo(); } catch (_) { }
     }
 
     if (audioRef.current) {
       // Zero-Latency Switch: immediately pause previous stream and reset head
       try {
         audioRef.current.pause();
-      } catch (_) {}
+      } catch (_) { }
 
       setCurrentTime(0);
       userPausedRef.current = false;
@@ -1161,7 +1161,7 @@ export function useAudioEngine(initialTracks = []) {
           audioEl.preload = 'auto';
           audioEl.src = backupUrl;
           audioEl.load();
-          audioEl.play().catch(() => {});
+          audioEl.play().catch(() => { });
           return;
         }
 
@@ -1172,7 +1172,7 @@ export function useAudioEngine(initialTracks = []) {
             audioRef.current.removeAttribute('crossorigin');
             audioRef.current.src = altUrl;
             audioRef.current.load();
-            audioRef.current.play().catch(() => {});
+            audioRef.current.play().catch(() => { });
             return;
           }
         }
@@ -1251,14 +1251,14 @@ export function useAudioEngine(initialTracks = []) {
           masterGainRef.current.gain.cancelScheduledValues(now);
           masterGainRef.current.gain.setValueAtTime(0.02, now);
           masterGainRef.current.gain.linearRampToValueAtTime(volume, now + Math.min(2.0, Math.max(0.25, cfDur * 0.45)));
-        } catch (_) {}
+        } catch (_) { }
       } else if (masterGainRef.current && audioCtxRef.current) {
         masterGainRef.current.gain.setTargetAtTime(isMuted ? 0 : volume, audioCtxRef.current.currentTime, 0.02);
       }
 
       if (resumeSec > 0) {
         const applyResumeSeek = () => {
-          try { audioRef.current.currentTime = resumeSec; } catch (_) {}
+          try { audioRef.current.currentTime = resumeSec; } catch (_) { }
         };
         audioRef.current.addEventListener('loadedmetadata', applyResumeSeek, { once: true });
       }
@@ -1312,11 +1312,11 @@ export function useAudioEngine(initialTracks = []) {
     try {
       const recentRaw = localStorage.getItem('as_music_recently_played');
       if (recentRaw) JSON.parse(recentRaw).forEach(addCandidate);
-    } catch (_) {}
+    } catch (_) { }
     try {
       const histRaw = localStorage.getItem('as_music_history');
       if (histRaw) JSON.parse(histRaw).forEach(addCandidate);
-    } catch (_) {}
+    } catch (_) { }
     tracks.forEach(addCandidate);
     trendingCacheRef.current.forEach(addCandidate);
 
@@ -1335,7 +1335,7 @@ export function useAudioEngine(initialTracks = []) {
       if (Array.isArray(ranked) && ranked.length > 0) {
         return ranked;
       }
-    } catch (_) {}
+    } catch (_) { }
 
     const fallbackPool = getShuffledOfflineFallback(baseTrack?.id);
     return scoreAndRankCandidates(fallbackPool, baseTrack, playedHistoryIdsRef.current, 12);
@@ -1413,7 +1413,7 @@ export function useAudioEngine(initialTracks = []) {
                 setQueue((prev) => reRankQueue([...prev, ...additions], seed));
               }
             })
-            .catch(() => {});
+            .catch(() => { });
         }
         return;
       }
@@ -1457,7 +1457,7 @@ export function useAudioEngine(initialTracks = []) {
   const handleTrackEnded = useCallback(async () => {
     // Keep AudioContext awake across track transitions when mobile screen is locked
     if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
-      audioCtxRef.current.resume().catch(() => {});
+      audioCtxRef.current.resume().catch(() => { });
     }
 
     // Record +5 artist affinity for a full listen + RL completion reward
@@ -1484,7 +1484,7 @@ export function useAudioEngine(initialTracks = []) {
 
     if (repeatMode === 'one' && audioRef.current) {
       audioRef.current.currentTime = 0;
-      audioRef.current.play().catch(() => {});
+      audioRef.current.play().catch(() => { });
       return;
     }
 
@@ -1603,7 +1603,7 @@ export function useAudioEngine(initialTracks = []) {
             playbackRate: audio.playbackRate || 1,
             position: Math.min(Math.max(0, audio.currentTime || 0), audio.duration)
           });
-        } catch (_) {}
+        } catch (_) { }
       }
 
       // Background Stream Pre-Warming at 60% Playback for seamless 0ms transition
@@ -1631,7 +1631,7 @@ export function useAudioEngine(initialTracks = []) {
           // Pre-buffer first ~15-20s (256KB) into browser cache when stream URL is CORS-safe
           const preUrl = nextCandidate.audioUrl;
           if (preUrl && preUrl.includes('/api/stream/')) {
-            fetch(preUrl, { headers: { Range: 'bytes=0-262143' }, signal: AbortSignal.timeout(4000) }).catch(() => {});
+            fetch(preUrl, { headers: { Range: 'bytes=0-262143' }, signal: AbortSignal.timeout(4000) }).catch(() => { });
           }
         }
         if (audio.currentTime / effDur >= 0.65 && queue.length > 1) {
@@ -1679,7 +1679,7 @@ export function useAudioEngine(initialTracks = []) {
           audioRef.current.src = backupUrl;
           audioRef.current.load();
           if (resumeAt > 0.5) audioRef.current.currentTime = resumeAt;
-          audioRef.current.play().catch(() => {});
+          audioRef.current.play().catch(() => { });
           return;
         }
         if (currentTrack?.id && !titleFallbackAttemptedRef.current.has(currentTrack.id) && currentTrack.title) {
@@ -1691,7 +1691,7 @@ export function useAudioEngine(initialTracks = []) {
             audioRef.current.src = altUrl;
             audioRef.current.load();
             if (resumeAt > 0.5) audioRef.current.currentTime = resumeAt;
-            audioRef.current.play().catch(() => {});
+            audioRef.current.play().catch(() => { });
             return;
           }
         }
@@ -1731,7 +1731,7 @@ export function useAudioEngine(initialTracks = []) {
       }
       if ('mediaSession' in navigator && currentTrack) {
         syncMediaSessionMetadata(currentTrack);
-        try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
+        try { navigator.mediaSession.playbackState = 'playing'; } catch (_) { }
       }
     };
     const forceAutoPlayOnReady = () => {
@@ -1743,10 +1743,10 @@ export function useAudioEngine(initialTracks = []) {
         try {
           audio.currentTime = targetSeek;
           setCurrentTime(targetSeek);
-        } catch (_) {}
+        } catch (_) { }
       }
       if (shouldAutoPlayRef.current && audio.paused) {
-        audio.play().catch(() => {});
+        audio.play().catch(() => { });
       }
     };
     const handleCanPlay = forceAutoPlayOnReady;
@@ -1762,7 +1762,7 @@ export function useAudioEngine(initialTracks = []) {
         bgResumeTimerRef.current = setTimeout(() => {
           if (!userPausedRef.current && shouldAutoPlayRef.current && audio.paused && activeEngineModeRef.current === 'html5') {
             if (audioCtxRef.current?.state === 'suspended') {
-              audioCtxRef.current.resume().catch(() => {});
+              audioCtxRef.current.resume().catch(() => { });
             }
             audio.play().catch(() => {
               shouldAutoPlayRef.current = false;
@@ -1792,7 +1792,7 @@ export function useAudioEngine(initialTracks = []) {
             playbackRate: audio.playbackRate || 1,
             position: Math.min(Math.max(0, audio.currentTime || 0), audio.duration)
           });
-        } catch (_) {}
+        } catch (_) { }
       }
     };
 
@@ -1825,7 +1825,7 @@ export function useAudioEngine(initialTracks = []) {
         audio.removeAttribute('crossorigin');
         audio.src = backupUrl;
         audio.load();
-        if (shouldAutoPlayRef.current) audio.play().catch(() => {});
+        if (shouldAutoPlayRef.current) audio.play().catch(() => { });
         return;
       }
 
@@ -1839,7 +1839,7 @@ export function useAudioEngine(initialTracks = []) {
           audioRef.current.removeAttribute('crossorigin');
           audioRef.current.src = altUrl;
           audioRef.current.load();
-          if (shouldAutoPlayRef.current) audioRef.current.play().catch(() => {});
+          if (shouldAutoPlayRef.current) audioRef.current.play().catch(() => { });
           return;
         }
       }
@@ -1909,7 +1909,7 @@ export function useAudioEngine(initialTracks = []) {
       audioRef.current.playbackRate = finalRate;
     }
     if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current && typeof ytPlayerRef.current.setPlaybackRate === 'function') {
-      try { ytPlayerRef.current.setPlaybackRate(finalRate); } catch (_) {}
+      try { ytPlayerRef.current.setPlaybackRate(finalRate); } catch (_) { }
     }
 
     if (delayGainRef.current) {
@@ -1932,7 +1932,7 @@ export function useAudioEngine(initialTracks = []) {
         currentTime: Math.floor(pos),
         savedAt: Date.now()
       }));
-    } catch (_) {}
+    } catch (_) { }
   }, [currentTrack, queue, currentTime]);
 
   useEffect(() => {
@@ -2043,7 +2043,7 @@ export function useAudioEngine(initialTracks = []) {
       audioRef.current.volume = targetVol;
     }
     if (ytPlayerRef.current && typeof ytPlayerRef.current.setVolume === 'function') {
-      try { ytPlayerRef.current.setVolume(Math.round(targetVol * 100)); } catch (_) {}
+      try { ytPlayerRef.current.setVolume(Math.round(targetVol * 100)); } catch (_) { }
     }
     if (masterGainRef.current && audioCtxRef.current) {
       masterGainRef.current.gain.setTargetAtTime(targetVol, audioCtxRef.current.currentTime, 0.02);
@@ -2071,7 +2071,7 @@ export function useAudioEngine(initialTracks = []) {
             position: Math.min(Math.max(0, cur), dur)
           });
         }
-      } catch (_) {}
+      } catch (_) { }
     }, 500);
     return () => clearInterval(timer);
   }, [isPlaying, currentTrack?.id]);
@@ -2083,12 +2083,12 @@ export function useAudioEngine(initialTracks = []) {
       if (isPlaying) {
         userPausedRef.current = true;
         shouldAutoPlayRef.current = false;
-        try { ytPlayerRef.current.pauseVideo(); } catch (_) {}
+        try { ytPlayerRef.current.pauseVideo(); } catch (_) { }
         setIsPlaying(false);
       } else {
         userPausedRef.current = false;
         shouldAutoPlayRef.current = true;
-        try { ytPlayerRef.current.playVideo(); } catch (_) {}
+        try { ytPlayerRef.current.playVideo(); } catch (_) { }
         setIsPlaying(true);
       }
       return;
@@ -2123,7 +2123,7 @@ export function useAudioEngine(initialTracks = []) {
           console.warn('Playback error:', err.message);
           if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
             audioCtxRef.current.resume().then(() => {
-              audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+              audioRef.current.play().then(() => setIsPlaying(true)).catch(() => { });
             });
           }
         });
@@ -2157,7 +2157,7 @@ export function useAudioEngine(initialTracks = []) {
       if (prevOutputCount !== null && nextCount !== null && nextCount < prevOutputCount && isPlayingRef.current) {
         shouldAutoPlayRef.current = false;
         if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
-          try { ytPlayerRef.current.pauseVideo(); } catch (_) {}
+          try { ytPlayerRef.current.pauseVideo(); } catch (_) { }
         } else if (audioRef.current) {
           audioRef.current.pause();
         }
@@ -2178,7 +2178,7 @@ export function useAudioEngine(initialTracks = []) {
     triggerHaptic(10);
     if (currentTime > 3) {
       if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
-        try { ytPlayerRef.current.seekTo(0, true); } catch (_) {}
+        try { ytPlayerRef.current.seekTo(0, true); } catch (_) { }
       } else if (audioRef.current) {
         audioRef.current.currentTime = 0;
       }
@@ -2197,13 +2197,13 @@ export function useAudioEngine(initialTracks = []) {
     const clamped = Math.max(0, Math.min(timeInSeconds, effectiveDur));
 
     if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
-      try { ytPlayerRef.current.seekTo(clamped, true); } catch (_) {}
+      try { ytPlayerRef.current.seekTo(clamped, true); } catch (_) { }
     } else if (audioRef.current) {
       if (audioRef.current.readyState === 0) {
         pendingSeekRef.current = clamped;
       } else {
         pendingSeekRef.current = null;
-        try { audioRef.current.currentTime = clamped; } catch (_) {}
+        try { audioRef.current.currentTime = clamped; } catch (_) { }
       }
     }
     setCurrentTime(clamped);
@@ -2216,7 +2216,7 @@ export function useAudioEngine(initialTracks = []) {
           playbackRate: audioRef.current?.playbackRate || 1,
           position: clamped
         });
-      } catch (_) {}
+      } catch (_) { }
     }
   }, [duration, currentTrack?.duration]);
 
@@ -2225,7 +2225,7 @@ export function useAudioEngine(initialTracks = []) {
     const handleVisibilityChange = () => {
       if (!document.hidden) {
         if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
-          try { setCurrentTime(ytPlayerRef.current.getCurrentTime?.() || 0); } catch (_) {}
+          try { setCurrentTime(ytPlayerRef.current.getCurrentTime?.() || 0); } catch (_) { }
         } else if (audioRef.current) {
           setCurrentTime(audioRef.current.currentTime || 0);
         }
@@ -2235,14 +2235,14 @@ export function useAudioEngine(initialTracks = []) {
           try {
             const st = ytPlayerRef.current.getPlayerState?.();
             if (st === 2) ytPlayerRef.current.playVideo();
-          } catch (_) {}
+          } catch (_) { }
           return;
         }
         if (isWebAudioInitializedRef.current && audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
-          audioCtxRef.current.resume().catch(() => {});
+          audioCtxRef.current.resume().catch(() => { });
         }
         if (audioRef.current && audioRef.current.paused) {
-          audioRef.current.play().catch(() => {});
+          audioRef.current.play().catch(() => { });
         }
       }
     };
@@ -2256,13 +2256,13 @@ export function useAudioEngine(initialTracks = []) {
   // Clean up procedural noise nodes & AudioContext on unmount to prevent memory leaks
   useEffect(() => {
     return () => {
-      try { rainSrcRef.current?.stop(); rainSrcRef.current?.disconnect(); } catch (_) {}
-      try { vinylSrcRef.current?.stop(); vinylSrcRef.current?.disconnect(); } catch (_) {}
+      try { rainSrcRef.current?.stop(); rainSrcRef.current?.disconnect(); } catch (_) { }
+      try { vinylSrcRef.current?.stop(); vinylSrcRef.current?.disconnect(); } catch (_) { }
       try {
         if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
-          audioCtxRef.current.close().catch(() => {});
+          audioCtxRef.current.close().catch(() => { });
         }
-      } catch (_) {}
+      } catch (_) { }
     };
   }, []);
 
@@ -2297,7 +2297,7 @@ export function useAudioEngine(initialTracks = []) {
         album: track.album || 'Masakali',
         artwork
       });
-    } catch (_) {}
+    } catch (_) { }
   }, []);
 
   // Full Lock-Screen & Notification Media Session Controls (navigator.mediaSession)
@@ -2311,7 +2311,7 @@ export function useAudioEngine(initialTracks = []) {
     if (!('mediaSession' in navigator)) return;
     try {
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-    } catch (_) {}
+    } catch (_) { }
   }, [isPlaying]);
 
   const mediaPrevTrackRef = useRef(handlePrevTrack);
@@ -2336,21 +2336,21 @@ export function useAudioEngine(initialTracks = []) {
         userPausedRef.current = false;
         shouldAutoPlayRef.current = true;
         if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
-          try { ytPlayerRef.current.playVideo(); setIsPlaying(true); } catch (_) {}
+          try { ytPlayerRef.current.playVideo(); setIsPlaying(true); } catch (_) { }
           return;
         }
         if (audioRef.current && audioRef.current.paused) {
           if (audioCtxRef.current?.state === 'suspended') {
-            audioCtxRef.current.resume().catch(() => {});
+            audioCtxRef.current.resume().catch(() => { });
           }
-          audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+          audioRef.current.play().then(() => setIsPlaying(true)).catch(() => { });
         }
       }],
       ['pause', () => {
         userPausedRef.current = true;
         shouldAutoPlayRef.current = false;
         if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
-          try { ytPlayerRef.current.pauseVideo(); setIsPlaying(false); } catch (_) {}
+          try { ytPlayerRef.current.pauseVideo(); setIsPlaying(false); } catch (_) { }
           return;
         }
         if (audioRef.current && !audioRef.current.paused) {
@@ -2386,7 +2386,7 @@ export function useAudioEngine(initialTracks = []) {
         userPausedRef.current = true;
         shouldAutoPlayRef.current = false;
         if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
-          try { ytPlayerRef.current.stopVideo(); } catch (_) {}
+          try { ytPlayerRef.current.stopVideo(); } catch (_) { }
         } else if (audioRef.current) {
           audioRef.current.pause();
           audioRef.current.currentTime = 0;
@@ -2398,14 +2398,14 @@ export function useAudioEngine(initialTracks = []) {
     for (const [action, handler] of actionHandlers) {
       try {
         navigator.mediaSession.setActionHandler(action, handler);
-      } catch (_) {}
+      } catch (_) { }
     }
 
     return () => {
       for (const [action] of actionHandlers) {
         try {
           navigator.mediaSession.setActionHandler(action, null);
-        } catch (_) {}
+        } catch (_) { }
       }
     };
   }, []);
@@ -2422,7 +2422,7 @@ export function useAudioEngine(initialTracks = []) {
 
     if (biquadFiltersRef.current[bandIndex] && audioCtxRef.current) {
       if (audioCtxRef.current.state === 'suspended') {
-        audioCtxRef.current.resume().catch(() => {});
+        audioCtxRef.current.resume().catch(() => { });
       }
       biquadFiltersRef.current[bandIndex].gain.setTargetAtTime(
         clampedGain,
@@ -2440,7 +2440,7 @@ export function useAudioEngine(initialTracks = []) {
     setActivePreset(presetName);
 
     if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
-      audioCtxRef.current.resume().catch(() => {});
+      audioCtxRef.current.resume().catch(() => { });
     }
     preset.forEach((gain, i) => {
       const clamped = Math.max(-12, Math.min(12, Number(gain) || 0));
