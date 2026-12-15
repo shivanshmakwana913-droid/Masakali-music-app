@@ -169,6 +169,7 @@ export default function MiniPlayer({
               </div>
             ) : (
               <img
+                key={`mini-${displayTrack?.id || 'none'}`}
                 src={getHighResThumbnail(displayTrack.cover, displayTrack.id)}
                 alt={displayTrack.title}
                 referrerPolicy="no-referrer"

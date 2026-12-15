@@ -289,6 +289,10 @@ export function useAudioEngine(initialTracks = []) {
     return initialTracks;
   });
   const [currentTrackIndex, setCurrentTrackIndex] = useState(0);
+  const [activeTrackState, setActiveTrackState] = useState(() => {
+    const session = loadValidSession();
+    return session?.track || null;
+  });
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => {
@@ -451,7 +455,7 @@ export function useAudioEngine(initialTracks = []) {
     return () => clearInterval(id);
   }, [isPlaying]);
 
-  const currentTrack = tracks[currentTrackIndex] || tracks[0];
+  const currentTrack = activeTrackState || tracks[currentTrackIndex] || tracks[0];
   const currentTrackRef = useRef(currentTrack);
   currentTrackRef.current = currentTrack;
 
@@ -1097,10 +1101,24 @@ export function useAudioEngine(initialTracks = []) {
     };
   }, [sleepTimerRemaining, showToast]);
 
-  // Play Specific Track (direct hardware <audio> path unless Web Audio DSP is active)
-  const playTrack = useCallback((track, index = null, options = {}) => {
-    let targetIndex = index;
-    if (targetIndex === null) {
+  // Play Specific Track (handles numeric index, track list array, or null)
+  const playTrack = useCallback((track, indexOrList = null, options = {}) => {
+    if (!track) return;
+    setActiveTrackState(track);
+    let targetIndex = null;
+
+    if (Array.isArray(indexOrList) && indexOrList.length > 0) {
+      const idxInList = indexOrList.findIndex((t) => t && t.id === track.id);
+      if (idxInList !== -1) {
+        setTracks(indexOrList);
+        targetIndex = idxInList;
+      } else {
+        setTracks([track, ...indexOrList]);
+        targetIndex = 0;
+      }
+    } else if (typeof indexOrList === 'number' && Number.isFinite(indexOrList)) {
+      targetIndex = indexOrList;
+    } else {
       targetIndex = tracks.findIndex((t) => t.id === track.id);
       if (targetIndex === -1) {
         setTracks((prev) => [track, ...prev]);

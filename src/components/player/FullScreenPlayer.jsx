@@ -357,6 +357,7 @@ export default function FullScreenPlayer({
       {/* Dynamic Album-Art Mesh Backdrop */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none -z-10">
         <img
+          key={`bg-${currentTrack?.id || 'none'}`}
           src={coverUrl}
           alt=""
           aria-hidden="true"
@@ -472,6 +473,7 @@ export default function FullScreenPlayer({
                 }`}
               >
                 <img
+                  key={`art-${currentTrack?.id || 'none'}`}
                   src={coverUrl}
                   alt={currentTrack.title}
                   referrerPolicy="no-referrer"
