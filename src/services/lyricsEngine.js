@@ -165,19 +165,21 @@ export async function fetchSimpMusicLyrics({
     }
   }
 
-  // Tier 3: Backend YouTube Transcript / Captions Fallback
-  try {
-    let url = `${apiBase}/lyrics?track=${encodeURIComponent(cleanTitle)}&artist=${encodeURIComponent(artist || '')}&duration=${numDuration}`;
-    if (vid) url += `&videoId=${encodeURIComponent(vid)}`;
-    const data = await fetchJsonSafe(url, 6000);
-    if (data && Array.isArray(data.lyrics) && data.lyrics.length > 0) {
-      return saveAndReturn({
-        lyrics: data.lyrics,
-        isSynced: Boolean(data.synced),
-        source: data.source || 'YouTube Captions'
-      });
-    }
-  } catch (_) {}
+  // Tier 3: Optional Backend Captions Fallback (skipped when running 100% client-side)
+  if (apiBase) {
+    try {
+      let url = `${apiBase}/lyrics?track=${encodeURIComponent(cleanTitle)}&artist=${encodeURIComponent(artist || '')}&duration=${numDuration}`;
+      if (vid) url += `&videoId=${encodeURIComponent(vid)}`;
+      const data = await fetchJsonSafe(url, 4000);
+      if (data && Array.isArray(data.lyrics) && data.lyrics.length > 0) {
+        return saveAndReturn({
+          lyrics: data.lyrics,
+          isSynced: Boolean(data.synced),
+          source: data.source || 'YouTube Captions'
+        });
+      }
+    } catch (_) {}
+  }
 
   return null;
 }

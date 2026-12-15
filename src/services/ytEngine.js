@@ -1,0 +1,438 @@
+// 100% Client-Side SimpMusic-Style YouTube Music Engine
+// Zero Render backend required: YouTube Autocomplete + Piped/Invidious Race + JioSaavn Mirror + LRCLIB
+
+const PIPED_MIRRORS = [
+  'https://pipedapi.kavin.rocks',
+  'https://pipedapi.adminforge.de',
+  'https://api.piped.private.coffee',
+  'https://pipedapi.r4fo.com',
+  'https://pipedapi.us.projectsegfau.lt'
+];
+
+const INVIDIOUS_MIRRORS = [
+  'https://invidious.nerdvpn.de',
+  'https://inv.nadeko.net',
+  'https://yewtu.be'
+];
+
+const JIOSAAVN_MIRRORS = [
+  'https://saavn.dev/api',
+  'https://jiosaavn-api-privatecvc2.vercel.app'
+];
+
+export function isValidYouTubeId(id) {
+  return typeof id === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(id);
+}
+
+export function formatDuration(seconds = 0) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+}
+
+export function normalizeSongCoreTitle(title = '') {
+  return String(title || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\b(official|video|audio|lyric|lyrics|lyrical|full\s*song|hd|4k|8k|lofi|lo-fi|slowed|reverb|remix|unplugged|cover|reprise|mashup|version|karaoke|instrumental|8d|sped\s*up|nightcore)\b/gi, ' ')
+    .replace(/[^a-z0-9]/g, '')
+    .trim();
+}
+
+export function getHighResYtThumb(url, videoId) {
+  if (isValidYouTubeId(videoId)) {
+    return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  }
+  if (url && typeof url === 'string' && url.startsWith('http')) {
+    return url.replace('http://', 'https://');
+  }
+  return '/logo.png';
+}
+
+function extractYtIdFromUrl(urlOrId = '') {
+  const s = String(urlOrId || '').trim();
+  if (isValidYouTubeId(s)) return s;
+  const m = s.match(/(?:v=|\/vi\/|youtu\.be\/|\/watch\?v=)([a-zA-Z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+function normalizePipedItem(item) {
+  const id = extractYtIdFromUrl(item?.url || item?.id);
+  const duration = Number(item?.duration || 0);
+  if (!id || !item?.title) return null;
+  // Filter out shorts, reels, and clips under 90 seconds
+  if (duration > 0 && duration < 90) return null;
+  if (duration > 900) return null; // Skip 1-hour jukeboxes/compilations
+
+  const artist = String(item.uploaderName || item.author || 'YouTube Music')
+    .replace(/\s*-\s*Topic$/i, '')
+    .trim();
+
+  return {
+    id,
+    title: String(item.title).trim(),
+    artist: artist || 'YouTube Music',
+    album: 'YouTube Music',
+    duration: duration || 210,
+    durationFormatted: formatDuration(duration || 210),
+    cover: getHighResYtThumb(item.thumbnail, id),
+    thumbnail: getHighResYtThumb(item.thumbnail, id),
+    source: 'youtube',
+    isYouTube: true,
+    isOfficialChannel: Boolean(item.uploaderVerified || /-\s*Topic|VEVO|T-Series|Sony Music|Zee Music|Saregama|YRF|Tips|Speed Records/i.test(item.uploaderName || '')),
+    genre: 'Song',
+    tags: ['YouTube Music']
+  };
+}
+
+function normalizeInvidiousItem(item) {
+  const id = extractYtIdFromUrl(item?.videoId || item?.id);
+  const duration = Number(item?.lengthSeconds || 0);
+  if (!id || !item?.title) return null;
+  if (duration > 0 && duration < 90) return null;
+  if (duration > 900) return null;
+
+  const artist = String(item.author || 'YouTube Music')
+    .replace(/\s*-\s*Topic$/i, '')
+    .trim();
+
+  return {
+    id,
+    title: String(item.title).trim(),
+    artist: artist || 'YouTube Music',
+    album: 'YouTube Music',
+    duration: duration || 210,
+    durationFormatted: formatDuration(duration || 210),
+    cover: getHighResYtThumb(item.videoThumbnails?.[0]?.url, id),
+    thumbnail: getHighResYtThumb(item.videoThumbnails?.[0]?.url, id),
+    source: 'youtube',
+    isYouTube: true,
+    isOfficialChannel: Boolean(/-\s*Topic|VEVO|T-Series|Sony Music|Zee Music|Saregama|YRF|Tips|Speed Records/i.test(item.author || '')),
+    genre: 'Song',
+    tags: ['YouTube Music']
+  };
+}
+
+function normalizeSaavnItem(item) {
+  if (!item?.id || !(item.name || item.title)) return null;
+  const duration = Number(item.duration || 0);
+  if (duration > 0 && duration < 75) return null;
+
+  const dl = Array.isArray(item.downloadUrl) ? item.downloadUrl : [];
+  const bestDl = dl.find((d) => d.quality === '160kbps') || dl.find((d) => d.quality === '320kbps') || dl[dl.length - 1];
+  const imgList = Array.isArray(item.image) ? item.image : [];
+  const bestImg = imgList[imgList.length - 1]?.url || imgList[0]?.url || '/logo.png';
+  const artists = item.artists?.primary?.map((a) => a.name).join(', ') || item.primaryArtists || 'Artist';
+
+  return {
+    id: `saavn_${item.id}`,
+    title: String(item.name || item.title).replace(/&quot;/g, '"').replace(/&amp;/g, '&').trim(),
+    artist: String(artists).replace(/&amp;/g, '&').trim(),
+    album: item.album?.name || 'Single',
+    duration: duration || 210,
+    durationFormatted: formatDuration(duration || 210),
+    cover: String(bestImg).replace('http://', 'https://'),
+    thumbnail: String(bestImg).replace('http://', 'https://'),
+    directAudioUrl: bestDl?.url ? String(bestDl.url).replace('http://', 'https://') : null,
+    audioUrl: bestDl?.url ? String(bestDl.url).replace('http://', 'https://') : null,
+    source: 'jiosaavn',
+    isOfficialChannel: true,
+    genre: item.language || 'Music',
+    tags: ['JioSaavn', item.language || 'Music']
+  };
+}
+
+/**
+ * 1. Zero-CORS YouTube Autocomplete via JSONP (suggestqueries.google.com)
+ */
+export function fetchYouTubeAutocomplete(query) {
+  const cleanQ = String(query || '').trim();
+  if (cleanQ.length < 2 || typeof document === 'undefined') return Promise.resolve([]);
+
+  return new Promise((resolve) => {
+    const cbName = `masakaliYtSug_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+    const script = document.createElement('script');
+    let settled = false;
+
+    const cleanup = () => {
+      try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
+      if (script.parentNode) script.parentNode.removeChild(script);
+    };
+
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        cleanup();
+        resolve([]);
+      }
+    }, 1500);
+
+    window[cbName] = (data) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      cleanup();
+      const raw = Array.isArray(data?.[1]) ? data[1] : [];
+      const list = raw
+        .map((entry) => (Array.isArray(entry) ? entry[0] : entry))
+        .filter((s) => typeof s === 'string' && s.trim())
+        .slice(0, 7);
+      resolve(list);
+    };
+
+    script.src = `https://suggestqueries.google.com/complete/search?client=youtube&ds=yt&q=${encodeURIComponent(cleanQ)}&callback=${cbName}`;
+    script.onerror = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        resolve([]);
+      }
+    };
+    document.head.appendChild(script);
+  });
+}
+
+async function racePipedSearch(query) {
+  return Promise.any(
+    PIPED_MIRRORS.map(async (mirror) => {
+      const res = await fetch(`${mirror}/search?q=${encodeURIComponent(query)}&filter=music_songs`, {
+        signal: AbortSignal.timeout(3000)
+      });
+      if (!res.ok) throw new Error(`Piped ${res.status}`);
+      const data = await res.json();
+      const items = (data?.items || []).map(normalizePipedItem).filter(Boolean);
+      if (items.length === 0) throw new Error('Empty Piped');
+      return items;
+    })
+  );
+}
+
+async function raceInvidiousSearch(query) {
+  return Promise.any(
+    INVIDIOUS_MIRRORS.map(async (mirror) => {
+      const res = await fetch(`${mirror}/api/v1/search?q=${encodeURIComponent(query)}&type=video`, {
+        signal: AbortSignal.timeout(3000)
+      });
+      if (!res.ok) throw new Error(`Invidious ${res.status}`);
+      const data = await res.json();
+      const items = (Array.isArray(data) ? data : []).map(normalizeInvidiousItem).filter(Boolean);
+      if (items.length === 0) throw new Error('Empty Invidious');
+      return items;
+    })
+  );
+}
+
+async function raceSaavnSearch(query, limit = 25) {
+  return Promise.any(
+    JIOSAAVN_MIRRORS.map(async (mirror) => {
+      const res = await fetch(`${mirror}/search/songs?query=${encodeURIComponent(query)}&limit=${limit}`, {
+        signal: AbortSignal.timeout(3500)
+      });
+      if (!res.ok) throw new Error(`Saavn ${res.status}`);
+      const data = await res.json();
+      const raw = data?.data?.results || data?.results || [];
+      const items = raw.map(normalizeSaavnItem).filter(Boolean);
+      if (items.length === 0) throw new Error('Empty Saavn');
+      return items;
+    })
+  );
+}
+
+/**
+ * Score and rank official original tracks #1 above covers, lo-fi, slowed, and remixes
+ */
+export function rankOfficialTracks(tracks, query) {
+  const cleanQ = String(query || '').trim().toLowerCase();
+  const normQ = cleanQ.replace(/[^a-z0-9]/g, '');
+  const wantsVariant = /\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore|live)\b/i.test(cleanQ);
+  const variantRegex = /\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore|1 min|shorts|ringtone|status)\b/i;
+  const officialRegex = /\b(official|topic|t-series|sony music|zee music|saregama|yrf|tips|venus|speed records|coke studio)\b/i;
+  const tokens = cleanQ.split(/\s+/).filter((w) => w.length >= 2);
+
+  return [...tracks]
+    .map((t, idx) => {
+      const titleLow = String(t.title || '').toLowerCase();
+      const artistLow = String(t.artist || '').toLowerCase();
+      const normTitle = titleLow.replace(/[^a-z0-9]/g, '');
+      const coreTitle = normalizeSongCoreTitle(t.title);
+
+      let score = Math.max(0, 30 - idx);
+      if (t.isYouTube) score += 18; // Prefer YouTube IFrame unblockable playback
+      if (t.isOfficialChannel || officialRegex.test(titleLow) || officialRegex.test(artistLow)) score += 45;
+
+      if (normQ && (normTitle === normQ || coreTitle === normQ)) score += 110;
+      else if (normQ && (normTitle.startsWith(normQ) || coreTitle.startsWith(normQ))) score += 50;
+      else if (normQ && (normTitle.includes(normQ) || coreTitle.includes(normQ))) score += 25;
+
+      const tokenHits = tokens.filter((tok) => titleLow.includes(tok) || artistLow.includes(tok)).length;
+      score += tokenHits * 15;
+
+      if (!wantsVariant && (variantRegex.test(titleLow) || variantRegex.test(artistLow))) {
+        score -= 65;
+      }
+
+      return { t, score };
+    })
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.t);
+}
+
+/**
+ * 2. Instant <500ms Client-Side YouTube + JioSaavn Parallel Search
+ */
+export async function searchYouTubeDirect(query, limit = 30) {
+  const cleanQ = String(query || '').trim();
+  if (!cleanQ) return [];
+
+  const [pipedRes, invRes, saavnRes] = await Promise.allSettled([
+    racePipedSearch(cleanQ),
+    raceInvidiousSearch(cleanQ),
+    raceSaavnSearch(cleanQ, Math.min(25, limit))
+  ]);
+
+  const merged = [];
+  const seenIds = new Set();
+  const pushAll = (list) => {
+    for (const item of list || []) {
+      if (!item?.id || seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
+      merged.push(item);
+    }
+  };
+
+  if (pipedRes.status === 'fulfilled') pushAll(pipedRes.value);
+  if (invRes.status === 'fulfilled') pushAll(invRes.value);
+  if (saavnRes.status === 'fulfilled') pushAll(saavnRes.value);
+
+  // Audius fallback if all public mirrors were temporarily blocked
+  if (merged.length === 0) {
+    try {
+      const aRes = await fetch(
+        `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(cleanQ)}&app_name=Masakali&limit=20`,
+        { signal: AbortSignal.timeout(3500) }
+      );
+      if (aRes.ok) {
+        const aJson = await aRes.json();
+        const aTracks = (aJson?.data || [])
+          .filter((a) => a?.id && a?.title && (!a.duration || a.duration >= 75))
+          .map((a) => ({
+            id: `audius_${a.id}`,
+            title: a.title,
+            artist: a.user?.name || 'Artist',
+            album: 'Audius',
+            duration: Number(a.duration || 180),
+            durationFormatted: formatDuration(a.duration || 180),
+            cover: a.artwork?.['480x480'] || a.artwork?.['150x150'] || '/logo.png',
+            audioUrl: `https://discoveryprovider.audius.co/v1/tracks/${a.id}/stream?app_name=Masakali`,
+            directAudioUrl: `https://discoveryprovider.audius.co/v1/tracks/${a.id}/stream?app_name=Masakali`,
+            source: 'audius',
+            genre: a.genre || 'Music',
+            tags: ['Audius']
+          }));
+        pushAll(aTracks);
+      }
+    } catch (_) {}
+  }
+
+  return rankOfficialTracks(merged, cleanQ).slice(0, limit);
+}
+
+/**
+ * 3. True YouTube-Style "Up Next" Infinite Radio Flow (Piped / Invidious Watch-Next)
+ */
+export async function getYouTubeUpNext(videoId, title = '', artist = '', excludeIds = []) {
+  const excludedSet = new Set(Array.isArray(excludeIds) ? excludeIds : []);
+  if (videoId) excludedSet.add(videoId);
+
+  let ytId = isValidYouTubeId(videoId) ? videoId : null;
+
+  // If playing a JioSaavn track, resolve its matching YouTube videoId first
+  if (!ytId && title) {
+    try {
+      const ytMatches = await Promise.any([
+        racePipedSearch(`${title} ${artist}`.trim()),
+        raceInvidiousSearch(`${title} ${artist}`.trim())
+      ]);
+      const firstYt = (ytMatches || []).find((m) => isValidYouTubeId(m.id));
+      if (firstYt) ytId = firstYt.id;
+    } catch (_) {}
+  }
+
+  let related = [];
+  if (ytId) {
+    try {
+      related = await Promise.any([
+        ...PIPED_MIRRORS.map(async (mirror) => {
+          const res = await fetch(`${mirror}/streams/${ytId}`, { signal: AbortSignal.timeout(3000) });
+          if (!res.ok) throw new Error('Piped streams err');
+          const data = await res.json();
+          const items = (data?.relatedStreams || []).map(normalizePipedItem).filter(Boolean);
+          if (items.length === 0) throw new Error('No relatedStreams');
+          return items.map((t) => ({ ...t, isNativeRelated: true }));
+        }),
+        ...INVIDIOUS_MIRRORS.map(async (mirror) => {
+          const res = await fetch(`${mirror}/api/v1/videos/${ytId}`, { signal: AbortSignal.timeout(3000) });
+          if (!res.ok) throw new Error('Invidious videos err');
+          const data = await res.json();
+          const items = (data?.recommendedVideos || []).map(normalizeInvidiousItem).filter(Boolean);
+          if (items.length === 0) throw new Error('No recommendedVideos');
+          return items.map((t) => ({ ...t, isNativeRelated: true }));
+        })
+      ]);
+    } catch (_) {}
+  }
+
+  // Fallback to artist/vibe YouTube search if Watch-Next mirrors returned empty
+  if (related.length < 6) {
+    const primaryArtist = String(artist || '').split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
+    const fallbackQuery = primaryArtist ? `${primaryArtist} hit songs` : `${title} similar songs`;
+    const extra = await searchYouTubeDirect(fallbackQuery, 20).catch(() => []);
+    related = [...related, ...extra];
+  }
+
+  // Deduplicate by ID, exclude session-played tracks, and deduplicate same-song variants
+  const seenIds = new Set(excludedSet);
+  const seenCores = new Set();
+  const seedCore = normalizeSongCoreTitle(title);
+  if (seedCore) seenCores.add(seedCore);
+
+  const cleanUpNext = [];
+  for (const t of related) {
+    if (!t?.id || seenIds.has(t.id)) continue;
+    const core = normalizeSongCoreTitle(t.title);
+    if (core && seenCores.has(core)) continue;
+    seenIds.add(t.id);
+    if (core) seenCores.add(core);
+    cleanUpNext.push(t);
+    if (cleanUpNext.length >= 18) break;
+  }
+
+  return cleanUpNext;
+}
+
+/**
+ * 4. Client-Side Trending Feed (Hindi / Bollywood / Punjabi / Global Hits)
+ */
+export async function fetchClientTrending() {
+  const queries = [
+    'latest bollywood hit songs 2025',
+    'trending punjabi hit songs'
+  ];
+  const results = await Promise.allSettled(queries.map((q) => searchYouTubeDirect(q, 12)));
+  const merged = [];
+  const seen = new Set();
+  for (const r of results) {
+    if (r.status === 'fulfilled') {
+      for (const t of r.value) {
+        if (t?.id && !seen.has(t.id)) {
+          seen.add(t.id);
+          merged.push(t);
+        }
+      }
+    }
+  }
+  return merged;
+}

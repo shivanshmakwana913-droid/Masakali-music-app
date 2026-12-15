@@ -1121,16 +1121,19 @@ export function useAudioEngine(initialTracks = []) {
     }
 
     const resumeSec = typeof options?.resumeAt === 'number' && options.resumeAt > 1 ? options.resumeAt : 0;
-    const cachedDirect = getCachedStreamUrl(track.id)?.url;
     const isLocalBlob = Boolean(track.audioUrl && track.audioUrl.startsWith('blob:'));
+
+    // Primary Engine: Official YouTube IFrame Player API (100% unblockable, zero 403/stalls)
+    if (isYouTubeId(track.id) && !isLocalBlob) {
+      playWithYouTubeIframe(track.id, resumeSec);
+      return;
+    }
+
+    const cachedDirect = getCachedStreamUrl(track.id)?.url;
     const rawDirect = track.streamUrl || track.previewUrl || track.directAudioUrl || cachedDirect;
-    // saavncdn.com requires Referer: jiosaavn.com, so route it through /api/stream proxy instead of direct <audio>
-    const safeDirect = rawDirect && !/saavncdn\.com/i.test(rawDirect) ? rawDirect : null;
-    const instantDirectUrl = isLocalBlob ? track.audioUrl : safeDirect;
+    const instantDirectUrl = isLocalBlob ? track.audioUrl : rawDirect;
 
-    // Prefer lightweight HTML5 <audio> stream (/api/stream/:id) first; YouTube IFrame is kept as fallback on error/stall
-
-    // Stop YouTube IFrame player if switching to an HTML5 <audio> track
+    // Secondary Engine: HTML5 <audio> for direct CDN streams (JioSaavn / Audius / local MP3)
     activeEngineModeRef.current = 'html5';
     if (ytPlayerRef.current && typeof ytPlayerRef.current.stopVideo === 'function') {
       try { ytPlayerRef.current.stopVideo(); } catch (_) {}
@@ -1148,53 +1151,10 @@ export function useAudioEngine(initialTracks = []) {
       setIsPlaying(true);    // Instant optimistic visual feedback
       setIsBuffering(true);  // Smart micro-spinner until audio starts flowing
 
-      // 15-second Stall Watchdog: try backup CDN, client backup, or YouTube IFrame (NEVER auto-skip!)
-      if (stallWatchdogRef.current) clearTimeout(stallWatchdogRef.current);
-      stallWatchdogRef.current = setTimeout(async () => {
-        const audioEl = audioRef.current;
-        if (activeEngineModeRef.current !== 'html5' || !shouldAutoPlayRef.current || !audioEl || audioEl.currentTime >= 0.3) return;
-
-        const backupUrl = track.directAudioUrl || track.fallbackUrl;
-        if (backupUrl && audioEl.src !== backupUrl) {
-          showToast('Switching to fast CDN stream...');
-          audioEl.removeAttribute('crossorigin');
-          audioEl.preload = 'auto';
-          audioEl.src = backupUrl;
-          audioEl.load();
-          audioEl.play().catch(() => {});
-          return;
-        }
-
-        if (track?.id && !titleFallbackAttemptedRef.current.has(track.id) && track.title) {
-          titleFallbackAttemptedRef.current.add(track.id);
-          const altUrl = await resolveClientBackupStream(track);
-          if (altUrl && audioRef.current) {
-            audioRef.current.removeAttribute('crossorigin');
-            audioRef.current.src = altUrl;
-            audioRef.current.load();
-            audioRef.current.play().catch(() => {});
-            return;
-          }
-        }
-
-        if (isYouTubeId(track?.id)) {
-          playWithYouTubeIframe(track.id, 0);
-          return;
-        }
-
-        if (consecutiveErrorsRef.current < 3 && (queue.length > 0 || autoPlayRadio) && typeof handleNextTrackRef.current === 'function') {
-          consecutiveErrorsRef.current += 1;
-          showToast('Stream hiccup — playing next vibe...');
-          handleNextTrackRef.current();
-          return;
-        }
-
-        shouldAutoPlayRef.current = false;
-        setIsPlaying(false);
-        setIsBuffering(false);
-        if (audioRef.current) audioRef.current.pause();
-        showToast('Stream unavailable — tap Retry or pick another track');
-      }, 8000);
+      if (stallWatchdogRef.current) {
+        clearTimeout(stallWatchdogRef.current);
+        stallWatchdogRef.current = null;
+      }
 
       // Only attach crossOrigin="anonymous" when Web Audio DSP graph is active; direct hardware path avoids CDN CORS blocks
       if (isWebAudioInitializedRef.current && track.audioUrl && !track.audioUrl.startsWith('blob:')) {
@@ -1204,42 +1164,9 @@ export function useAudioEngine(initialTracks = []) {
       }
       audioRef.current.preload = 'auto';
 
-      let targetAudioUrl = instantDirectUrl || track.audioUrl;
-
-      // Preserve proxy endpoint as fallbackUrl if playing instant direct CDN URL
-      if (instantDirectUrl && track.audioUrl && track.audioUrl !== instantDirectUrl && !track.fallbackUrl) {
-        track.fallbackUrl = track.audioUrl;
-      }
-
-      // Seamlessly resolve remote Render stream URL when running on Vercel or cloud web host
-      if (targetAudioUrl && typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
-        if (targetAudioUrl.includes('localhost:5000/api')) {
-          targetAudioUrl = targetAudioUrl.replace(/https?:\/\/localhost:\d+\/api/, API_BASE);
-        } else if (targetAudioUrl.startsWith('/api/')) {
-          targetAudioUrl = `${API_BASE.replace(/\/api\/?$/, '')}${targetAudioUrl}`;
-        }
-      }
-      // If it's our backend stream endpoint, append title, artist, and adaptive low-data quality flag on slow networks
-      if (targetAudioUrl && targetAudioUrl.includes('/api/stream/')) {
-        if (track.title && !targetAudioUrl.includes('title=')) {
-          targetAudioUrl += (targetAudioUrl.includes('?') ? '&' : '?') + `title=${encodeURIComponent(track.title)}`;
-        }
-        if (track.artist && !targetAudioUrl.includes('artist=')) {
-          targetAudioUrl += (targetAudioUrl.includes('?') ? '&' : '?') + `artist=${encodeURIComponent(track.artist)}`;
-        }
-        const conn = typeof navigator !== 'undefined' ? navigator.connection : null;
-        const isSlowNet = Boolean(
-          conn?.saveData ||
-          /^(slow-2g|2g|3g)$/i.test(conn?.effectiveType || '') ||
-          (typeof conn?.downlink === 'number' && conn.downlink > 0 && conn.downlink < 1.5)
-        );
-        if (isSlowNet && !targetAudioUrl.includes('quality=')) {
-          targetAudioUrl += (targetAudioUrl.includes('?') ? '&' : '?') + 'quality=low';
-        }
-      }
+      const targetAudioUrl = instantDirectUrl || track.audioUrl || track.directAudioUrl || '';
 
       audioRef.current.src = targetAudioUrl;
-      const resumeSec = typeof options?.resumeAt === 'number' && options.resumeAt > 1 ? options.resumeAt : 0;
       audioRef.current.currentTime = resumeSec;
       audioRef.current.load();
 
@@ -1344,7 +1271,7 @@ export function useAudioEngine(initialTracks = []) {
   const ensureAutoMixQueue = useCallback(async (seedTrack = null) => {
     const baseTrack = seedTrack || (queue.length > 0 ? queue[queue.length - 1] : currentTrack);
     if (!autoPlayRadio || !baseTrack || isFetchingAutoMixRef.current) return;
-    if (queue.length > 2) return;
+    if (queue.length > 4) return;
 
     isFetchingAutoMixRef.current = true;
     try {
@@ -2097,7 +2024,7 @@ export function useAudioEngine(initialTracks = []) {
     if (!audioRef.current) return;
 
     // If resuming from a restored session where <audio>.src is not loaded yet
-    if (!audioRef.current.src && currentTrack?.audioUrl) {
+    if (!audioRef.current.src && currentTrack && (currentTrack.audioUrl || isYouTubeId(currentTrack.id))) {
       userPausedRef.current = false;
       const resumeAt = pendingResumeTimeRef.current || currentTime || 0;
       pendingResumeTimeRef.current = 0;
@@ -2130,9 +2057,9 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [isPlaying, initWebAudio, currentTrack, currentTrackIndex, currentTime, playTrack]);
 
-  // Proactively pre-populate Up-Next queue when autoPlayRadio is ON and <= 2 tracks remain (Chain Evolution)
+  // Proactively pre-populate Up-Next queue when autoPlayRadio is ON and <= 4 tracks remain (Chain Evolution)
   useEffect(() => {
-    if (autoPlayRadio && (isPlaying || queue.length > 0) && queue.length <= 2 && currentTrack) {
+    if (autoPlayRadio && (isPlaying || queue.length > 0) && queue.length <= 4 && currentTrack) {
       const chainSeed = queue.length > 0 ? queue[queue.length - 1] : currentTrack;
       ensureAutoMixQueue(chainSeed);
     }
