@@ -25,6 +25,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
     steps:
       - uses: actions/checkout@v6
 
@@ -34,6 +37,9 @@ jobs:
           java-version: 21
           distribution: "microsoft"
           cache: 'gradle'
+          cache-dependency-path: |
+            android/gradle/libs.versions.toml
+            android/**/*.gradle*
 
       - name: Update build product flavor
         run: |
@@ -58,6 +64,9 @@ jobs:
           echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> ./local.properties
           echo "DISCORD_CLIENT_ID=${{ secrets.DISCORD_CLIENT_ID }}" >> ./local.properties
 
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
       - name: Generate aboutLibraries.json
         run: ./gradlew exportLibraryDefinitions
 
@@ -77,7 +86,7 @@ jobs:
         id: sign_app
         if: secrets.SIGNING_KEY != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         with:
-          releaseDirectory: androidApp/build/outputs/apk/release
+          releaseDirectory: android/androidApp/build/outputs/apk/release
           signingKeyBase64: ${{ secrets.SIGNING_KEY }}
           alias: ${{ secrets.ALIAS }}
           keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
@@ -91,7 +100,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Masakali-release-apk
-          path: androidApp/build/outputs/apk/release/*-signed.apk
+          path: android/androidApp/build/outputs/apk/release/*-signed.apk
 
       - name: Build installable APK (no keystore secrets required)
         if: secrets.SIGNING_KEY == ''
@@ -102,4 +111,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Masakali-apk
-          path: androidApp/build/outputs/apk/debug/*.apk
+          path: android/androidApp/build/outputs/apk/debug/*.apk

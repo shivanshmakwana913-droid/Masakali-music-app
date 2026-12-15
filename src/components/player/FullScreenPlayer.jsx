@@ -135,7 +135,7 @@ export default function FullScreenPlayer({
           currentTrack.lyrics = list;
           return;
         }
-      } catch (_) { }
+      } catch (_) {}
     }
     if (currentTrack.lyrics && currentTrack.lyrics.length > 0) {
       setLyricsList(currentTrack.lyrics);
@@ -172,7 +172,7 @@ export default function FullScreenPlayer({
 
   const handlePointerDown = (e) => {
     e.stopPropagation();
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) { }
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
     setIsDragging(true);
     const ratio = getRatioFromPointer(e.clientX);
     if (ratio !== null) setDragPercent(ratio * 100);
@@ -188,7 +188,7 @@ export default function FullScreenPlayer({
   const handlePointerUp = (e) => {
     if (!isDragging) return;
     e.stopPropagation();
-    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (_) { }
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (_) {}
     const ratio = getRatioFromPointer(e.clientX);
     setIsDragging(false);
     if (ratio !== null) {
@@ -318,7 +318,7 @@ export default function FullScreenPlayer({
       if (isBassHaptics && bassAvg > 0.78 && typeof navigator !== 'undefined' && navigator.vibrate) {
         if (now - lastHapticRef.current > 220) {
           lastHapticRef.current = now;
-          try { navigator.vibrate(18); } catch (_) { }
+          try { navigator.vibrate(18); } catch (_) {}
         }
       }
     };
@@ -350,8 +350,9 @@ export default function FullScreenPlayer({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden select-none transition-colors duration-300 animate-in fade-in slide-in-from-bottom-8 ${isDark ? 'bg-[#050507] text-white' : 'bg-[#FAFAFA] text-zinc-950'
-        }`}
+      className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden select-none transition-colors duration-300 animate-in fade-in slide-in-from-bottom-8 ${
+        isDark ? 'bg-[#050507] text-white' : 'bg-[#FAFAFA] text-zinc-950'
+      }`}
     >
       {/* Dynamic Album-Art Mesh Backdrop */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none -z-10">
@@ -382,22 +383,25 @@ export default function FullScreenPlayer({
       <header {...minimizeSwipeHandlers} className="px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between shrink-0 z-10">
         <button
           onClick={onClose}
-          className={`w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-md border transition-all active:scale-90 ${isDark
-            ? 'bg-white/10 border-white/10 text-white hover:bg-white/20'
-            : 'bg-black/5 border-black/10 text-zinc-900 hover:bg-black/10'
-            }`}
+          className={`w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-md border transition-all active:scale-90 ${
+            isDark
+              ? 'bg-white/10 border-white/10 text-white hover:bg-white/20'
+              : 'bg-black/5 border-black/10 text-zinc-900 hover:bg-black/10'
+          }`}
           title="Minimize to mini player"
         >
           <ChevronDown className="w-5 h-5" />
         </button>
 
         <div className="text-center min-w-0 px-3">
-          <p className={`text-[10px] font-bold tracking-[0.2em] uppercase ${isDark ? 'text-white/60' : 'text-zinc-500'
-            }`}>
+          <p className={`text-[10px] font-bold tracking-[0.2em] uppercase ${
+            isDark ? 'text-white/60' : 'text-zinc-500'
+          }`}>
             Now Playing
           </p>
-          <p className={`text-xs font-semibold truncate max-w-[180px] sm:max-w-xs ${isDark ? 'text-white/90' : 'text-zinc-800'
-            }`}>
+          <p className={`text-xs font-semibold truncate max-w-[180px] sm:max-w-xs ${
+            isDark ? 'text-white/90' : 'text-zinc-800'
+          }`}>
             {currentTrack.album || currentTrack.artist}
           </p>
         </div>
@@ -408,20 +412,22 @@ export default function FullScreenPlayer({
               onClose();
               if (onOpenSearch) onOpenSearch();
             }}
-            className={`w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-md border transition-all active:scale-90 ${isDark
-              ? 'bg-white/10 border-white/10 text-white hover:bg-white/20'
-              : 'bg-black/5 border-black/10 text-zinc-900 hover:bg-black/10'
-              }`}
+            className={`w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-md border transition-all active:scale-90 ${
+              isDark
+                ? 'bg-white/10 border-white/10 text-white hover:bg-white/20'
+                : 'bg-black/5 border-black/10 text-zinc-900 hover:bg-black/10'
+            }`}
             title="Search Songs"
           >
             <Search className="w-4 h-4" />
           </button>
           <button
             onClick={() => setIsActionSheetOpen(true)}
-            className={`w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-md border transition-all active:scale-90 ${isDark
-              ? 'bg-white/10 border-white/10 text-white hover:bg-white/20'
-              : 'bg-black/5 border-black/10 text-zinc-900 hover:bg-black/10'
-              }`}
+            className={`w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-md border transition-all active:scale-90 ${
+              isDark
+                ? 'bg-white/10 border-white/10 text-white hover:bg-white/20'
+                : 'bg-black/5 border-black/10 text-zinc-900 hover:bg-black/10'
+            }`}
             title="Track Options"
           >
             <MoreVertical className="w-4 h-4" />
@@ -458,10 +464,11 @@ export default function FullScreenPlayer({
                 }}
               />
               <div
-                className={`relative w-64 h-64 sm:w-80 sm:h-80 rounded-2xl overflow-hidden transition-transform duration-700 ease-out ${isPlaying
-                  ? 'scale-105 shadow-[0_28px_70px_-12px_rgba(0,0,0,0.85)]'
-                  : 'scale-95 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.55)]'
-                  }`}
+                className={`relative w-64 h-64 sm:w-80 sm:h-80 rounded-2xl overflow-hidden transition-transform duration-700 ease-out ${
+                  isPlaying
+                    ? 'scale-105 shadow-[0_28px_70px_-12px_rgba(0,0,0,0.85)]'
+                    : 'scale-95 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.55)]'
+                }`}
               >
                 <img
                   src={coverUrl}
@@ -478,14 +485,16 @@ export default function FullScreenPlayer({
               <div className="min-w-0 flex-1 overflow-hidden text-left">
                 <div className="overflow-hidden whitespace-nowrap">
                   <h2
-                    className={`text-xl sm:text-2xl font-black tracking-tight ${isLongTitle ? 'animate-marquee' : 'truncate'
-                      } ${isDark ? 'text-white' : 'text-zinc-950'}`}
+                    className={`text-xl sm:text-2xl font-black tracking-tight ${
+                      isLongTitle ? 'animate-marquee' : 'truncate'
+                    } ${isDark ? 'text-white' : 'text-zinc-950'}`}
                   >
                     {currentTrack.title}
                   </h2>
                 </div>
-                <p className={`text-sm sm:text-base font-medium truncate mt-0.5 ${isDark ? 'text-white/65' : 'text-zinc-600'
-                  }`}>
+                <p className={`text-sm sm:text-base font-medium truncate mt-0.5 ${
+                  isDark ? 'text-white/65' : 'text-zinc-600'
+                }`}>
                   {currentTrack.artist}
                 </p>
               </div>
@@ -495,15 +504,17 @@ export default function FullScreenPlayer({
                   triggerHaptic(10);
                   onToggleLike(currentTrack.id);
                 }}
-                className={`w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-125 shrink-0 ${isDark ? 'hover:bg-white/10' : 'hover:bg-black/5'
-                  }`}
+                className={`w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-125 shrink-0 ${
+                  isDark ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                }`}
                 title={isLiked ? 'Unlike' : 'Like'}
               >
                 <Heart
-                  className={`w-6 h-6 transition-colors ${isLiked
-                    ? 'fill-rose-500 text-rose-500'
-                    : isDark ? 'text-white/70 hover:text-white' : 'text-zinc-500 hover:text-black'
-                    }`}
+                  className={`w-6 h-6 transition-colors ${
+                    isLiked
+                      ? 'fill-rose-500 text-rose-500'
+                      : isDark ? 'text-white/70 hover:text-white' : 'text-zinc-500 hover:text-black'
+                  }`}
                 />
               </button>
             </div>
@@ -513,14 +524,16 @@ export default function FullScreenPlayer({
         {/* TAB 2: Synced Lyrics (Karaoke) */}
         {activeTab === 'lyrics' && (
           <div className="w-full max-w-xl h-full flex flex-col py-2">
-            <div className={`flex items-center justify-between pb-3 px-1 border-b text-xs ${isDark ? 'border-white/10' : 'border-black/10'
-              }`}>
+            <div className={`flex items-center justify-between pb-3 px-1 border-b text-xs ${
+              isDark ? 'border-white/10' : 'border-black/10'
+            }`}>
               <button
                 onClick={toggleKaraoke}
-                className={`px-3.5 py-1.5 rounded-full font-bold border flex items-center gap-1.5 transition-all ${isKaraokeMode
-                  ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                  : isDark ? 'bg-white/10 text-white/85 border-white/15 hover:bg-white/15' : 'bg-black/5 text-zinc-800 border-black/10'
-                  }`}
+                className={`px-3.5 py-1.5 rounded-full font-bold border flex items-center gap-1.5 transition-all ${
+                  isKaraokeMode
+                    ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+                    : isDark ? 'bg-white/10 text-white/85 border-white/15 hover:bg-white/15' : 'bg-black/5 text-zinc-800 border-black/10'
+                }`}
                 title="Toggle Live Vocal Remover"
               >
                 <Mic2 className="w-3.5 h-3.5" />
@@ -530,8 +543,9 @@ export default function FullScreenPlayer({
               {onOpenLyricCard && (
                 <button
                   onClick={() => onOpenLyricCard(activeLyricIndex >= 0 ? activeLyricIndex : 0)}
-                  className={`px-3.5 py-1.5 rounded-full font-bold flex items-center gap-1.5 shadow-sm hover:scale-105 active:scale-95 transition-all ${isDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'
-                    }`}
+                  className={`px-3.5 py-1.5 rounded-full font-bold flex items-center gap-1.5 shadow-sm hover:scale-105 active:scale-95 transition-all ${
+                    isDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'
+                  }`}
                   title="Generate 9:16 Story Card"
                 >
                   <Camera className="w-3.5 h-3.5" />
@@ -553,8 +567,9 @@ export default function FullScreenPlayer({
                     {[0, 1, 2, 3, 4, 5].map((i) => (
                       <div
                         key={`lyric-skel-${i}`}
-                        className={`h-5 rounded-full mx-auto animate-pulse ${i % 2 === 0 ? 'w-3/4' : 'w-1/2'
-                          } ${isDark ? 'bg-white/15' : 'bg-black/10'}`}
+                        className={`h-5 rounded-full mx-auto animate-pulse ${
+                          i % 2 === 0 ? 'w-3/4' : 'w-1/2'
+                        } ${isDark ? 'bg-white/15' : 'bg-black/10'}`}
                       />
                     ))}
                   </div>
@@ -567,14 +582,15 @@ export default function FullScreenPlayer({
                       <p
                         ref={isActive ? activeLyricRef : null}
                         onClick={() => seek(line.time)}
-                        className={`cursor-pointer transition-all duration-300 leading-relaxed ${isActive
-                          ? isDark
-                            ? 'text-2xl sm:text-3xl font-black text-white scale-105 drop-shadow-md'
-                            : 'text-2xl sm:text-3xl font-black text-black scale-105'
-                          : isDark
-                            ? 'text-base sm:text-lg text-white/40 hover:text-white/75 font-semibold'
-                            : 'text-base sm:text-lg text-zinc-400 hover:text-zinc-700 font-semibold'
-                          }`}
+                        className={`cursor-pointer transition-all duration-300 leading-relaxed ${
+                          isActive
+                            ? isDark
+                              ? 'text-2xl sm:text-3xl font-black text-white scale-105 drop-shadow-md'
+                              : 'text-2xl sm:text-3xl font-black text-black scale-105'
+                            : isDark
+                              ? 'text-base sm:text-lg text-white/40 hover:text-white/75 font-semibold'
+                              : 'text-base sm:text-lg text-zinc-400 hover:text-zinc-700 font-semibold'
+                        }`}
                       >
                         {line.text}
                       </p>
@@ -585,8 +601,9 @@ export default function FullScreenPlayer({
                             e.stopPropagation();
                             onOpenLyricCard(idx);
                           }}
-                          className={`absolute right-0 top-1/2 -translate-y-1/2 p-1.5 opacity-0 group-hover:opacity-100 transition-opacity ${isDark ? 'text-white/50 hover:text-white' : 'text-zinc-400 hover:text-black'
-                            }`}
+                          className={`absolute right-0 top-1/2 -translate-y-1/2 p-1.5 opacity-0 group-hover:opacity-100 transition-opacity ${
+                            isDark ? 'text-white/50 hover:text-white' : 'text-zinc-400 hover:text-black'
+                          }`}
                           title="Generate story card from this line"
                         >
                           <Camera className="w-4 h-4" />
@@ -603,8 +620,9 @@ export default function FullScreenPlayer({
         {/* TAB 3: Audio Studio (EQ, Slowed+Reverb, 8D, Speed, Karaoke, Ambience, Ringtone) */}
         {activeTab === 'studio' && (
           <div className="w-full max-w-lg max-h-[48vh] overflow-y-auto overscroll-contain pr-1 space-y-4 py-2 scrollbar-none">
-            <div className={`p-3 rounded-2xl border backdrop-blur-md ${isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
-              }`}>
+            <div className={`p-3 rounded-2xl border backdrop-blur-md ${
+              isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
+            }`}>
               <canvas
                 ref={canvasRef}
                 width={400}
@@ -614,8 +632,9 @@ export default function FullScreenPlayer({
             </div>
 
             {/* EQ Card with Preset Chips right above the 10-Band Sliders */}
-            <div className={`p-4 rounded-2xl border backdrop-blur-md space-y-3.5 ${isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
-              }`}>
+            <div className={`p-4 rounded-2xl border backdrop-blur-md space-y-3.5 ${
+              isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
+            }`}>
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
                 {[
                   { label: 'Flat', preset: 'Flat' },
@@ -633,10 +652,11 @@ export default function FullScreenPlayer({
                         if (isLofi && !isSlowedReverb) toggleSlowedReverb();
                         else if (!isLofi && isSlowedReverb && label === 'Flat') toggleSlowedReverb();
                       }}
-                      className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${isActive
-                        ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-                        : isDark ? 'bg-white/10 text-white/75 border-white/10 hover:text-white' : 'bg-black/5 text-zinc-700 border-black/10 hover:text-black'
-                        }`}
+                      className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
+                        isActive
+                          ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
+                          : isDark ? 'bg-white/10 text-white/75 border-white/10 hover:text-white' : 'bg-black/5 text-zinc-700 border-black/10 hover:text-black'
+                      }`}
                     >
                       {label}
                     </button>
@@ -674,10 +694,11 @@ export default function FullScreenPlayer({
             <div className="grid grid-cols-3 gap-2">
               <button
                 onClick={toggleKaraoke}
-                className={`p-3 rounded-2xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 text-center transition-all ${isKaraokeMode
-                  ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-                  : isDark ? 'bg-white/10 text-white/80 border-white/10 hover:bg-white/15' : 'bg-black/5 text-zinc-700 border-black/10'
-                  }`}
+                className={`p-3 rounded-2xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 text-center transition-all ${
+                  isKaraokeMode
+                    ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
+                    : isDark ? 'bg-white/10 text-white/80 border-white/10 hover:bg-white/15' : 'bg-black/5 text-zinc-700 border-black/10'
+                }`}
               >
                 <Mic2 className="w-4 h-4" />
                 <span>Karaoke</span>
@@ -685,10 +706,11 @@ export default function FullScreenPlayer({
 
               <button
                 onClick={toggleSlowedReverb}
-                className={`p-3 rounded-2xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 text-center transition-all ${isSlowedReverb
-                  ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-                  : isDark ? 'bg-white/10 text-white/80 border-white/10 hover:bg-white/15' : 'bg-black/5 text-zinc-700 border-black/10'
-                  }`}
+                className={`p-3 rounded-2xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 text-center transition-all ${
+                  isSlowedReverb
+                    ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
+                    : isDark ? 'bg-white/10 text-white/80 border-white/10 hover:bg-white/15' : 'bg-black/5 text-zinc-700 border-black/10'
+                }`}
               >
                 <Waves className="w-4 h-4" />
                 <span>Slowed + Reverb</span>
@@ -696,18 +718,20 @@ export default function FullScreenPlayer({
 
               <button
                 onClick={toggle8D}
-                className={`p-3 rounded-2xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 text-center transition-all ${is8DActive
-                  ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-                  : isDark ? 'bg-white/10 text-white/80 border-white/10 hover:bg-white/15' : 'bg-black/5 text-zinc-700 border-black/10'
-                  }`}
+                className={`p-3 rounded-2xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 text-center transition-all ${
+                  is8DActive
+                    ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
+                    : isDark ? 'bg-white/10 text-white/80 border-white/10 hover:bg-white/15' : 'bg-black/5 text-zinc-700 border-black/10'
+                }`}
               >
                 <Radio className="w-4 h-4" />
                 <span>8D Spatial</span>
               </button>
             </div>
 
-            <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-4 text-xs backdrop-blur-md ${isDark ? 'bg-white/5 border-white/10 text-white/85' : 'bg-black/5 border-black/10 text-zinc-800'
-              }`}>
+            <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-4 text-xs backdrop-blur-md ${
+              isDark ? 'bg-white/5 border-white/10 text-white/85' : 'bg-black/5 border-black/10 text-zinc-800'
+            }`}>
               <span className="font-semibold flex items-center gap-1.5">
                 <FastForward className="w-4 h-4" /> Speed
               </span>
@@ -728,10 +752,11 @@ export default function FullScreenPlayer({
               {toggleVolumeLeveler && (
                 <button
                   onClick={toggleVolumeLeveler}
-                  className={`p-2.5 rounded-2xl border text-xs font-bold transition-all ${isVolumeLeveler
-                    ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                    : isDark ? 'bg-white/10 text-white/80 border-white/10' : 'bg-black/5 text-zinc-700 border-black/10'
-                    }`}
+                  className={`p-2.5 rounded-2xl border text-xs font-bold transition-all ${
+                    isVolumeLeveler
+                      ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+                      : isDark ? 'bg-white/10 text-white/80 border-white/10' : 'bg-black/5 text-zinc-700 border-black/10'
+                  }`}
                 >
                   🎚️ Leveler: {isVolumeLeveler ? 'ON' : 'OFF'}
                 </button>
@@ -739,10 +764,11 @@ export default function FullScreenPlayer({
               {toggleBassHaptics && (
                 <button
                   onClick={toggleBassHaptics}
-                  className={`p-2.5 rounded-2xl border text-xs font-bold transition-all ${isBassHaptics
-                    ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                    : isDark ? 'bg-white/10 text-white/80 border-white/10' : 'bg-black/5 text-zinc-700 border-black/10'
-                    }`}
+                  className={`p-2.5 rounded-2xl border text-xs font-bold transition-all ${
+                    isBassHaptics
+                      ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+                      : isDark ? 'bg-white/10 text-white/80 border-white/10' : 'bg-black/5 text-zinc-700 border-black/10'
+                  }`}
                 >
                   💓 Haptics: {isBassHaptics ? 'ON' : 'OFF'}
                 </button>
@@ -750,8 +776,9 @@ export default function FullScreenPlayer({
             </div>
 
             {setRainLevel && setVinylLevel && (
-              <div className={`p-3.5 rounded-2xl border space-y-2.5 text-xs backdrop-blur-md ${isDark ? 'bg-white/5 border-white/10 text-white/85' : 'bg-black/5 border-black/10 text-zinc-800'
-                }`}>
+              <div className={`p-3.5 rounded-2xl border space-y-2.5 text-xs backdrop-blur-md ${
+                isDark ? 'bg-white/5 border-white/10 text-white/85' : 'bg-black/5 border-black/10 text-zinc-800'
+              }`}>
                 <div className="flex items-center justify-between gap-3">
                   <span className="font-semibold w-28">🌧️ Rain Ambience</span>
                   <input
@@ -784,15 +811,17 @@ export default function FullScreenPlayer({
             {onOpenClipper && (
               <button
                 onClick={() => onOpenClipper(currentTrack)}
-                className={`w-full p-4 rounded-2xl border font-bold text-xs flex items-center justify-between hover:scale-[1.01] active:scale-95 transition-all shadow-md ${isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                  }`}
+                className={`w-full p-4 rounded-2xl border font-bold text-xs flex items-center justify-between hover:scale-[1.01] active:scale-95 transition-all shadow-md ${
+                  isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+                }`}
               >
                 <div className="flex items-center gap-2.5">
                   <Scissors className="w-4 h-4" />
                   <span>✂️ Cut 30s Ringtone (With Active FX)</span>
                 </div>
-                <span className={`text-[10px] font-mono px-2.5 py-0.5 rounded-full font-bold ${isDark ? 'bg-black text-white' : 'bg-white text-black'
-                  }`}>
+                <span className={`text-[10px] font-mono px-2.5 py-0.5 rounded-full font-bold ${
+                  isDark ? 'bg-black text-white' : 'bg-white text-black'
+                }`}>
                   WAV
                 </span>
               </button>
@@ -803,14 +832,16 @@ export default function FullScreenPlayer({
         {/* TAB 4: Up Next Queue */}
         {activeTab === 'queue' && (
           <div className="w-full max-w-xl h-full flex flex-col py-2">
-            <div className={`flex items-center justify-between pb-3 px-1 border-b ${isDark ? 'border-white/10' : 'border-black/10'
-              }`}>
+            <div className={`flex items-center justify-between pb-3 px-1 border-b ${
+              isDark ? 'border-white/10' : 'border-black/10'
+            }`}>
               <div className="flex items-center gap-2 flex-wrap">
                 <ListMusic className="w-4 h-4 opacity-75" />
                 <span className="text-sm font-bold">Up Next ({queue.length})</span>
                 {engine.autoPlayRadio && (
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${isDark ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                    }`}>
+                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                    isDark ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  }`}>
                     ∞ Infinite Radio Active
                   </span>
                 )}
@@ -818,8 +849,9 @@ export default function FullScreenPlayer({
               {queue.length > 0 && clearQueue && (
                 <button
                   onClick={clearQueue}
-                  className={`text-xs font-semibold flex items-center gap-1 px-2.5 py-1 rounded-full ${isDark ? 'bg-white/10 text-white/80 hover:bg-white/20' : 'bg-black/5 text-zinc-700 hover:bg-black/10'
-                    }`}
+                  className={`text-xs font-semibold flex items-center gap-1 px-2.5 py-1 rounded-full ${
+                    isDark ? 'bg-white/10 text-white/80 hover:bg-white/20' : 'bg-black/5 text-zinc-700 hover:bg-black/10'
+                  }`}
                 >
                   <Trash2 className="w-3 h-3" />
                   <span>Clear</span>
@@ -837,8 +869,9 @@ export default function FullScreenPlayer({
                   <div
                     key={`${qTrack.id}-${idx}`}
                     onClick={() => playTrack && playTrack(qTrack)}
-                    className={`flex items-center gap-3 p-2.5 rounded-2xl cursor-pointer transition-colors ${isDark ? 'hover:bg-white/10 bg-white/5' : 'hover:bg-black/10 bg-black/5'
-                      }`}
+                    className={`flex items-center gap-3 p-2.5 rounded-2xl cursor-pointer transition-colors ${
+                      isDark ? 'hover:bg-white/10 bg-white/5' : 'hover:bg-black/10 bg-black/5'
+                    }`}
                   >
                     <img
                       src={getHighResThumbnail(qTrack.cover, qTrack.id)}
@@ -887,8 +920,9 @@ export default function FullScreenPlayer({
             onPointerCancel={handlePointerUp}
             className="relative w-full h-11 flex items-center cursor-pointer group touch-none"
           >
-            <div className={`w-full h-1.5 group-hover:h-2.5 rounded-full overflow-hidden transition-all duration-150 pointer-events-none ${isDragging ? 'h-2.5' : ''
-              } ${isDark ? 'bg-white/20' : 'bg-black/15'}`}>
+            <div className={`w-full h-1.5 group-hover:h-2.5 rounded-full overflow-hidden transition-all duration-150 pointer-events-none ${
+              isDragging ? 'h-2.5' : ''
+            } ${isDark ? 'bg-white/20' : 'bg-black/15'}`}>
               <div
                 className={`h-full rounded-full pointer-events-none ${isDark ? 'bg-white' : 'bg-black'}`}
                 style={{ width: `${displayPercent}%` }}
@@ -896,14 +930,16 @@ export default function FullScreenPlayer({
             </div>
 
             <div
-              className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-lg ${isDark ? 'bg-white' : 'bg-black'
-                }`}
+              className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-lg ${
+                isDark ? 'bg-white' : 'bg-black'
+              }`}
               style={{ left: `${displayPercent}%`, opacity: isDragging ? 1 : undefined }}
             />
           </div>
 
-          <div className={`flex justify-between text-[11px] font-medium tabular-nums ${isDark ? 'text-white/60' : 'text-zinc-500'
-            }`}>
+          <div className={`flex justify-between text-[11px] font-medium tabular-nums ${
+            isDark ? 'text-white/60' : 'text-zinc-500'
+          }`}>
             <span>{formatTime(isDragging ? (dragPercent / 100) * effectiveDuration : currentTime)}</span>
             <span>{formatTime(effectiveDuration)}</span>
           </div>
@@ -913,10 +949,11 @@ export default function FullScreenPlayer({
         <div className="flex items-center justify-between px-2">
           <button
             onClick={toggleShuffle}
-            className={`p-2.5 rounded-full transition-colors ${isShuffle
-              ? isDark ? 'text-white bg-white/15' : 'text-black bg-black/10'
-              : isDark ? 'text-white/50 hover:text-white' : 'text-zinc-400 hover:text-black'
-              }`}
+            className={`p-2.5 rounded-full transition-colors ${
+              isShuffle
+                ? isDark ? 'text-white bg-white/15' : 'text-black bg-black/10'
+                : isDark ? 'text-white/50 hover:text-white' : 'text-zinc-400 hover:text-black'
+            }`}
             title="Shuffle"
           >
             <Shuffle className="w-5 h-5" />
@@ -924,8 +961,9 @@ export default function FullScreenPlayer({
 
           <button
             onClick={prevTrack}
-            className={`p-3 rounded-full active:scale-90 transition-all ${isDark ? 'text-white/85 hover:text-white' : 'text-zinc-700 hover:text-black'
-              }`}
+            className={`p-3 rounded-full active:scale-90 transition-all ${
+              isDark ? 'text-white/85 hover:text-white' : 'text-zinc-700 hover:text-black'
+            }`}
             title="Previous"
           >
             <SkipBack className="w-7 h-7 fill-current" />
@@ -933,8 +971,9 @@ export default function FullScreenPlayer({
 
           <button
             onClick={togglePlay}
-            className={`w-16 h-16 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-2xl ${isDark ? 'bg-white text-black' : 'bg-black text-white'
-              }`}
+            className={`w-16 h-16 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-2xl ${
+              isDark ? 'bg-white text-black' : 'bg-black text-white'
+            }`}
             title={isBuffering && isPlaying ? 'Buffering...' : isPlaying ? 'Pause' : 'Play'}
           >
             {isBuffering && isPlaying ? (
@@ -948,8 +987,9 @@ export default function FullScreenPlayer({
 
           <button
             onClick={nextTrack}
-            className={`p-3 rounded-full active:scale-90 transition-all ${isDark ? 'text-white/85 hover:text-white' : 'text-zinc-700 hover:text-black'
-              }`}
+            className={`p-3 rounded-full active:scale-90 transition-all ${
+              isDark ? 'text-white/85 hover:text-white' : 'text-zinc-700 hover:text-black'
+            }`}
             title="Next"
           >
             <SkipForward className="w-7 h-7 fill-current" />
@@ -957,10 +997,11 @@ export default function FullScreenPlayer({
 
           <button
             onClick={cycleRepeat}
-            className={`p-2.5 rounded-full transition-colors ${repeatMode !== 'off'
-              ? isDark ? 'text-white bg-white/15' : 'text-black bg-black/10'
-              : isDark ? 'text-white/50 hover:text-white' : 'text-zinc-400 hover:text-black'
-              }`}
+            className={`p-2.5 rounded-full transition-colors ${
+              repeatMode !== 'off'
+                ? isDark ? 'text-white bg-white/15' : 'text-black bg-black/10'
+                : isDark ? 'text-white/50 hover:text-white' : 'text-zinc-400 hover:text-black'
+            }`}
             title={`Repeat: ${repeatMode}`}
           >
             {repeatMode === 'one' ? <Repeat1 className="w-5 h-5" /> : <Repeat className="w-5 h-5" />}
@@ -996,10 +1037,11 @@ export default function FullScreenPlayer({
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(isSelected ? 'cover' : tab.id)}
-                className={`flex items-center gap-1.5 text-xs font-semibold py-1.5 px-3 rounded-full transition-all ${isSelected
-                  ? isDark ? 'bg-white text-black font-bold' : 'bg-black text-white font-bold'
-                  : isDark ? 'text-white/65 hover:text-white' : 'text-zinc-500 hover:text-black'
-                  }`}
+                className={`flex items-center gap-1.5 text-xs font-semibold py-1.5 px-3 rounded-full transition-all ${
+                  isSelected
+                    ? isDark ? 'bg-white text-black font-bold' : 'bg-black text-white font-bold'
+                    : isDark ? 'text-white/65 hover:text-white' : 'text-zinc-500 hover:text-black'
+                }`}
               >
                 <Icon className="w-3.5 h-3.5" />
                 <span>{tab.label}</span>
