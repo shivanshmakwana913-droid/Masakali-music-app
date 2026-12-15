@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import TrackActionSheet from './TrackActionSheet';
 import { useTheme } from '../../context/ThemeContext';
-import { getHighResThumbnail, FALLBACK_COVER_SVG } from '../../services/musicApi';
+import { getHighResThumbnail, handleCoverImageError, FALLBACK_COVER_SVG } from '../../services/musicApi';
 import { useSwipeGestures } from '../../hooks/useSwipeGestures';
 import { triggerHaptic } from '../../utils/haptics';
 
@@ -171,11 +171,8 @@ export default function MiniPlayer({
               <img
                 src={getHighResThumbnail(displayTrack.cover, displayTrack.id)}
                 alt={displayTrack.title}
-                onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  e.currentTarget.src = '/logo.png';
-                  e.currentTarget.className = 'w-full h-full object-contain p-2 bg-black';
-                }}
+                referrerPolicy="no-referrer"
+                onError={(e) => handleCoverImageError(e, displayTrack?.id)}
                 className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 ${
                   isPlaying ? 'scale-105' : 'scale-100'
                 }`}

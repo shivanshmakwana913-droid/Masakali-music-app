@@ -1037,7 +1037,8 @@ export default function PlayerApp() {
             <img
               src={getHighResThumbnail(track.cover, track.id)}
               alt={track.title}
-              onError={handleCoverImageError}
+              referrerPolicy="no-referrer"
+                            onError={handleCoverImageError}
               className="w-full h-full object-cover"
               loading="lazy"
             />
@@ -1064,11 +1065,6 @@ export default function PlayerApp() {
               </h4>
             </div>
             <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-              {isOffline && (
-                <span className="shrink-0 text-[9px] font-bold px-1.5 py-0.2 rounded bg-[#1DB954]/15 text-[#1DB954] border border-[#1DB954]/30">
-                  SAVED
-                </span>
-              )}
               {track.source === 'local' && (
                 <span className={`shrink-0 text-[9px] font-bold px-1.5 py-0.2 rounded border ${
                   isDark ? 'bg-zinc-800 text-zinc-300 border-zinc-700' : 'bg-zinc-200 text-zinc-700 border-zinc-300'
@@ -1291,7 +1287,8 @@ export default function PlayerApp() {
                     <img
                       src={getHighResThumbnail(spotTrack.cover, spotTrack.id)}
                       alt={spotTrack.title}
-                      onError={handleCoverImageError}
+                      referrerPolicy="no-referrer"
+                            onError={handleCoverImageError}
                       className="absolute inset-0 w-full h-full object-cover object-center md:blur-2xl md:scale-110 md:opacity-45 transition-transform duration-700 group-hover:scale-105"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-black/90 via-black/65 to-black/30" />
@@ -1303,7 +1300,8 @@ export default function PlayerApp() {
                         <img
                           src={getHighResThumbnail(spotTrack.cover, spotTrack.id)}
                           alt={spotTrack.title}
-                          onError={handleCoverImageError}
+                          referrerPolicy="no-referrer"
+                            onError={handleCoverImageError}
                           className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
                         />
                       </div>
@@ -1393,7 +1391,8 @@ export default function PlayerApp() {
                       <img
                         src={getHighResThumbnail(resumeSession.track.cover, resumeSession.track.id)}
                         alt={resumeSession.track.title}
-                        onError={handleCoverImageError}
+                        referrerPolicy="no-referrer"
+                            onError={handleCoverImageError}
                         className="w-10 h-10 rounded-xl object-cover shrink-0 border border-white/10"
                       />
                       <div className="min-w-0 flex-1">
@@ -1496,7 +1495,8 @@ export default function PlayerApp() {
                                 <img
                                   src={getHighResThumbnail(track.cover, track.id)}
                                   alt={artistName}
-                                  onError={handleCoverImageError}
+                                  referrerPolicy="no-referrer"
+                            onError={handleCoverImageError}
                                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                                   loading="lazy"
                                 />
@@ -1560,7 +1560,8 @@ export default function PlayerApp() {
                                   <img
                                     src={getHighResThumbnail(track.cover, track.id)}
                                     alt={track.title}
-                                    onError={handleCoverImageError}
+                                    referrerPolicy="no-referrer"
+                            onError={handleCoverImageError}
                                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                                     loading="lazy"
                                   />
@@ -1613,7 +1614,8 @@ export default function PlayerApp() {
                                   <img
                                     src={getHighResThumbnail(track.cover, track.id)}
                                     alt={track.title}
-                                    onError={handleCoverImageError}
+                                    referrerPolicy="no-referrer"
+                            onError={handleCoverImageError}
                                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                                     loading="lazy"
                                   />
@@ -1666,7 +1668,8 @@ export default function PlayerApp() {
                                   <img
                                     src={getHighResThumbnail(track.cover, track.id)}
                                     alt={track.title}
-                                    onError={handleCoverImageError}
+                                    referrerPolicy="no-referrer"
+                            onError={handleCoverImageError}
                                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                                     loading="lazy"
                                   />
@@ -1714,7 +1717,8 @@ export default function PlayerApp() {
                             <img
                               src={getHighResThumbnail(track.cover, track.id)}
                               alt={track.title}
-                              onError={handleCoverImageError}
+                              referrerPolicy="no-referrer"
+                            onError={handleCoverImageError}
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                               loading="lazy"
                             />
@@ -1755,7 +1759,8 @@ export default function PlayerApp() {
                             <img
                               src={getHighResThumbnail(track.cover, track.id)}
                               alt={track.title}
-                              onError={handleCoverImageError}
+                              referrerPolicy="no-referrer"
+                            onError={handleCoverImageError}
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                               loading="lazy"
                             />
@@ -1863,7 +1868,8 @@ export default function PlayerApp() {
                               <img
                                 src={getHighResThumbnail(t.cover, t.id)}
                                 alt={t.title}
-                                onError={handleCoverImageError}
+                                referrerPolicy="no-referrer"
+                            onError={handleCoverImageError}
                                 className="w-12 h-12 rounded-xl object-cover shrink-0 shadow-sm"
                                 loading="lazy"
                               />
@@ -2092,6 +2098,7 @@ export default function PlayerApp() {
                           <img
                             src={getHighResThumbnail(art.image, art.sampleTrackId)}
                             alt={art.name}
+                            referrerPolicy="no-referrer"
                             onError={handleCoverImageError}
                             className="w-8 h-8 rounded-full object-cover shrink-0"
                           />
@@ -2118,6 +2125,7 @@ export default function PlayerApp() {
                           <img
                             src={getHighResThumbnail(alb.cover, alb.sampleTrackId)}
                             alt={alb.name}
+                            referrerPolicy="no-referrer"
                             onError={handleCoverImageError}
                             className="w-11 h-11 rounded-xl object-cover shrink-0"
                           />

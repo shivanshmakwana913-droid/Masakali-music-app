@@ -36,18 +36,29 @@ export function getHighResThumbnail(url, videoId) {
   return getHighResYtThumb(url, videoId);
 }
 
+export function getReliableThumbnail(url, videoId) {
+  return getHighResYtThumb(url, videoId);
+}
+
 export function handleCoverImageError(e, videoId) {
   const img = e?.currentTarget;
   if (!img) return;
-  if (img.dataset.fallbackApplied === '1') {
-    img.src = FALLBACK_COVER_SVG;
+  const vid = videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId) ? videoId : null;
+  const step = Number(img.dataset.coverStep || 0);
+
+  if (vid && step === 0) {
+    img.dataset.coverStep = '1';
+    img.src = `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
     return;
   }
-  img.dataset.fallbackApplied = '1';
-  if (videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
-    img.src = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-  } else {
-    img.src = FALLBACK_COVER_SVG;
+  if (vid && step === 1) {
+    img.dataset.coverStep = '2';
+    img.src = `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`;
+    return;
+  }
+  if (step < 3) {
+    img.dataset.coverStep = '3';
+    img.src = '/logo.png';
   }
 }
 
@@ -312,14 +323,48 @@ export async function resolveClientBackupStream(track) {
   if (!track?.title) return null;
   const q = `${track.title} ${track.artist || ''}`.trim();
   try {
-    const res = await fetch(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(q)}&app_name=Masakali`, {
-      signal: AbortSignal.timeout(3500)
-    });
-    if (res.ok) {
-      const j = await res.json();
-      const id = j?.data?.[0]?.id;
-      if (id) return `https://discoveryprovider.audius.co/v1/tracks/${id}/stream?app_name=Masakali`;
-    }
+    return await Promise.any([
+      fetch(`https://saavn.dev/api/search/songs?query=${encodeURIComponent(q)}&limit=3`, {
+        signal: AbortSignal.timeout(3500)
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          const item = j?.data?.results?.[0];
+          const dl = Array.isArray(item?.downloadUrl) ? item.downloadUrl : [];
+          const url = (dl.find((d) => d.quality === '160kbps') || dl[dl.length - 1])?.url;
+          if (!url) throw new Error('No saavn url');
+          return String(url).replace('http://', 'https://');
+        }),
+      fetch(`https://jiosaavn-api-privatecvc2.vercel.app/search/songs?query=${encodeURIComponent(q)}&limit=3`, {
+        signal: AbortSignal.timeout(3500)
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          const item = j?.data?.results?.[0];
+          const dl = Array.isArray(item?.downloadUrl) ? item.downloadUrl : [];
+          const url = (dl.find((d) => d.quality === '160kbps') || dl[dl.length - 1])?.url;
+          if (!url) throw new Error('No saavn mirror url');
+          return String(url).replace('http://', 'https://');
+        }),
+      fetch(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(q)}&app_name=Masakali`, {
+        signal: AbortSignal.timeout(3500)
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          const id = j?.data?.[0]?.id;
+          if (!id) throw new Error('No audius id');
+          return `https://discoveryprovider.audius.co/v1/tracks/${id}/stream?app_name=Masakali`;
+        }),
+      fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=1`, {
+        signal: AbortSignal.timeout(3500)
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          const url = j?.results?.[0]?.previewUrl;
+          if (!url) throw new Error('No itunes url');
+          return url;
+        })
+    ]);
   } catch (_) {}
   return null;
 }

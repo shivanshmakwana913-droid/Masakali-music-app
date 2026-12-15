@@ -360,6 +360,7 @@ export default function FullScreenPlayer({
           src={coverUrl}
           alt=""
           aria-hidden="true"
+          referrerPolicy="no-referrer"
           onError={(e) => { e.currentTarget.style.display = 'none'; }}
           className="w-full h-full object-cover scale-125 transition-all duration-1000"
           style={{
@@ -473,7 +474,8 @@ export default function FullScreenPlayer({
                 <img
                   src={coverUrl}
                   alt={currentTrack.title}
-                  onError={handleCoverImageError}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => handleCoverImageError(e, currentTrack?.id)}
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 ring-1 ring-inset ring-white/15 rounded-2xl pointer-events-none" />
@@ -876,7 +878,8 @@ export default function FullScreenPlayer({
                     <img
                       src={getHighResThumbnail(qTrack.cover, qTrack.id)}
                       alt={qTrack.title}
-                      onError={handleCoverImageError}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => handleCoverImageError(e, qTrack?.id)}
                       className="w-11 h-11 rounded-xl object-cover shrink-0"
                     />
                     <div className="min-w-0 flex-1">

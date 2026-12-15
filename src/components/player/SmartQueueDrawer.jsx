@@ -116,7 +116,8 @@ export default function SmartQueueDrawer({
               <img
                 src={getHighResThumbnail(currentTrack.cover, currentTrack.id)}
                 alt={currentTrack.title}
-                onError={handleCoverImageError}
+                referrerPolicy="no-referrer"
+                onError={(e) => handleCoverImageError(e, currentTrack?.id)}
                 className={`w-12 h-12 rounded-xl object-cover border shrink-0 ${isDark ? 'border-zinc-800' : 'border-zinc-200'
                   }`}
               />
@@ -184,7 +185,8 @@ export default function SmartQueueDrawer({
                   <img
                     src={getHighResThumbnail(track.cover, track.id)}
                     alt={track.title}
-                    onError={handleCoverImageError}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => handleCoverImageError(e, track?.id)}
                     className={`w-9 h-9 rounded-lg object-cover border shrink-0 ${isDark ? 'border-zinc-800' : 'border-zinc-200'
                       }`}
                   />
