@@ -315,13 +315,24 @@ export function useAudioEngine(initialTracks = []) {
   const [rainLevel, setRainLevel] = useState(0); // 0 to 1
   const [vinylLevel, setVinylLevel] = useState(0); // 0 to 1
   const [isBassHaptics, setIsBassHaptics] = useState(false);
-  const [crossfadeDuration, setCrossfadeDuration] = useState(2); // in seconds
-  const crossfadeDurationRef = useRef(2);
+  const [crossfadeDuration, setCrossfadeDuration] = useState(() => {
+    try {
+      const saved = parseInt(localStorage.getItem('masakali_crossfade_duration'), 10);
+      return Number.isFinite(saved) && saved >= 0 ? Math.min(12, saved) : 0;
+    } catch {
+      return 0;
+    }
+  }); // 0s (OFF by default) to 12s
+  const crossfadeDurationRef = useRef(crossfadeDuration);
   const crossfadedTrackIdRef = useRef(null);
+  const ytFadeIntervalRef = useRef(null);
   const handleTrackEndedRef = useRef(null);
 
   useEffect(() => {
     crossfadeDurationRef.current = crossfadeDuration;
+    try {
+      localStorage.setItem('masakali_crossfade_duration', String(crossfadeDuration));
+    } catch (_) {}
   }, [crossfadeDuration]);
   const [panPosition, setPanPosition] = useState(0); // -1 (L) to +1 (R) for 8D UI
 
@@ -423,6 +434,17 @@ export function useAudioEngine(initialTracks = []) {
           const dur = ytPlayerRef.current.getDuration?.();
           if (Number.isFinite(cur) && cur >= 0) setCurrentTime(cur);
           if (Number.isFinite(dur) && dur > 0) setDuration(dur);
+
+          // SimpMusic-style Fade Out before track ends when crossfadeDuration > 0
+          const cfDur = crossfadeDurationRef.current;
+          if (cfDur > 0 && dur > cfDur + 2 && !isMutedRef.current) {
+            const rem = dur - cur;
+            if (rem <= cfDur && rem > 0.25) {
+              const targetMax = Math.round(volumeRef.current * 100);
+              const faded = Math.max(2, Math.round(targetMax * (rem / cfDur)));
+              try { ytPlayerRef.current.setVolume(faded); } catch (_) {}
+            }
+          }
         } catch (_) {}
       }
     }, 250);
@@ -503,6 +525,31 @@ export function useAudioEngine(initialTracks = []) {
                   } catch (_) {}
                   if (currentTrackRef.current?.id) {
                     saveImmediateHistory(currentTrackRef.current);
+                  }
+                  // SimpMusic-style Fade Up on YouTube IFrame start when crossfadeDuration > 0
+                  const cfDur = crossfadeDurationRef.current;
+                  const targetVolPct = Math.round((isMutedRef.current ? 0 : volumeRef.current) * 100);
+                  if (ytFadeIntervalRef.current) {
+                    clearInterval(ytFadeIntervalRef.current);
+                    ytFadeIntervalRef.current = null;
+                  }
+                  if (cfDur > 0 && targetVolPct > 0) {
+                    const fadeMs = Math.min(3500, Math.max(600, cfDur * 550));
+                    const steps = 14;
+                    const stepMs = Math.round(fadeMs / steps);
+                    let stepIdx = 0;
+                    try { player.setVolume(0); } catch (_) {}
+                    ytFadeIntervalRef.current = setInterval(() => {
+                      stepIdx += 1;
+                      const ratio = Math.min(1, stepIdx / steps);
+                      try { player.setVolume(Math.round(targetVolPct * ratio)); } catch (_) {}
+                      if (stepIdx >= steps) {
+                        clearInterval(ytFadeIntervalRef.current);
+                        ytFadeIntervalRef.current = null;
+                      }
+                    }, stepMs);
+                  } else {
+                    try { player.setVolume(targetVolPct); } catch (_) {}
                   }
                 } else if (state === 2) {
                   // YT.PlayerState.PAUSED

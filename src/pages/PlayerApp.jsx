@@ -1164,7 +1164,7 @@ export default function PlayerApp() {
   };
 
   return (
-    <div className={`relative min-h-screen ${isDark ? 'bg-[#0A0A0A] text-white' : 'bg-white text-zinc-950'} flex flex-col overflow-x-hidden transition-colors duration-200`}>
+    <div className={`relative min-h-screen ${isDark ? 'bg-[#000000] text-white' : 'bg-white text-zinc-950'} flex flex-col overflow-x-hidden transition-colors duration-200`}>
 
       {/* Toast Notification Banner */}
       {toastMessage && (
@@ -1428,7 +1428,7 @@ export default function PlayerApp() {
                   </div>
                 )}
 
-                {/* 2. Tactile Mood Pills (Clean Horizontal Strip) */}
+                {/* 2. SimpMusic-Style Moods & Genres Pills */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
                   {MOOD_CHIPS.map((chip) => {
                     const isSelected = activeMood === chip.id;
@@ -1436,13 +1436,13 @@ export default function PlayerApp() {
                       <button
                         key={chip.id}
                         onClick={() => handleMoodChipClick(chip)}
-                        className={`shrink-0 px-4 py-2 rounded-full text-xs font-bold transition-all active:scale-95 border ${
+                        className={`shrink-0 px-4 py-2 rounded-xl text-xs font-bold transition-all active:scale-95 border ${
                           isSelected
                             ? isDark
                               ? 'bg-white text-black border-white shadow-md'
                               : 'bg-black text-white border-black shadow-md'
                             : isDark
-                              ? 'bg-zinc-900/70 text-zinc-300 border-white/10 hover:bg-zinc-800 hover:text-white'
+                              ? 'bg-[#1A1A22] text-zinc-200 border-white/10 hover:bg-[#24242F] hover:text-white'
                               : 'bg-zinc-100 text-zinc-700 border-zinc-200 hover:bg-zinc-200 hover:text-black'
                         }`}
                       >
@@ -1451,6 +1451,69 @@ export default function PlayerApp() {
                     );
                   })}
                 </div>
+
+                {/* 2b. SimpMusic-Style Quick Picks (Compact 2-Column Track Grid) */}
+                {feedTracks.length > 0 && (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className={`text-base sm:text-lg font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-zinc-950'}`}>
+                        Quick Picks
+                      </h3>
+                      <span className={`text-[11px] font-semibold ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                        {greeting}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {feedTracks.slice(0, 6).map((qpTrack) => {
+                        const isQpCurrent = currentTrack?.id === qpTrack.id;
+                        return (
+                          <div
+                            key={`qp-${qpTrack.id}`}
+                            onClick={() => playTrack(qpTrack, feedTracks)}
+                            onPointerEnter={() => predictiveWarmTrack(qpTrack.id)}
+                            onTouchStart={() => predictiveWarmTrack(qpTrack.id)}
+                            className={`flex items-center gap-3 p-2 rounded-2xl border cursor-pointer transition-all active:scale-[0.99] ${
+                              isQpCurrent
+                                ? isDark
+                                  ? 'bg-[#1DB954]/15 border-[#1DB954]/40'
+                                  : 'bg-emerald-50 border-emerald-300'
+                                : isDark
+                                  ? 'bg-[#14141A] hover:bg-[#1C1C24] border-white/5'
+                                  : 'bg-zinc-50 hover:bg-zinc-100 border-zinc-200'
+                            }`}
+                          >
+                            <img
+                              src={getHighResThumbnail(qpTrack.cover, qpTrack.id)}
+                              alt={qpTrack.title}
+                              referrerPolicy="no-referrer"
+                              onError={(e) => handleCoverImageError(e, qpTrack?.id)}
+                              className="w-12 h-12 rounded-xl object-cover shrink-0 bg-zinc-900"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className={`text-sm font-bold truncate ${isQpCurrent ? 'text-[#1DB954]' : isDark ? 'text-white' : 'text-zinc-950'}`}>
+                                {qpTrack.title}
+                              </p>
+                              <p className={`text-xs truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                                {qpTrack.artist}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActionTrack(qpTrack);
+                              }}
+                              className={`p-1.5 rounded-full shrink-0 ${isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'}`}
+                              aria-label="More options"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
 
                 {/* 3. Clean Artist Circles (Spotify-Style Horizontal Scroll) */}
                 {uniqueTrendingTracks.length > 0 && (
@@ -2898,6 +2961,8 @@ export default function PlayerApp() {
         roomCode={roomCode}
         isInstalled={isInstalled}
         showToast={engine.showToast}
+        crossfadeDuration={engine.crossfadeDuration}
+        setCrossfadeDuration={engine.setCrossfadeDuration}
       />
 
       {/* First-Time & Editable Music Taste Onboarding Modal */}

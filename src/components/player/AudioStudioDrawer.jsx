@@ -252,10 +252,23 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
                 <span className="font-mono font-bold w-11 text-right">{playbackSpeed.toFixed(2)}x</span>
               </div>
 
-              <div className="flex items-center justify-between gap-3 text-xs">
-                <span className="font-semibold flex items-center gap-1.5 w-24 shrink-0">
-                  <Gauge className="w-3.5 h-3.5" /> Crossfade
-                </span>
+              <div className="flex items-center justify-between gap-2.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setCrossfadeDuration(crossfadeDuration > 0 ? 0 : 3)}
+                  className="font-semibold flex items-center gap-1.5 shrink-0"
+                  title="Toggle SimpMusic Fade Up / Crossfade"
+                >
+                  <Gauge className="w-3.5 h-3.5" />
+                  <span>Fade Up</span>
+                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
+                    crossfadeDuration > 0
+                      ? 'bg-[#1DB954] text-black'
+                      : isDark ? 'bg-zinc-800 text-zinc-400' : 'bg-zinc-200 text-zinc-600'
+                  }`}>
+                    {crossfadeDuration > 0 ? 'ON' : 'OFF'}
+                  </span>
+                </button>
                 <input
                   type="range"
                   min="0"
@@ -265,7 +278,9 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
                   onChange={(e) => setCrossfadeDuration(parseInt(e.target.value, 10))}
                   className={`flex-1 cursor-pointer ${isDark ? 'accent-white' : 'accent-black'}`}
                 />
-                <span className="font-mono font-bold w-11 text-right">{crossfadeDuration}s</span>
+                <span className="font-mono font-bold w-11 text-right">
+                  {crossfadeDuration === 0 ? 'OFF' : `${crossfadeDuration}s`}
+                </span>
               </div>
             </div>
           </section>

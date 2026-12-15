@@ -140,9 +140,9 @@ export default function MiniPlayer({
     <>
       <footer
         {...capsuleSwipeHandlers}
-        className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[58px] md:h-[64px] backdrop-blur-xl rounded-[8px] border px-3 sm:px-4 items-center justify-between select-none shadow-2xl overflow-hidden transition-all duration-200 ${
+        className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[60px] md:h-[66px] backdrop-blur-2xl rounded-2xl border px-3 sm:px-4 items-center justify-between select-none shadow-2xl overflow-hidden transition-all duration-200 ${
           isDark
-            ? 'bg-[#282828]/95 border-white/10 text-white shadow-black/70'
+            ? 'bg-[#18181F]/95 border-white/10 text-white shadow-black/80'
             : 'bg-white/95 border-zinc-200/90 text-zinc-950 shadow-zinc-300/60'
         }`}
       >
