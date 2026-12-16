@@ -1282,68 +1282,69 @@ export default function PlayerApp() {
                       }
                       spotlightTouchStartX.current = null;
                     }}
-                    className="relative w-full h-44 sm:h-52 md:h-60 max-h-[240px] rounded-3xl overflow-hidden shadow-xl border border-white/10 select-none group bg-zinc-950"
+                    className="relative w-full min-h-[168px] sm:h-48 md:h-56 rounded-3xl overflow-hidden shadow-2xl border border-white/15 select-none group bg-white/[0.04] backdrop-blur-2xl"
                   >
                     <img
+                      key={`spot-bg-${spotTrack.id}`}
                       src={getHighResThumbnail(spotTrack.cover, spotTrack.id)}
-                      alt={spotTrack.title}
+                      alt=""
+                      aria-hidden="true"
                       referrerPolicy="no-referrer"
-                            onError={handleCoverImageError}
-                      className="absolute inset-0 w-full h-full object-cover object-center md:blur-2xl md:scale-110 md:opacity-45 transition-transform duration-700 group-hover:scale-105"
+                      onError={(e) => handleCoverImageError(e, spotTrack?.id)}
+                      className="absolute inset-0 w-full h-full object-cover object-center blur-2xl scale-125 opacity-55 transition-transform duration-700 group-hover:scale-110"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t md:bg-gradient-to-r from-black/90 via-black/65 to-black/30" />
+                    <div className="absolute inset-0 bg-gradient-to-br from-black/55 via-black/35 to-white/[0.06] backdrop-blur-md" />
 
-                    {/* Content Layout: Full-bleed compact on Mobile, Horizontal Feature Card on Desktop */}
-                    <div className="relative z-10 h-full p-4 sm:p-5 md:px-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                      {/* Desktop Left Cover Thumbnail */}
-                      <div className="hidden md:block w-44 h-44 rounded-2xl overflow-hidden shadow-2xl border border-white/15 shrink-0 bg-zinc-900">
-                        <img
-                          src={getHighResThumbnail(spotTrack.cover, spotTrack.id)}
-                          alt={spotTrack.title}
-                          referrerPolicy="no-referrer"
-                            onError={handleCoverImageError}
-                          className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
-                        />
-                      </div>
-
-                      {/* Right / Main Info & Controls */}
-                      <div className="flex-1 min-w-0 h-full flex flex-col justify-between py-0.5">
-                        {/* Top Row: Live Soundwave Visualizer + Mood Label + Swipe Dots */}
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/15">
-                            <div className="flex items-end gap-[2.5px] h-3">
-                              <span className="w-[2.5px] h-2.5 bg-white rounded-full animate-eq-1" />
-                              <span className="w-[2.5px] h-3 bg-white rounded-full animate-eq-2" />
-                              <span className="w-[2.5px] h-2 bg-white rounded-full animate-eq-3" />
-                            </div>
-                            <span className="text-[10px] font-bold tracking-wider uppercase text-white/90">
-                              {personalizedFeed.meta?.timeMoodLabel || 'For You'}
-                            </span>
+                    {/* Glassmorphic Content Layout: Visible Album Artwork on Mobile + Desktop */}
+                    <div className="relative z-10 h-full p-4 sm:p-5 md:px-6 flex flex-col justify-between gap-3">
+                      {/* Top Row: Live Soundwave Visualizer + Mood Label + Swipe Dots */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/10 backdrop-blur-xl border border-white/15">
+                          <div className="flex items-end gap-[2.5px] h-3">
+                            <span className="w-[2.5px] h-2.5 bg-[#1DB954] rounded-full animate-eq-1" />
+                            <span className="w-[2.5px] h-3 bg-[#1DB954] rounded-full animate-eq-2" />
+                            <span className="w-[2.5px] h-2 bg-[#1DB954] rounded-full animate-eq-3" />
                           </div>
-
-                          {spotlightPicks.length > 1 && (
-                            <div className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/40 backdrop-blur-md">
-                              {spotlightPicks.map((_, i) => (
-                                <button
-                                  key={`spot-dot-${i}`}
-                                  onClick={() => setSpotlightIndex(i)}
-                                  aria-label={`Spotlight ${i + 1}`}
-                                  className={`h-1.5 rounded-full transition-all ${
-                                    i === safeSpotlightIdx ? 'w-4 bg-white' : 'w-1.5 bg-white/45 hover:bg-white/75'
-                                  }`}
-                                />
-                              ))}
-                            </div>
-                          )}
+                          <span className="text-[10px] font-bold tracking-wider uppercase text-white/95">
+                            {personalizedFeed.meta?.timeMoodLabel || 'For You'}
+                          </span>
                         </div>
 
-                        {/* Bottom Row: Title, Artist & Compact Play Now CTA */}
-                        <div className="flex items-end justify-between gap-3">
+                        {spotlightPicks.length > 1 && (
+                          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 backdrop-blur-xl border border-white/10">
+                            {spotlightPicks.map((_, i) => (
+                              <button
+                                key={`spot-dot-${i}`}
+                                onClick={() => setSpotlightIndex(i)}
+                                aria-label={`Spotlight ${i + 1}`}
+                                className={`h-1.5 rounded-full transition-all ${
+                                  i === safeSpotlightIdx ? 'w-4 bg-white' : 'w-1.5 bg-white/45 hover:bg-white/75'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Bottom Row: Album Cover + Title, Artist & Play Now Glass CTA */}
+                      <div className="flex items-center gap-3.5 sm:gap-4">
+                        <div className="w-20 h-20 sm:w-24 sm:h-24 md:w-32 md:h-32 rounded-2xl overflow-hidden shadow-2xl border border-white/20 shrink-0 bg-black/40">
+                          <img
+                            key={`spot-art-${spotTrack.id}`}
+                            src={getHighResThumbnail(spotTrack.cover, spotTrack.id)}
+                            alt={spotTrack.title}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => handleCoverImageError(e, spotTrack?.id)}
+                            className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+                          />
+                        </div>
+
+                        <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
                           <div className="min-w-0 flex-1">
-                            <h2 className="text-lg sm:text-xl md:text-2xl font-black text-white tracking-tight truncate">
+                            <h2 className="text-base sm:text-xl md:text-2xl font-black text-white tracking-tight truncate drop-shadow">
                               {spotTrack.title}
                             </h2>
-                            <p className="text-xs sm:text-sm text-white/75 font-medium truncate mt-0.5">
+                            <p className="text-xs sm:text-sm text-white/80 font-medium truncate mt-0.5">
                               {spotTrack.artist}
                             </p>
                           </div>
@@ -1355,7 +1356,7 @@ export default function PlayerApp() {
                                 engine.setQueue(spotlightPicks.filter((t) => t.id !== spotTrack.id));
                               }
                             }}
-                            className="shrink-0 px-4 py-2 rounded-full bg-white text-black font-bold text-xs flex items-center gap-1.5 shadow-xl hover:scale-105 active:scale-95 transition-transform"
+                            className="self-start sm:self-auto shrink-0 px-4 py-2 rounded-full bg-white/90 hover:bg-white text-black font-bold text-xs flex items-center gap-1.5 shadow-xl hover:scale-105 active:scale-95 transition-all"
                           >
                             <Play className="w-3.5 h-3.5 fill-black" />
                             <span>Play Now</span>
@@ -1392,7 +1393,7 @@ export default function PlayerApp() {
                         src={getHighResThumbnail(resumeSession.track.cover, resumeSession.track.id)}
                         alt={resumeSession.track.title}
                         referrerPolicy="no-referrer"
-                            onError={handleCoverImageError}
+                        onError={(e) => handleCoverImageError(e, resumeSession.track?.id)}
                         className="w-10 h-10 rounded-xl object-cover shrink-0 border border-white/10"
                       />
                       <div className="min-w-0 flex-1">
