@@ -142,8 +142,8 @@ export default function MiniPlayer({
         {...capsuleSwipeHandlers}
         className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[60px] md:h-[66px] backdrop-blur-2xl rounded-2xl border px-3 sm:px-4 items-center justify-between select-none shadow-2xl overflow-hidden transition-all duration-200 ${
           isDark
-            ? 'bg-[#18181F]/95 border-white/10 text-white shadow-black/80'
-            : 'bg-white/95 border-zinc-200/90 text-zinc-950 shadow-zinc-300/60'
+            ? 'bg-black/45 border-white/15 text-white shadow-black/70'
+            : 'bg-white/65 border-black/10 text-zinc-950 shadow-zinc-300/60'
         }`}
       >
         {/* Thin 2px Progress Bar flush along bottom edge */}

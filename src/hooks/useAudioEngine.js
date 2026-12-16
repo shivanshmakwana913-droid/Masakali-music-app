@@ -2348,9 +2348,10 @@ export function useAudioEngine(initialTracks = []) {
     const artwork = [];
 
     if (track.cover && !track.cover.startsWith('data:') && track.cover !== '/logo.png') {
-      const absCover = track.cover.startsWith('http')
+      const absCover = (track.cover.startsWith('http')
         ? track.cover
-        : `${origin}${track.cover.startsWith('/') ? '' : '/'}${track.cover}`;
+        : `${origin}${track.cover.startsWith('/') ? '' : '/'}${track.cover}`
+      ).replace(/^http:\/\//i, 'https://');
       artwork.push(
         { src: absCover, sizes: '96x96' },
         { src: absCover, sizes: '192x192' },
