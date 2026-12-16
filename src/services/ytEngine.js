@@ -276,7 +276,8 @@ export function rankOfficialTracks(tracks, query) {
       const coreTitle = normalizeSongCoreTitle(t.title);
 
       let score = Math.max(0, 30 - idx);
-      if (t.isYouTube) score += 18; // Prefer YouTube IFrame unblockable playback
+      if (t.directAudioUrl || t.source === 'jiosaavn') score += 35; // Direct HTML5 audio plays in background & with screen OFF
+      else if (t.isYouTube) score += 12;
       if (t.isOfficialChannel || officialRegex.test(titleLow) || officialRegex.test(artistLow)) score += 45;
 
       if (normQ && (normTitle === normQ || coreTitle === normQ)) score += 110;

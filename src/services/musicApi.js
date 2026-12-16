@@ -439,13 +439,33 @@ export async function fetchLyrics(trackTitle, artist, duration = 0, trackId = nu
   });
 }
 
-export function getCachedStreamUrl() {
+const resolvedDirectCache = new Map();
+
+export function getCachedStreamUrl(videoId) {
+  if (!videoId) return null;
+  const hit = resolvedDirectCache.get(videoId);
+  if (hit && hit.expiresAt > Date.now()) return hit;
   return null;
 }
 
-export async function resolveDirectStreamUrl() {
+export async function resolveDirectStreamUrl(videoId, title = '', artist = '') {
+  if (!videoId || String(videoId).startsWith('local-')) return null;
+  const cached = getCachedStreamUrl(videoId);
+  if (cached) return cached;
+  if (!title) return null;
+  const url = await resolveClientBackupStream({ id: videoId, title, artist });
+  if (url) {
+    const entry = { url, expiresAt: Date.now() + 5 * 60 * 60 * 1000 };
+    resolvedDirectCache.set(videoId, entry);
+    return entry;
+  }
   return null;
 }
 
-export async function warmTrack() {}
+export async function warmTrack(videoId, title = '', artist = '') {
+  if (!videoId || String(videoId).startsWith('saavn_') || String(videoId).startsWith('local-')) return;
+  if (title) {
+    resolveDirectStreamUrl(videoId, title, artist).catch(() => {});
+  }
+}
 export function predictiveWarmTrack() {}

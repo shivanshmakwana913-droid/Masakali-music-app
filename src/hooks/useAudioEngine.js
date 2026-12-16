@@ -1179,11 +1179,11 @@ export function useAudioEngine(initialTracks = []) {
             .map((t) => ({ ...t, isAutoRadio: true }));
           setQueue(tagged);
 
-          // Pre-warm #1 next track immediately for 0ms transition delay
+          // Pre-warm #1 next track immediately for 0ms screen-off transition delay
           const firstNext = tagged[0];
           if (firstNext?.id && !prewarmedIdsRef.current.has(firstNext.id)) {
             prewarmedIdsRef.current.add(firstNext.id);
-            warmTrack(firstNext.id);
+            warmTrack(firstNext.id, firstNext.title, firstNext.artist);
           }
         })
         .catch(() => {});
@@ -1240,18 +1240,60 @@ export function useAudioEngine(initialTracks = []) {
 
     const resumeSec = typeof options?.resumeAt === 'number' && options.resumeAt > 1 ? options.resumeAt : 0;
     const isLocalBlob = Boolean(track.audioUrl && track.audioUrl.startsWith('blob:'));
+    const cachedDirect = getCachedStreamUrl(track.id)?.url;
+    const rawDirect = track.streamUrl || track.previewUrl || track.directAudioUrl || cachedDirect || (!isYouTubeId(track.id) ? track.audioUrl : null);
+    const instantDirectUrl = isLocalBlob ? track.audioUrl : rawDirect;
 
-    // Primary Engine: Official YouTube IFrame Player API (100% unblockable, zero 403/stalls)
-    if (isYouTubeId(track.id) && !isLocalBlob) {
-      playWithYouTubeIframe(track.id, resumeSec);
+    // If this is a YouTube track without a direct HTML5 audio URL yet, resolve JioSaavn/Audius direct audio FIRST
+    // because HTML5 <audio> keeps playing in background & with screen OFF (YouTube IFrame pauses when screen turns off).
+    if (!instantDirectUrl && isYouTubeId(track.id) && !isLocalBlob) {
+      shouldAutoPlayRef.current = true;
+      setIsPlaying(true);
+      setIsBuffering(true);
+      setCurrentTime(0);
+
+      Promise.race([
+        resolveClientBackupStream(track),
+        new Promise((resolve) => setTimeout(() => resolve(null), 2800))
+      ])
+        .then((directUrl) => {
+          if (currentTrackRef.current?.id !== track.id) return;
+          if (directUrl && audioRef.current) {
+            track.directAudioUrl = directUrl;
+            activeEngineModeRef.current = 'html5';
+            if (ytPlayerRef.current && typeof ytPlayerRef.current.stopVideo === 'function') {
+              try { ytPlayerRef.current.stopVideo(); } catch (_) {}
+            }
+            if (isWebAudioInitializedRef.current) {
+              audioRef.current.crossOrigin = 'anonymous';
+            } else {
+              audioRef.current.removeAttribute('crossorigin');
+            }
+            audioRef.current.preload = 'auto';
+            audioRef.current.src = directUrl;
+            audioRef.current.currentTime = resumeSec;
+            audioRef.current.load();
+            audioRef.current.play()
+              .then(() => {
+                setIsPlaying(true);
+                setIsBuffering(false);
+              })
+              .catch(() => {
+                playWithYouTubeIframe(track.id, resumeSec);
+              });
+          } else {
+            playWithYouTubeIframe(track.id, resumeSec);
+          }
+        })
+        .catch(() => {
+          if (currentTrackRef.current?.id === track.id) {
+            playWithYouTubeIframe(track.id, resumeSec);
+          }
+        });
       return;
     }
 
-    const cachedDirect = getCachedStreamUrl(track.id)?.url;
-    const rawDirect = track.streamUrl || track.previewUrl || track.directAudioUrl || cachedDirect;
-    const instantDirectUrl = isLocalBlob ? track.audioUrl : rawDirect;
-
-    // Secondary Engine: HTML5 <audio> for direct CDN streams (JioSaavn / Audius / local MP3)
+    // Secondary/Direct Engine: HTML5 <audio> for direct CDN streams (JioSaavn / Audius / local MP3)
     activeEngineModeRef.current = 'html5';
     if (ytPlayerRef.current && typeof ytPlayerRef.current.stopVideo === 'function') {
       try { ytPlayerRef.current.stopVideo(); } catch (_) {}
@@ -1672,7 +1714,7 @@ export function useAudioEngine(initialTracks = []) {
         const nextCandidate = (queue.length > 0 ? queue[0] : tracks[(currentTrackIndex + 1) % tracks.length]);
         if (nextCandidate?.id && !prewarmedIdsRef.current.has(nextCandidate.id)) {
           prewarmedIdsRef.current.add(nextCandidate.id);
-          warmTrack(nextCandidate.id, nextCandidate.title);
+          warmTrack(nextCandidate.id, nextCandidate.title, nextCandidate.artist);
           // Pre-buffer first ~15-20s (256KB) into browser cache when stream URL is CORS-safe
           const preUrl = nextCandidate.audioUrl;
           if (preUrl && preUrl.includes('/api/stream/')) {
@@ -1683,7 +1725,7 @@ export function useAudioEngine(initialTracks = []) {
           const secondCandidate = queue[1];
           if (secondCandidate?.id && !prewarmedIdsRef.current.has(secondCandidate.id)) {
             prewarmedIdsRef.current.add(secondCandidate.id);
-            warmTrack(secondCandidate.id, secondCandidate.title);
+            warmTrack(secondCandidate.id, secondCandidate.title, secondCandidate.artist);
           }
         }
       }
@@ -1929,7 +1971,7 @@ export function useAudioEngine(initialTracks = []) {
       const nextQ = queue[0];
       if (nextQ?.id && !prewarmedIdsRef.current.has(nextQ.id)) {
         prewarmedIdsRef.current.add(nextQ.id);
-        warmTrack(nextQ.id);
+        warmTrack(nextQ.id, nextQ.title, nextQ.artist);
       }
     }
   }, [queue]);
