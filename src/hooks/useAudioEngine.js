@@ -454,6 +454,7 @@ export function useAudioEngine(initialTracks = []) {
   // Smooth 250ms timeline progress polling when playing via YouTube IFrame fallback
   useEffect(() => {
     if (!isPlaying) return;
+    let tick = 0;
     const id = setInterval(() => {
       if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
         try {
@@ -461,6 +462,17 @@ export function useAudioEngine(initialTracks = []) {
           const dur = ytPlayerRef.current.getDuration?.();
           if (Number.isFinite(cur) && cur >= 0) setCurrentTime(cur);
           if (Number.isFinite(dur) && dur > 0) setDuration(dur);
+
+          tick = (tick + 1) % 8;
+          if (tick === 0 && 'mediaSession' in navigator && navigator.mediaSession.setPositionState && Number.isFinite(dur) && dur > 0 && Number.isFinite(cur)) {
+            try {
+              navigator.mediaSession.setPositionState({
+                duration: dur,
+                playbackRate: 1,
+                position: Math.min(Math.max(0, cur), dur)
+              });
+            } catch (_) {}
+          }
 
           // SimpMusic-style Fade Out before track ends when crossfadeDuration > 0
           const cfDur = crossfadeDurationRef.current;
@@ -548,8 +560,23 @@ export function useAudioEngine(initialTracks = []) {
                   consecutiveErrorsRef.current = 0;
                   try {
                     const ytDur = player.getDuration();
-                    if (ytDur && Number.isFinite(ytDur) && ytDur > 0) setDuration(ytDur);
+                    const ytCur = player.getCurrentTime?.() || 0;
+                    if (ytDur && Number.isFinite(ytDur) && ytDur > 0) {
+                      setDuration(ytDur);
+                      if ('mediaSession' in navigator && navigator.mediaSession.setPositionState) {
+                        try {
+                          navigator.mediaSession.setPositionState({
+                            duration: ytDur,
+                            playbackRate: 1,
+                            position: Math.min(Math.max(0, ytCur), ytDur)
+                          });
+                        } catch (_) {}
+                      }
+                    }
                   } catch (_) {}
+                  if ('mediaSession' in navigator) {
+                    try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
+                  }
                   if (currentTrackRef.current?.id) {
                     saveImmediateHistory(currentTrackRef.current);
                   }
@@ -2354,12 +2381,25 @@ export function useAudioEngine(initialTracks = []) {
         ? track.cover
         : `${origin}${track.cover.startsWith('/') ? '' : '/'}${track.cover}`
       ).replace(/^http:\/\//i, 'https://');
+      const mimeType = /\.png(\?|$)/i.test(absCover)
+        ? 'image/png'
+        : /\.webp(\?|$)/i.test(absCover)
+        ? 'image/webp'
+        : 'image/jpeg';
       artwork.push(
-        { src: absCover, sizes: '96x96' },
-        { src: absCover, sizes: '192x192' },
-        { src: absCover, sizes: '256x256' },
-        { src: absCover, sizes: '512x512' }
+        { src: absCover, sizes: '96x96', type: mimeType },
+        { src: absCover, sizes: '192x192', type: mimeType },
+        { src: absCover, sizes: '256x256', type: mimeType },
+        { src: absCover, sizes: '512x512', type: mimeType }
       );
+    }
+    if (track.id && /^[a-zA-Z0-9_-]{11}$/.test(track.id)) {
+      const hq = `https://i.ytimg.com/vi/${track.id}/hqdefault.jpg`;
+      const mq = `https://i.ytimg.com/vi/${track.id}/mqdefault.jpg`;
+      if (!artwork.some((a) => a.src === hq)) {
+        artwork.push({ src: hq, sizes: '480x360', type: 'image/jpeg' });
+      }
+      artwork.push({ src: mq, sizes: '320x180', type: 'image/jpeg' });
     }
     artwork.push(
       { src: absLogo, sizes: '96x96', type: 'image/png' },
@@ -2383,26 +2423,33 @@ export function useAudioEngine(initialTracks = []) {
     syncMediaSessionMetadata(currentTrack);
   }, [currentTrack, syncMediaSessionMetadata]);
 
-  // Synchronize MediaSession playbackState
+  // Synchronize MediaSession playbackState and browser tab title
   useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = isPlaying && currentTrack?.title
+        ? `${currentTrack.title} • ${currentTrack.artist || 'Masakali'} — Masakali`
+        : 'Masakali 🕊️ • Free Your Music. Fly Without Ads.';
+    }
     if (!('mediaSession' in navigator)) return;
     try {
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
     } catch (_) {}
-  }, [isPlaying]);
+  }, [isPlaying, currentTrack?.title, currentTrack?.artist]);
 
   const mediaPrevTrackRef = useRef(handlePrevTrack);
   const mediaNextTrackRef = useRef(handleNextTrack);
   const mediaSeekRef = useRef(seek);
+  const mediaPlayTrackRef = useRef(playTrack);
   const mediaCurrentTimeRef = useRef(currentTime);
   const mediaDurationRef = useRef(duration);
   useEffect(() => {
     mediaPrevTrackRef.current = handlePrevTrack;
     mediaNextTrackRef.current = handleNextTrack;
     mediaSeekRef.current = seek;
+    mediaPlayTrackRef.current = playTrack;
     mediaCurrentTimeRef.current = currentTime;
     mediaDurationRef.current = duration;
-  }, [handlePrevTrack, handleNextTrack, seek, currentTime, duration]);
+  }, [handlePrevTrack, handleNextTrack, seek, playTrack, currentTime, duration]);
 
   // Wire Hardware & Lock-Screen Action Handlers ONCE (never tear down on timeupdate)
   useEffect(() => {
@@ -2414,6 +2461,12 @@ export function useAudioEngine(initialTracks = []) {
         shouldAutoPlayRef.current = true;
         if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
           try { ytPlayerRef.current.playVideo(); setIsPlaying(true); } catch (_) {}
+          return;
+        }
+        if (audioRef.current && !audioRef.current.src && currentTrackRef.current) {
+          const resumeAt = pendingResumeTimeRef.current || mediaCurrentTimeRef.current || 0;
+          pendingResumeTimeRef.current = 0;
+          mediaPlayTrackRef.current?.(currentTrackRef.current, null, { isAutoAdvance: true, resumeAt });
           return;
         }
         if (audioRef.current && audioRef.current.paused) {
