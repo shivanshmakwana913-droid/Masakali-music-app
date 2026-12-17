@@ -2,6 +2,7 @@
 // Runs Tiers 1 & 2 directly from the client for 0ms server lag, with strict duration + artist matching.
 
 const lyricsMemoryCache = new Map();
+const inflightLyricsPromises = new Map();
 const IGNORED_ARTISTS = new Set(['various artists', 'unknown', 'unknown artist', 'masakali']);
 
 function cleanTrackTitle(title = '') {
@@ -116,6 +117,7 @@ export async function fetchSimpMusicLyrics({
 
   const saveAndReturn = (result) => {
     if (!result || !Array.isArray(result.lyrics) || result.lyrics.length === 0) return null;
+    if (lyricsMemoryCache.size >= 80) lyricsMemoryCache.delete(lyricsMemoryCache.keys().next().value);
     lyricsMemoryCache.set(cacheKey, result);
     try {
       localStorage.setItem(`as_music_lyrics_${cacheKey}`, JSON.stringify(result));
@@ -125,6 +127,12 @@ export async function fetchSimpMusicLyrics({
     } catch (_) {}
     return result;
   };
+
+  if (!forceRefresh && inflightLyricsPromises.has(cacheKey)) {
+    return inflightLyricsPromises.get(cacheKey);
+  }
+
+  const runFetch = (async () => {
 
   // Tier 1: LRCLIB Exact Match (±3s duration tolerance)
   if (primaryArtist) {
@@ -182,4 +190,12 @@ export async function fetchSimpMusicLyrics({
   }
 
   return null;
+  })();
+
+  inflightLyricsPromises.set(cacheKey, runFetch);
+  try {
+    return await runFetch;
+  } finally {
+    inflightLyricsPromises.delete(cacheKey);
+  }
 }

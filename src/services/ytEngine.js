@@ -275,25 +275,44 @@ export function rankOfficialTracks(tracks, query) {
       const normTitle = titleLow.replace(/[^a-z0-9]/g, '');
       const coreTitle = normalizeSongCoreTitle(t.title);
 
-      let score = Math.max(0, 30 - idx);
+      const isExactTitle = Boolean(normQ && (normTitle === normQ || coreTitle === normQ));
+      const isPrefixOrSubTitle = Boolean(normQ && (normTitle.startsWith(normQ) || coreTitle.startsWith(normQ) || normTitle.includes(normQ) || coreTitle.includes(normQ)));
+      const tokenHits = tokens.filter((tok) => titleLow.includes(tok) || artistLow.includes(tok)).length;
+      const isArtistOrTitleTokenMatch = Boolean(
+        isPrefixOrSubTitle ||
+        (cleanQ && artistLow.includes(cleanQ)) ||
+        (tokens.length > 0 && tokenHits >= Math.ceil(tokens.length * 0.5))
+      );
+
+      // Priority Tiers:
+      // 6: Exact Lyrics Match, 5: Strong Lyrics Match, 4: Partial Lyrics Match,
+      // 3: Exact Song Title Match, 2: Song Title / Artist Match, 1: Other Relevant Results
+      const lyricTier = Number(t.lyricMatchTier) || 0;
+      let priorityTier = 1;
+      if (lyricTier === 3) priorityTier = 6;
+      else if (lyricTier === 2) priorityTier = 5;
+      else if (lyricTier === 1) priorityTier = 4;
+      else if (isExactTitle) priorityTier = 3;
+      else if (isArtistOrTitleTokenMatch) priorityTier = 2;
+
+      let score = Math.max(0, 30 - idx) + (Number(t.lyricMatchScore) || 0);
       if (t.directAudioUrl || t.source === 'jiosaavn') score += 35; // Direct HTML5 audio plays in background & with screen OFF
       else if (t.isYouTube) score += 12;
       if (t.isOfficialChannel || officialRegex.test(titleLow) || officialRegex.test(artistLow)) score += 45;
 
-      if (normQ && (normTitle === normQ || coreTitle === normQ)) score += 110;
+      if (isExactTitle) score += 110;
       else if (normQ && (normTitle.startsWith(normQ) || coreTitle.startsWith(normQ))) score += 50;
       else if (normQ && (normTitle.includes(normQ) || coreTitle.includes(normQ))) score += 25;
 
-      const tokenHits = tokens.filter((tok) => titleLow.includes(tok) || artistLow.includes(tok)).length;
       score += tokenHits * 15;
 
       if (!wantsVariant && (variantRegex.test(titleLow) || variantRegex.test(artistLow))) {
         score -= 65;
       }
 
-      return { t, score };
+      return { t, priorityTier, score };
     })
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => (b.priorityTier - a.priorityTier) || (b.score - a.score))
     .map((x) => x.t);
 }
 

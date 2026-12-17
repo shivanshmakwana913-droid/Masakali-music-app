@@ -446,46 +446,69 @@ export function useAudioEngine(initialTracks = []) {
   const pendingSeekRef = useRef(null);
   const consecutiveErrorsRef = useRef(0);
   const handleNextTrackRef = useRef(null);
+  const mediaSessionSeqRef = useRef(0);
+  const syncMediaSessionMetadataRef = useRef(null);
+  const verifiedCoverCacheRef = useRef(new Map());
+  const currentTimeRef = useRef(0);
+  currentTimeRef.current = currentTime;
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
 
   // Smooth 250ms timeline progress polling when playing via YouTube IFrame fallback
+  // (pauses UI re-renders when document.hidden is true, syncing MediaSession at 5s in background)
   useEffect(() => {
     if (!isPlaying) return;
     let tick = 0;
+    let lastBgSyncAt = 0;
     const id = setInterval(() => {
-      if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
+      if (activeEngineModeRef.current !== 'youtube' || !ytPlayerRef.current) return;
+      const nowMs = Date.now();
+      if (document.hidden) {
+        if (nowMs - lastBgSyncAt < 5000) return;
+        lastBgSyncAt = nowMs;
         try {
           const cur = ytPlayerRef.current.getCurrentTime?.();
           const dur = ytPlayerRef.current.getDuration?.();
-          if (Number.isFinite(cur) && cur >= 0) setCurrentTime(cur);
-          if (Number.isFinite(dur) && dur > 0) setDuration(dur);
-
-          tick = (tick + 1) % 8;
-          if (tick === 0 && 'mediaSession' in navigator && navigator.mediaSession.setPositionState && Number.isFinite(dur) && dur > 0 && Number.isFinite(cur)) {
-            try {
-              navigator.mediaSession.setPositionState({
-                duration: dur,
-                playbackRate: 1,
-                position: Math.min(Math.max(0, cur), dur)
-              });
-            } catch (_) {}
-          }
-
-          // SimpMusic-style Fade Out before track ends when crossfadeDuration > 0
-          const cfDur = crossfadeDurationRef.current;
-          if (cfDur > 0 && dur > cfDur + 2 && !isMutedRef.current) {
-            const rem = dur - cur;
-            if (rem <= cfDur && rem > 0.25) {
-              const targetMax = Math.round(volumeRef.current * 100);
-              const faded = Math.max(2, Math.round(targetMax * (rem / cfDur)));
-              try { ytPlayerRef.current.setVolume(faded); } catch (_) {}
-            }
+          if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && Number.isFinite(dur) && dur > 0 && Number.isFinite(cur)) {
+            navigator.mediaSession.setPositionState({
+              duration: dur,
+              playbackRate: ytPlayerRef.current.getPlaybackRate?.() || 1,
+              position: Math.min(Math.max(0, cur), dur)
+            });
           }
         } catch (_) {}
+        return;
       }
+      try {
+        const cur = ytPlayerRef.current.getCurrentTime?.();
+        const dur = ytPlayerRef.current.getDuration?.();
+        if (Number.isFinite(cur) && cur >= 0) setCurrentTime(cur);
+        if (Number.isFinite(dur) && dur > 0) setDuration(dur);
+
+        tick = (tick + 1) % 8;
+        if (tick === 0 && 'mediaSession' in navigator && navigator.mediaSession.setPositionState && Number.isFinite(dur) && dur > 0 && Number.isFinite(cur)) {
+          try {
+            navigator.mediaSession.setPositionState({
+              duration: dur,
+              playbackRate: ytPlayerRef.current.getPlaybackRate?.() || 1,
+              position: Math.min(Math.max(0, cur), dur)
+            });
+          } catch (_) {}
+        }
+
+        // SimpMusic-style Fade Out before track ends when crossfadeDuration > 0
+        const cfDur = crossfadeDurationRef.current;
+        if (cfDur > 0 && dur > cfDur + 2 && !isMutedRef.current) {
+          const rem = dur - cur;
+          if (rem <= cfDur && rem > 0.25) {
+            const targetMax = Math.round(volumeRef.current * 100);
+            const faded = Math.max(2, Math.round(targetMax * (rem / cfDur)));
+            try { ytPlayerRef.current.setVolume(faded); } catch (_) {}
+          }
+        }
+      } catch (_) {}
     }, 250);
     return () => clearInterval(id);
   }, [isPlaying]);
@@ -575,6 +598,9 @@ export function useAudioEngine(initialTracks = []) {
                     }
                   } catch (_) {}
                   if ('mediaSession' in navigator) {
+                    if (currentTrackRef.current) {
+                      syncMediaSessionMetadataRef.current?.(currentTrackRef.current);
+                    }
                     try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
                   }
                   if (currentTrackRef.current?.id) {
@@ -1156,7 +1182,9 @@ export function useAudioEngine(initialTracks = []) {
   // Play Specific Track (handles numeric index, track list array, or null)
   const playTrack = useCallback((track, indexOrList = null, options = {}) => {
     if (!track) return;
+    currentTrackRef.current = track;
     setActiveTrackState(track);
+    syncMediaSessionMetadataRef.current?.(track);
     let targetIndex = null;
 
     if (Array.isArray(indexOrList) && indexOrList.length > 0) {
@@ -1207,13 +1235,6 @@ export function useAudioEngine(initialTracks = []) {
             .slice(0, 15)
             .map((t) => ({ ...t, isAutoRadio: true }));
           setQueue(tagged);
-
-          // Pre-warm #1 next track immediately for 0ms screen-off transition delay
-          const firstNext = tagged[0];
-          if (firstNext?.id && !prewarmedIdsRef.current.has(firstNext.id)) {
-            prewarmedIdsRef.current.add(firstNext.id);
-            warmTrack(firstNext.id, firstNext.title, firstNext.artist);
-          }
         })
         .catch(() => {});
     }
@@ -1672,8 +1693,7 @@ export function useAudioEngine(initialTracks = []) {
 
     const handleTimeUpdate = () => {
       const nowMs = Date.now();
-      const throttleMs = document.hidden ? 5000 : 250;
-      if (nowMs - lastBgTimeUpdateRef.current >= throttleMs) {
+      if (!document.hidden && nowMs - lastBgTimeUpdateRef.current >= 250) {
         lastBgTimeUpdateRef.current = nowMs;
         setCurrentTime(audio.currentTime);
         if (audio.duration && Number.isFinite(audio.duration) && audio.duration > 0) {
@@ -1739,23 +1759,11 @@ export function useAudioEngine(initialTracks = []) {
         setQueue((prev) => reRankQueue(prev, currentTrack));
       }
 
-      if (effDur > 0 && audio.currentTime / effDur >= 0.3) {
+      if (effDur > 0 && audio.currentTime / effDur >= 0.65) {
         const nextCandidate = (queue.length > 0 ? queue[0] : tracks[(currentTrackIndex + 1) % tracks.length]);
         if (nextCandidate?.id && !prewarmedIdsRef.current.has(nextCandidate.id)) {
           prewarmedIdsRef.current.add(nextCandidate.id);
           warmTrack(nextCandidate.id, nextCandidate.title, nextCandidate.artist);
-          // Pre-buffer first ~15-20s (256KB) into browser cache when stream URL is CORS-safe
-          const preUrl = nextCandidate.audioUrl;
-          if (preUrl && preUrl.includes('/api/stream/')) {
-            fetch(preUrl, { headers: { Range: 'bytes=0-262143' }, signal: AbortSignal.timeout(4000) }).catch(() => {});
-          }
-        }
-        if (audio.currentTime / effDur >= 0.65 && queue.length > 1) {
-          const secondCandidate = queue[1];
-          if (secondCandidate?.id && !prewarmedIdsRef.current.has(secondCandidate.id)) {
-            prewarmedIdsRef.current.add(secondCandidate.id);
-            warmTrack(secondCandidate.id, secondCandidate.title, secondCandidate.artist);
-          }
         }
       }
 
@@ -1836,11 +1844,12 @@ export function useAudioEngine(initialTracks = []) {
       setIsPlaying(true);
       consecutiveErrorsRef.current = 0;
       clearStallRecovery();
-      if (currentTrack?.id) {
-        saveImmediateHistory(currentTrack);
+      const activeTrack = currentTrackRef.current || currentTrack;
+      if (activeTrack?.id) {
+        saveImmediateHistory(activeTrack);
       }
-      if ('mediaSession' in navigator && currentTrack) {
-        syncMediaSessionMetadata(currentTrack);
+      if ('mediaSession' in navigator && activeTrack) {
+        syncMediaSessionMetadata(activeTrack);
         try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
       }
     };
@@ -1994,17 +2003,6 @@ export function useAudioEngine(initialTracks = []) {
     };
   }, [handleTrackEnded, currentTrack, currentTrackIndex, isPlaying, queue, tracks, showToast]);
 
-  // Pre-warm next queued track as soon as queue gets an item
-  useEffect(() => {
-    if (queue.length > 0) {
-      const nextQ = queue[0];
-      if (nextQ?.id && !prewarmedIdsRef.current.has(nextQ.id)) {
-        prewarmedIdsRef.current.add(nextQ.id);
-        warmTrack(nextQ.id, nextQ.title, nextQ.artist);
-      }
-    }
-  }, [queue]);
-
   // Synchronize playbackRate across HTML5 <audio> and YouTube IFrame
   useEffect(() => {
     const finalRate = isSlowedReverb ? 0.85 * playbackSpeed : playbackSpeed;
@@ -2028,7 +2026,7 @@ export function useAudioEngine(initialTracks = []) {
   const saveSessionSnapshot = useCallback((timeOverride = null) => {
     if (!currentTrack?.id || String(currentTrack.id).startsWith('local-')) return;
     try {
-      const pos = typeof timeOverride === 'number' ? timeOverride : (audioRef.current?.currentTime ?? currentTime ?? 0);
+      const pos = typeof timeOverride === 'number' ? timeOverride : (audioRef.current?.currentTime ?? currentTimeRef.current ?? 0);
       localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
         track: currentTrack,
         queue: queue.slice(0, 12),
@@ -2036,7 +2034,7 @@ export function useAudioEngine(initialTracks = []) {
         savedAt: Date.now()
       }));
     } catch (_) {}
-  }, [currentTrack, queue, currentTime]);
+  }, [currentTrack, queue]);
 
   useEffect(() => {
     if (!isPlaying || !currentTrack?.id) return;
@@ -2152,32 +2150,6 @@ export function useAudioEngine(initialTracks = []) {
       masterGainRef.current.gain.setTargetAtTime(targetVol, audioCtxRef.current.currentTime, 0.02);
     }
   }, [volume, isMuted]);
-
-  // YouTube IFrame progress ticker (500ms foreground, 5s background)
-  useEffect(() => {
-    if (!isPlaying || activeEngineModeRef.current !== 'youtube') return;
-    let lastBgTick = 0;
-    const timer = setInterval(() => {
-      if (activeEngineModeRef.current !== 'youtube' || !ytPlayerRef.current) return;
-      const nowMs = Date.now();
-      if (document.hidden && nowMs - lastBgTick < 5000) return;
-      lastBgTick = nowMs;
-      try {
-        const cur = ytPlayerRef.current.getCurrentTime?.() || 0;
-        const dur = ytPlayerRef.current.getDuration?.() || 0;
-        setCurrentTime(cur);
-        if (dur > 0 && Number.isFinite(dur)) setDuration(dur);
-        if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && dur > 0) {
-          navigator.mediaSession.setPositionState({
-            duration: dur,
-            playbackRate: ytPlayerRef.current.getPlaybackRate?.() || 1,
-            position: Math.min(Math.max(0, cur), dur)
-          });
-        }
-      } catch (_) {}
-    }, 500);
-    return () => clearInterval(timer);
-  }, [isPlaying, currentTrack?.id]);
 
   // Play / Pause Toggle
   const togglePlay = useCallback(() => {
@@ -2372,9 +2344,16 @@ export function useAudioEngine(initialTracks = []) {
   // Stable helper to register Lock-Screen & Notification MediaMetadata with absolute HTTPS URLs (Android WebAPK/PWA safe)
   const syncMediaSessionMetadata = useCallback((track) => {
     if (typeof window === 'undefined' || !('mediaSession' in navigator) || !track) return;
+    if (currentTrackRef.current?.id && track.id && currentTrackRef.current.id !== track.id) return;
+
+    const seq = ++mediaSessionSeqRef.current;
     const origin = window.location.origin;
     const absLogo = `${origin}/logo.png`;
+    const title = track.title || 'Masakali';
+    const artist = track.artist || 'Free Your Music';
+    const album = track.album || 'Masakali';
     const artwork = [];
+    let primaryCoverUrl = null;
 
     if (track.cover && !track.cover.startsWith('data:') && track.cover !== '/logo.png') {
       let absCover = (track.cover.startsWith('http')
@@ -2385,6 +2364,7 @@ export function useAudioEngine(initialTracks = []) {
       absCover = absCover
         .replace(/_(50x50|150x150)\.(jpg|jpeg|png|webp)$/i, '_500x500.$2')
         .replace(/=w\d+-h\d+[^&]*/i, '=w544-h544-l90-rj');
+      primaryCoverUrl = absCover;
       const mimeType = /\.png(\?|$)/i.test(absCover)
         ? 'image/png'
         : /\.webp(\?|$)/i.test(absCover)
@@ -2397,27 +2377,37 @@ export function useAudioEngine(initialTracks = []) {
         { src: absCover, sizes: '512x512', type: mimeType }
       );
     }
+    const ytFallbackArtwork = [];
     if (track.id && /^[a-zA-Z0-9_-]{11}$/.test(track.id)) {
       const hq = `https://i.ytimg.com/vi/${track.id}/hqdefault.jpg`;
       const mq = `https://i.ytimg.com/vi/${track.id}/mqdefault.jpg`;
+      ytFallbackArtwork.push(
+        { src: hq, sizes: '480x360', type: 'image/jpeg' },
+        { src: mq, sizes: '320x180', type: 'image/jpeg' }
+      );
       if (!artwork.some((a) => a.src === hq)) {
         artwork.push({ src: hq, sizes: '480x360', type: 'image/jpeg' });
       }
       artwork.push({ src: mq, sizes: '320x180', type: 'image/jpeg' });
     }
+    const logoFallbackArtwork = [
+      { src: absLogo, sizes: '96x96', type: 'image/png' },
+      { src: absLogo, sizes: '192x192', type: 'image/png' },
+      { src: absLogo, sizes: '512x512', type: 'image/png' }
+    ];
     if (artwork.length === 0) {
-      artwork.push(
-        { src: absLogo, sizes: '96x96', type: 'image/png' },
-        { src: absLogo, sizes: '192x192', type: 'image/png' },
-        { src: absLogo, sizes: '512x512', type: 'image/png' }
-      );
+      artwork.push(...logoFallbackArtwork);
+    }
+
+    if (typeof document !== 'undefined' && isPlayingRef.current && track.title) {
+      document.title = `${title} • ${artist} — Masakali`;
     }
 
     try {
       navigator.mediaSession.metadata = new window.MediaMetadata({
-        title: track.title || 'Masakali',
-        artist: track.artist || 'Free Your Music',
-        album: track.album || 'Masakali',
+        title,
+        artist,
+        album,
         artwork
       });
       if (navigator.mediaSession.setPositionState) {
@@ -2429,7 +2419,47 @@ export function useAudioEngine(initialTracks = []) {
         });
       }
     } catch (_) {}
+
+    // Verify primary cover loads once per URL (cached in verifiedCoverCacheRef to avoid repeat image downloads)
+    if (primaryCoverUrl && typeof window.Image === 'function') {
+      const coverCache = verifiedCoverCacheRef.current;
+      const cachedOk = coverCache.get(primaryCoverUrl);
+      if (cachedOk === false) {
+        const safeArtwork = ytFallbackArtwork.length > 0 ? ytFallbackArtwork : logoFallbackArtwork;
+        try {
+          navigator.mediaSession.metadata = new window.MediaMetadata({
+            title,
+            artist,
+            album,
+            artwork: safeArtwork
+          });
+        } catch (_) {}
+      } else if (cachedOk === undefined) {
+        const probe = new window.Image();
+        probe.referrerPolicy = 'no-referrer';
+        probe.onload = () => {
+          if (coverCache.size >= 100) coverCache.delete(coverCache.keys().next().value);
+          coverCache.set(primaryCoverUrl, true);
+        };
+        probe.onerror = () => {
+          if (coverCache.size >= 100) coverCache.delete(coverCache.keys().next().value);
+          coverCache.set(primaryCoverUrl, false);
+          if (mediaSessionSeqRef.current !== seq || currentTrackRef.current?.id !== track.id) return;
+          const safeArtwork = ytFallbackArtwork.length > 0 ? ytFallbackArtwork : logoFallbackArtwork;
+          try {
+            navigator.mediaSession.metadata = new window.MediaMetadata({
+              title,
+              artist,
+              album,
+              artwork: safeArtwork
+            });
+          } catch (_) {}
+        };
+        probe.src = primaryCoverUrl;
+      }
+    }
   }, []);
+  syncMediaSessionMetadataRef.current = syncMediaSessionMetadata;
 
   // Full Lock-Screen & Notification Media Session Controls (navigator.mediaSession)
   useEffect(() => {
