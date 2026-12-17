@@ -22,14 +22,14 @@ const MAX_PLAYED_HISTORY = 40;
 const JUNK_CLIP_REGEX = /\b(1\s*min(?:ute)?|insta\s*viral|viral\s*mix|trending\s*version|whatsapp\s*status|status\s*video|ringtone|short\s*version|30\s*sec(?:ond)?s?|mashup|tiktok\s*version|reels?\s*audio)\b/i;
 
 const TAG_PATTERNS = {
-  romantic: /\b(romantic|love|ishq|pyar|mohabbat|dil|jaan|valentine|melody|raataan|kesariya|tum hi ho)\b/i,
+  romantic: /\b(romantic|love|ishq|pyar|mohabbat|dil|jaan|valentine|melody|raataan|kesariya|tum hi ho|samjhawan|hawayein|gerua|shayad|channa mereya|tera ban jaunga|arijit|shreya ghoshal|atif aslam|pritam|mithoon|rahat fateh|armaan malik|jubin nautiyal|darshan raval|mohit chauhan|vishal mishra)\b/i,
   lofi: /\b(lo-?fi|slowed|reverb|chill|ambient|night drive|study|sleep)\b/i,
   party: /\b(party|club|bass|dj|remix|dance|edm|trap|bhangra|workout|hype|phonk)\b/i,
-  sad: /\b(sad|dard|tanhai|heartbreak|broken|judai|bewafa|cry|alone|emotional)\b/i,
+  sad: /\b(sad|dard|tanhai|heartbreak|broken|judai|bewafa|cry|alone|emotional|tadap|hamari adhuri|agar tum saath)\b/i,
   acoustic: /\b(acoustic|unplugged|mtv|coke studio|guitar|piano|live|sufi)\b/i,
   '90s': /\b(90s|80s|retro|old hindi|evergreen|kumar sanu|udit narayan|alka yagnik|kishore kumar|lata mangeshkar|mohammed rafi|jagjit singh|sonu nigam)\b/i,
   punjabi: /\b(punjabi|karan aujla|aujla|diljit dosanjh|sidhu moose|moosewala|ap dhillon|shubh|guru randhawa|hardy sandhu|harrdy sandhu|b praak|jaani|parmish|gippy|babbu maan|talwiinder|sukha|cheema|ikky|arjan dhillon|garry sandhu|ammy virk|jass manak|satinder sartaj)\b/i,
-  hiphop: /\b(hip hop|hip-hop|rap|rapper|badshah|honey singh|raftaar|divine|krsna|emiway|mc stan|paradox|drake|eminem|desi hip hop)\b/i,
+  hiphop: /\b(hip hop|hip-hop|rap|rapper|badshah|honey singh|raftaar|divine|krsna|emiway|mc stan|paradox|drake|eminem|desi hip hop|trap|phonk)\b/i,
   bhakti: /\b(bhajan|aarti|chalisa|mantra|stotra|bhakti|hanuman|shiva|krishna|ram|ganesh|durga|kirtan|devotional)\b/i
 };
 
@@ -151,17 +151,38 @@ export function isJunkOrShortCandidate(track) {
   return false;
 }
 
-function isSceneCompatible(seedScene, candScene, candTrack) {
-  const text = `${candTrack.title || ''} ${candTrack.artist || ''}`.toLowerCase();
+function isSceneCompatible(seedScene, candScene, candTrack, seedTags = null, candTags = null) {
+  const text = `${candTrack.title || ''} ${candTrack.artist || ''} ${candTrack.genre || ''}`.toLowerCase();
+
+  // Strict language/regional isolation
   if (seedScene === 'punjabi') {
     if (HINDI_ROMANTIC_REJECTION.test(text)) return false;
-    return candScene === 'punjabi' || candScene === 'hindi';
+    if (candScene !== 'punjabi' && candScene !== 'hindi') return false;
+  } else if (seedScene === 'bhojpuri') {
+    if (candScene !== 'bhojpuri' && candScene !== 'hindi') return false;
+  } else if (seedScene === 'english') {
+    if (candScene !== 'english') return false;
+  } else if (seedScene === 'devotional') {
+    if (candScene !== 'devotional') return false;
+  } else if (seedScene === 'retro_90s') {
+    if (candScene !== 'retro_90s' && candScene !== 'hindi') return false;
+  } else if (seedScene === 'hindi') {
+    if (candScene !== 'hindi' && candScene !== 'retro_90s') return false;
   }
-  if (seedScene === 'bhojpuri') return candScene === 'bhojpuri' || candScene === 'hindi';
-  if (seedScene === 'english') return candScene === 'english' || candScene === 'hindi';
-  if (seedScene === 'devotional') return candScene === 'devotional';
-  if (seedScene === 'retro_90s') return candScene === 'retro_90s' || candScene === 'hindi';
-  return candScene !== 'bhojpuri' && candScene !== 'devotional';
+
+  // Strict genre/vibe compatibility: never jump from romantic/sad/acoustic/90s into rap/hip-hop/EDM party
+  if (seedTags && candTags) {
+    const seedIsRap = seedTags.has('hiphop');
+    const candIsRap = candTags.includes('hiphop');
+    const seedIsSoft = seedTags.has('romantic') || seedTags.has('sad') || seedTags.has('acoustic') || seedTags.has('90s');
+    const candIsParty = candTags.includes('party');
+
+    if (seedIsSoft && !seedIsRap && candIsRap) return false;
+    if (seedIsSoft && !seedTags.has('party') && candIsParty) return false;
+    if (seedIsRap && !seedIsSoft && (candTags.includes('bhakti') || (candTags.includes('romantic') && !candIsRap))) return false;
+  }
+
+  return true;
 }
 
 /**
@@ -271,14 +292,13 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
     const candCoreTitle = normalizeSongCoreTitle(cand.title);
     if (hasCoreTitleMatch(candCoreTitle, seenCoreTitles)) continue;
 
+    const candArtists = extractArtists(cand.artist);
+    const candTags = extractTrackTags(cand);
     const candScene = detectLanguageScene(cand);
-    if (seedTrack && !isSceneCompatible(seedScene, candScene, cand)) continue;
+    if (seedTrack && !isSceneCompatible(seedScene, candScene, cand, seedTags, candTags)) continue;
 
     seenIds.add(cand.id);
     if (candCoreTitle) seenCoreTitles.push(candCoreTitle);
-
-    const candArtists = extractArtists(cand.artist);
-    const candTags = extractTrackTags(cand);
 
     // 1. 40% Co-occurrence / Native Related Tracks (YT UpNext / Saavn Suggestions / Same Album)
     let relatedScore = 0;
@@ -372,8 +392,10 @@ export function reRankQueue(queueTracks = [], seedTrack = null, skipContext = nu
   const session = safeLoadSession();
   const skipSet = new Set([...session.skippedSongs, ...getSkippedCooldownIds()]);
 
-  const filtered = queueTracks.filter((t) => {
-    if (!t?.id || skipSet.has(t.id) || isTrackInSkipCooldown(t.id)) return false;
+  // Preserve manually queued tracks in their exact user-chosen order and priority
+  const manualItems = queueTracks.filter((t) => t?.id && t.isManualQueue);
+  const autoItems = queueTracks.filter((t) => {
+    if (!t?.id || t.isManualQueue || skipSet.has(t.id) || isTrackInSkipCooldown(t.id)) return false;
     if (skipContext?.earlySkip) {
       const pArtist = extractArtists(t.artist)[0] || '';
       if (skipContext.primaryArtist && pArtist && pArtist === skipContext.primaryArtist) {
@@ -389,9 +411,9 @@ export function reRankQueue(queueTracks = [], seedTrack = null, skipContext = nu
     return true;
   });
 
-  if (filtered.length <= 1) return filtered;
-  const reranked = scoreAndRankCandidates(filtered, seedTrack, [], filtered.length);
-  return reranked.length > 0 ? reranked : filtered;
+  if (autoItems.length <= 1) return [...manualItems, ...autoItems];
+  const rerankedAuto = scoreAndRankCandidates(autoItems, seedTrack, [], autoItems.length);
+  return [...manualItems, ...(rerankedAuto.length > 0 ? rerankedAuto : autoItems)];
 }
 
 /**

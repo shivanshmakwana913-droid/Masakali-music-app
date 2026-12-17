@@ -1038,14 +1038,16 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [isKaraokeMode, showToast]);
 
-  // Queue Operations
+  // Queue Operations (manually queued songs retain exact order & priority)
   const addToQueue = useCallback((track) => {
-    setQueue((prev) => [...prev, track]);
+    if (!track?.id) return;
+    setQueue((prev) => [...prev, { ...track, isManualQueue: true, isAutoRadio: false }]);
     showToast(`Added "${track.title}" to Queue`);
   }, [showToast]);
 
   const playNextInQueue = useCallback((track) => {
-    setQueue((prev) => [track, ...prev]);
+    if (!track?.id) return;
+    setQueue((prev) => [{ ...track, isManualQueue: true, isAutoRadio: false }, ...prev]);
     showToast(`"${track.title}" will play next`);
   }, [showToast]);
 

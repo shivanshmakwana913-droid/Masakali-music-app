@@ -402,10 +402,23 @@ export async function getYouTubeUpNext(videoId, title = '', artist = '', exclude
     } catch (_) {}
   }
 
-  // Fallback to artist/vibe YouTube search if Watch-Next mirrors returned empty
-  if (related.length < 6) {
+  // Vibe-aware fallback/enrichment search so Up Next always has same-genre, same-language tracks
+  if (related.length < 10) {
     const primaryArtist = String(artist || '').split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
-    const fallbackQuery = primaryArtist ? `${primaryArtist} hit songs` : `${title} similar songs`;
+    const seedText = `${title} ${artist}`.toLowerCase();
+    let vibeSuffix = 'songs';
+    if (/\b(rap|hip.?hop|badshah|honey singh|raftaar|divine|krsna|emiway|mc stan|paradox|drake|eminem)\b/i.test(seedText)) {
+      vibeSuffix = 'rap hip hop songs';
+    } else if (/\b(punjabi|karan aujla|diljit|moosewala|ap dhillon|shubh|b praak|guru randhawa|harrdy sandhu)\b/i.test(seedText)) {
+      vibeSuffix = 'punjabi hit songs';
+    } else if (/\b(sad|dard|tanhai|heartbreak|judai|bewafa|channa mereya|agar tum saath)\b/i.test(seedText)) {
+      vibeSuffix = 'sad romantic hindi songs';
+    } else if (/\b(taylor swift|weeknd|ed sheeran|justin bieber|dua lipa|billie eilish|ariana grande|coldplay|bruno mars|charlie puth|post malone)\b/i.test(seedText)) {
+      vibeSuffix = 'english pop songs';
+    } else if (/\b(samjhawan|arijit|shreya|atif|pritam|mithoon|rahat|armaan|jubin|darshan|mohit chauhan|sonu nigam|tum hi ho|kesariya|romantic|ishq|pyar)\b/i.test(seedText)) {
+      vibeSuffix = 'romantic bollywood hindi songs';
+    }
+    const fallbackQuery = primaryArtist ? `${primaryArtist} ${vibeSuffix}` : `${title} ${vibeSuffix}`;
     const extra = await searchYouTubeDirect(fallbackQuery, 20).catch(() => []);
     related = [...related, ...extra];
   }
