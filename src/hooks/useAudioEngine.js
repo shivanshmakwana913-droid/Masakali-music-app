@@ -2377,10 +2377,14 @@ export function useAudioEngine(initialTracks = []) {
     const artwork = [];
 
     if (track.cover && !track.cover.startsWith('data:') && track.cover !== '/logo.png') {
-      const absCover = (track.cover.startsWith('http')
+      let absCover = (track.cover.startsWith('http')
         ? track.cover
         : `${origin}${track.cover.startsWith('/') ? '' : '/'}${track.cover}`
       ).replace(/^http:\/\//i, 'https://');
+      // Upgrade low-resolution JioSaavn (_50x50/_150x150) & Google CDN thumbnails to crisp 500px+ square art
+      absCover = absCover
+        .replace(/_(50x50|150x150)\.(jpg|jpeg|png|webp)$/i, '_500x500.$2')
+        .replace(/=w\d+-h\d+[^&]*/i, '=w544-h544-l90-rj');
       const mimeType = /\.png(\?|$)/i.test(absCover)
         ? 'image/png'
         : /\.webp(\?|$)/i.test(absCover)
@@ -2401,11 +2405,13 @@ export function useAudioEngine(initialTracks = []) {
       }
       artwork.push({ src: mq, sizes: '320x180', type: 'image/jpeg' });
     }
-    artwork.push(
-      { src: absLogo, sizes: '96x96', type: 'image/png' },
-      { src: absLogo, sizes: '192x192', type: 'image/png' },
-      { src: absLogo, sizes: '512x512', type: 'image/png' }
-    );
+    if (artwork.length === 0) {
+      artwork.push(
+        { src: absLogo, sizes: '96x96', type: 'image/png' },
+        { src: absLogo, sizes: '192x192', type: 'image/png' },
+        { src: absLogo, sizes: '512x512', type: 'image/png' }
+      );
+    }
 
     try {
       navigator.mediaSession.metadata = new window.MediaMetadata({
@@ -2414,6 +2420,14 @@ export function useAudioEngine(initialTracks = []) {
         album: track.album || 'Masakali',
         artwork
       });
+      if (navigator.mediaSession.setPositionState) {
+        const initDur = Number.isFinite(Number(track.duration)) && Number(track.duration) > 0 ? Number(track.duration) : 180;
+        navigator.mediaSession.setPositionState({
+          duration: initDur,
+          playbackRate: 1,
+          position: 0
+        });
+      }
     } catch (_) {}
   }, []);
 
