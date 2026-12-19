@@ -356,7 +356,7 @@ export default function FullScreenPlayer({
           <p className={`text-xs font-semibold truncate max-w-[180px] sm:max-w-xs ${
             isDark ? 'text-white/90' : 'text-zinc-800'
           }`}>
-            {currentTrack.album || currentTrack.artist}
+            {currentTrack.title || currentTrack.artist}
           </p>
         </div>
 
