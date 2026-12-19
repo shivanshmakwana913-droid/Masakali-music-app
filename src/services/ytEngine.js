@@ -14,9 +14,39 @@ const INVIDIOUS_MIRRORS = [
 ];
 
 const JIOSAAVN_MIRRORS = [
-  'https://jiosaavn-api-privatecvc2.vercel.app',
-  'https://saavn.dev/api'
+  'https://saavn.dev/api',
+  'https://jiosaavn-api-privatecvc2.vercel.app'
 ];
+
+const MIRROR_COOLDOWN_MS = 120_000;
+const mirrorCooldowns = new Map();
+const trackMetaCache = new Map();
+
+function getActiveMirrors(mirrors) {
+  const now = Date.now();
+  const healthy = mirrors.filter((m) => (mirrorCooldowns.get(m) || 0) <= now);
+  return healthy.length > 0 ? healthy : mirrors;
+}
+
+function markMirrorFailed(mirror) {
+  mirrorCooldowns.set(mirror, Date.now() + MIRROR_COOLDOWN_MS);
+}
+
+export function registerTrackMeta(track) {
+  if (!track?.id || !track?.title) return;
+  if (trackMetaCache.size >= 300) {
+    trackMetaCache.delete(trackMetaCache.keys().next().value);
+  }
+  trackMetaCache.set(track.id, {
+    id: track.id,
+    title: track.title,
+    artist: track.artist || ''
+  });
+}
+
+export function getTrackMeta(id) {
+  return id ? trackMetaCache.get(id) || null : null;
+}
 
 export function isValidYouTubeId(id) {
   return typeof id === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(id);
@@ -213,48 +243,119 @@ export function fetchYouTubeAutocomplete(query) {
 
 async function racePipedSearch(query) {
   return Promise.any(
-    PIPED_MIRRORS.map(async (mirror) => {
-      const res = await fetch(`${mirror}/search?q=${encodeURIComponent(query)}&filter=music_songs`, {
-        signal: AbortSignal.timeout(3000)
-      });
-      if (!res.ok) throw new Error(`Piped ${res.status}`);
-      const data = await res.json();
-      const items = (data?.items || []).map(normalizePipedItem).filter(Boolean);
-      if (items.length === 0) throw new Error('Empty Piped');
-      return items;
+    getActiveMirrors(PIPED_MIRRORS).map(async (mirror) => {
+      try {
+        const res = await fetch(`${mirror}/search?q=${encodeURIComponent(query)}&filter=music_songs`, {
+          signal: AbortSignal.timeout(2000)
+        });
+        if (!res.ok) throw new Error(`Piped ${res.status}`);
+        const data = await res.json();
+        const items = (data?.items || []).map(normalizePipedItem).filter(Boolean);
+        if (items.length === 0) throw new Error('Empty Piped');
+        return items;
+      } catch (err) {
+        markMirrorFailed(mirror);
+        throw err;
+      }
     })
   );
 }
 
 async function raceInvidiousSearch(query) {
   return Promise.any(
-    INVIDIOUS_MIRRORS.map(async (mirror) => {
-      const res = await fetch(`${mirror}/api/v1/search?q=${encodeURIComponent(query)}&type=video`, {
-        signal: AbortSignal.timeout(3000)
-      });
-      if (!res.ok) throw new Error(`Invidious ${res.status}`);
-      const data = await res.json();
-      const items = (Array.isArray(data) ? data : []).map(normalizeInvidiousItem).filter(Boolean);
-      if (items.length === 0) throw new Error('Empty Invidious');
-      return items;
+    getActiveMirrors(INVIDIOUS_MIRRORS).map(async (mirror) => {
+      try {
+        const res = await fetch(`${mirror}/api/v1/search?q=${encodeURIComponent(query)}&type=video`, {
+          signal: AbortSignal.timeout(2000)
+        });
+        if (!res.ok) throw new Error(`Invidious ${res.status}`);
+        const data = await res.json();
+        const items = (Array.isArray(data) ? data : []).map(normalizeInvidiousItem).filter(Boolean);
+        if (items.length === 0) throw new Error('Empty Invidious');
+        return items;
+      } catch (err) {
+        markMirrorFailed(mirror);
+        throw err;
+      }
     })
   );
 }
 
 async function raceSaavnSearch(query, limit = 25) {
   return Promise.any(
-    JIOSAAVN_MIRRORS.map(async (mirror) => {
-      const res = await fetch(`${mirror}/search/songs?query=${encodeURIComponent(query)}&limit=${limit}`, {
-        signal: AbortSignal.timeout(3500)
-      });
-      if (!res.ok) throw new Error(`Saavn ${res.status}`);
-      const data = await res.json();
-      const raw = data?.data?.results || data?.results || [];
-      const items = raw.map(normalizeSaavnItem).filter(Boolean);
-      if (items.length === 0) throw new Error('Empty Saavn');
-      return items;
+    getActiveMirrors(JIOSAAVN_MIRRORS).map(async (mirror) => {
+      try {
+        const res = await fetch(`${mirror}/search/songs?query=${encodeURIComponent(query)}&limit=${limit}`, {
+          signal: AbortSignal.timeout(2500)
+        });
+        if (!res.ok) throw new Error(`Saavn ${res.status}`);
+        const data = await res.json();
+        const raw = data?.data?.results || data?.results || [];
+        const items = raw.map(normalizeSaavnItem).filter(Boolean);
+        if (items.length === 0) throw new Error('Empty Saavn');
+        return items;
+      } catch (err) {
+        markMirrorFailed(mirror);
+        throw err;
+      }
     })
   );
+}
+
+/**
+ * Direct HTML5 audio stream extraction for a YouTube videoId via Piped / Invidious
+ * Enables background & screen-off playback even for YouTube-only tracks.
+ */
+export async function fetchYouTubeAudioStream(videoId) {
+  if (!isValidYouTubeId(videoId)) return null;
+  try {
+    return await Promise.any([
+      ...getActiveMirrors(PIPED_MIRRORS).map(async (mirror) => {
+        try {
+          const res = await fetch(`${mirror}/streams/${videoId}`, { signal: AbortSignal.timeout(2200) });
+          if (!res.ok) throw new Error(`Piped stream ${res.status}`);
+          const data = await res.json();
+          const streams = Array.isArray(data?.audioStreams) ? data.audioStreams : [];
+          const sorted = [...streams]
+            .filter((s) => s?.url && !s.videoOnly)
+            .sort((a, b) => {
+              const aMp4 = /mp4|m4a/i.test(a.mimeType || a.format || '') ? 1 : 0;
+              const bMp4 = /mp4|m4a/i.test(b.mimeType || b.format || '') ? 1 : 0;
+              if (aMp4 !== bMp4) return bMp4 - aMp4;
+              return (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0);
+            });
+          if (!sorted[0]?.url) throw new Error('No Piped audio stream');
+          return sorted[0].url;
+        } catch (err) {
+          markMirrorFailed(mirror);
+          throw err;
+        }
+      }),
+      ...getActiveMirrors(INVIDIOUS_MIRRORS).map(async (mirror) => {
+        try {
+          const res = await fetch(`${mirror}/api/v1/videos/${videoId}`, { signal: AbortSignal.timeout(2200) });
+          if (!res.ok) throw new Error(`Invidious video ${res.status}`);
+          const data = await res.json();
+          const formats = Array.isArray(data?.adaptiveFormats) ? data.adaptiveFormats : [];
+          const audioOnly = formats
+            .filter((f) => f?.url && /^audio\//i.test(f.type || ''))
+            .sort((a, b) => {
+              const aMp4 = /mp4|m4a/i.test(a.type || '') ? 1 : 0;
+              const bMp4 = /mp4|m4a/i.test(b.type || '') ? 1 : 0;
+              if (aMp4 !== bMp4) return bMp4 - aMp4;
+              return (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0);
+            });
+          if (!audioOnly[0]?.url) throw new Error('No Invidious audio stream');
+          return audioOnly[0].url;
+        } catch (err) {
+          markMirrorFailed(mirror);
+          throw err;
+        }
+      })
+    ]);
+  } catch (_) {
+    return null;
+  }
 }
 
 /**
@@ -323,25 +424,50 @@ export async function searchYouTubeDirect(query, limit = 30) {
   const cleanQ = String(query || '').trim();
   if (!cleanQ) return [];
 
-  const [pipedRes, invRes, saavnRes] = await Promise.allSettled([
-    racePipedSearch(cleanQ),
-    raceInvidiousSearch(cleanQ),
-    raceSaavnSearch(cleanQ, Math.min(25, limit))
-  ]);
-
   const merged = [];
   const seenIds = new Set();
   const pushAll = (list) => {
     for (const item of list || []) {
       if (!item?.id || seenIds.has(item.id)) continue;
       seenIds.add(item.id);
+      registerTrackMeta(item);
       merged.push(item);
     }
   };
 
-  if (pipedRes.status === 'fulfilled') pushAll(pipedRes.value);
-  if (invRes.status === 'fulfilled') pushAll(invRes.value);
-  if (saavnRes.status === 'fulfilled') pushAll(saavnRes.value);
+  // Soft-race: as soon as the first fast provider returns results, wait at most 750ms
+  // for slower mirrors instead of blocking 3+ seconds on dead/rate-limited instances.
+  const tasks = [
+    raceSaavnSearch(cleanQ, Math.min(25, limit)).then((list) => { pushAll(list); return list; }),
+    racePipedSearch(cleanQ).then((list) => { pushAll(list); return list; }),
+    raceInvidiousSearch(cleanQ).then((list) => { pushAll(list); return list; })
+  ];
+
+  await new Promise((resolve) => {
+    let settledCount = 0;
+    let resolvedEarly = false;
+    let graceTimer = null;
+
+    const finish = () => {
+      if (resolvedEarly) return;
+      resolvedEarly = true;
+      if (graceTimer) clearTimeout(graceTimer);
+      resolve();
+    };
+
+    tasks.forEach((p) => {
+      p.then((list) => {
+        if (Array.isArray(list) && list.length > 0 && !graceTimer) {
+          graceTimer = setTimeout(finish, 750);
+        }
+      })
+        .catch(() => {})
+        .finally(() => {
+          settledCount += 1;
+          if (settledCount >= tasks.length) finish();
+        });
+    });
+  });
 
   // Audius fallback if all public mirrors were temporarily blocked
   if (merged.length === 0) {
@@ -401,21 +527,31 @@ export async function getYouTubeUpNext(videoId, title = '', artist = '', exclude
   if (ytId) {
     try {
       related = await Promise.any([
-        ...PIPED_MIRRORS.map(async (mirror) => {
-          const res = await fetch(`${mirror}/streams/${ytId}`, { signal: AbortSignal.timeout(3000) });
-          if (!res.ok) throw new Error('Piped streams err');
-          const data = await res.json();
-          const items = (data?.relatedStreams || []).map(normalizePipedItem).filter(Boolean);
-          if (items.length === 0) throw new Error('No relatedStreams');
-          return items.map((t) => ({ ...t, isNativeRelated: true }));
+        ...getActiveMirrors(PIPED_MIRRORS).map(async (mirror) => {
+          try {
+            const res = await fetch(`${mirror}/streams/${ytId}`, { signal: AbortSignal.timeout(2000) });
+            if (!res.ok) throw new Error('Piped streams err');
+            const data = await res.json();
+            const items = (data?.relatedStreams || []).map(normalizePipedItem).filter(Boolean);
+            if (items.length === 0) throw new Error('No relatedStreams');
+            return items.map((t) => ({ ...t, isNativeRelated: true }));
+          } catch (err) {
+            markMirrorFailed(mirror);
+            throw err;
+          }
         }),
-        ...INVIDIOUS_MIRRORS.map(async (mirror) => {
-          const res = await fetch(`${mirror}/api/v1/videos/${ytId}`, { signal: AbortSignal.timeout(3000) });
-          if (!res.ok) throw new Error('Invidious videos err');
-          const data = await res.json();
-          const items = (data?.recommendedVideos || []).map(normalizeInvidiousItem).filter(Boolean);
-          if (items.length === 0) throw new Error('No recommendedVideos');
-          return items.map((t) => ({ ...t, isNativeRelated: true }));
+        ...getActiveMirrors(INVIDIOUS_MIRRORS).map(async (mirror) => {
+          try {
+            const res = await fetch(`${mirror}/api/v1/videos/${ytId}`, { signal: AbortSignal.timeout(2000) });
+            if (!res.ok) throw new Error('Invidious videos err');
+            const data = await res.json();
+            const items = (data?.recommendedVideos || []).map(normalizeInvidiousItem).filter(Boolean);
+            if (items.length === 0) throw new Error('No recommendedVideos');
+            return items.map((t) => ({ ...t, isNativeRelated: true }));
+          } catch (err) {
+            markMirrorFailed(mirror);
+            throw err;
+          }
         })
       ]);
     } catch (_) {}
@@ -455,6 +591,7 @@ export async function getYouTubeUpNext(videoId, title = '', artist = '', exclude
     if (core && seenCores.has(core)) continue;
     seenIds.add(t.id);
     if (core) seenCores.add(core);
+    registerTrackMeta(t);
     cleanUpNext.push(t);
     if (cleanUpNext.length >= 18) break;
   }

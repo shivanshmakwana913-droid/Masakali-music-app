@@ -449,8 +449,13 @@ export function useAudioEngine(initialTracks = []) {
   const mediaSessionSeqRef = useRef(0);
   const syncMediaSessionMetadataRef = useRef(null);
   const verifiedCoverCacheRef = useRef(new Map());
+  const isPrimingSilentRef = useRef(false);
   const currentTimeRef = useRef(0);
   currentTimeRef.current = currentTime;
+
+  // 44-byte silent WAV used to synchronously unlock <audio> during a mobile user tap
+  // before async stream resolution finishes, preventing NotAllowedError & YouTube IFrame fallback.
+  const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -1294,19 +1299,31 @@ export function useAudioEngine(initialTracks = []) {
     const rawDirect = track.streamUrl || track.previewUrl || track.directAudioUrl || cachedDirect || (!isYouTubeId(track.id) ? track.audioUrl : null);
     const instantDirectUrl = isLocalBlob ? track.audioUrl : rawDirect;
 
-    // If this is a YouTube track without a direct HTML5 audio URL yet, resolve JioSaavn/Audius direct audio FIRST
+    // If this is a YouTube track without a direct HTML5 audio URL yet, resolve JioSaavn/Piped/Invidious/Audius direct audio FIRST
     // because HTML5 <audio> keeps playing in background & with screen OFF (YouTube IFrame pauses when screen turns off).
     if (!instantDirectUrl && isYouTubeId(track.id) && !isLocalBlob) {
+      userPausedRef.current = false;
       shouldAutoPlayRef.current = true;
       setIsPlaying(true);
       setIsBuffering(true);
       setCurrentTime(0);
 
+      // Synchronously unlock <audio> inside the tap gesture so async .play() succeeds on mobile Chrome/iOS
+      if (audioRef.current) {
+        try {
+          isPrimingSilentRef.current = true;
+          audioRef.current.removeAttribute('crossorigin');
+          audioRef.current.src = SILENT_WAV_DATA_URI;
+          audioRef.current.play().catch(() => {});
+        } catch (_) {}
+      }
+
       Promise.race([
         resolveClientBackupStream(track),
-        new Promise((resolve) => setTimeout(() => resolve(null), 2800))
+        new Promise((resolve) => setTimeout(() => resolve(null), 3200))
       ])
         .then((directUrl) => {
+          isPrimingSilentRef.current = false;
           if (currentTrackRef.current?.id !== track.id) return;
           if (directUrl && audioRef.current) {
             track.directAudioUrl = directUrl;
@@ -1336,12 +1353,15 @@ export function useAudioEngine(initialTracks = []) {
           }
         })
         .catch(() => {
+          isPrimingSilentRef.current = false;
           if (currentTrackRef.current?.id === track.id) {
             playWithYouTubeIframe(track.id, resumeSec);
           }
         });
       return;
     }
+
+    isPrimingSilentRef.current = false;
 
     // Secondary/Direct Engine: HTML5 <audio> for direct CDN streams (JioSaavn / Audius / local MP3)
     activeEngineModeRef.current = 'html5';
@@ -1692,6 +1712,7 @@ export function useAudioEngine(initialTracks = []) {
     audio.preload = 'auto';
 
     const handleTimeUpdate = () => {
+      if (isPrimingSilentRef.current || audio.src.startsWith('data:audio/wav')) return;
       const nowMs = Date.now();
       if (!document.hidden && nowMs - lastBgTimeUpdateRef.current >= 250) {
         lastBgTimeUpdateRef.current = nowMs;
@@ -1922,6 +1943,7 @@ export function useAudioEngine(initialTracks = []) {
     };
 
     const handleError = async () => {
+      if (isPrimingSilentRef.current || audio.src.startsWith('data:audio/wav')) return;
       setIsBuffering(false);
       const mediaErr = audioRef.current?.error;
       console.warn('Audio playback error encountered:', mediaErr?.code, mediaErr?.message);
@@ -1932,7 +1954,7 @@ export function useAudioEngine(initialTracks = []) {
         console.warn('CORS / crossOrigin restriction detected. Retrying without crossOrigin attribute...');
         audio.removeAttribute('crossorigin');
         audio.load();
-        if (isPlaying) {
+        if (shouldAutoPlayRef.current) {
           audio.play().catch((playErr) => console.warn('Retry without crossOrigin failed:', playErr.message));
         }
         return;
@@ -1976,11 +1998,16 @@ export function useAudioEngine(initialTracks = []) {
       showToast('Stream unavailable — tap Retry or pick another track');
     };
 
+    const handleEndedSafe = () => {
+      if (isPrimingSilentRef.current || audio.src.startsWith('data:audio/wav')) return;
+      handleTrackEnded();
+    };
+
     audio.addEventListener('timeupdate', handleTimeUpdate);
     audio.addEventListener('loadedmetadata', handleLoadedMetadata);
     audio.addEventListener('loadeddata', handleLoadedData);
     audio.addEventListener('durationchange', handleDurationChange);
-    audio.addEventListener('ended', handleTrackEnded);
+    audio.addEventListener('ended', handleEndedSafe);
     audio.addEventListener('error', handleError);
     audio.addEventListener('waiting', handleWaiting);
     audio.addEventListener('stalled', handleStalled);
@@ -1993,7 +2020,7 @@ export function useAudioEngine(initialTracks = []) {
       audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
       audio.removeEventListener('loadeddata', handleLoadedData);
       audio.removeEventListener('durationchange', handleDurationChange);
-      audio.removeEventListener('ended', handleTrackEnded);
+      audio.removeEventListener('ended', handleEndedSafe);
       audio.removeEventListener('error', handleError);
       audio.removeEventListener('waiting', handleWaiting);
       audio.removeEventListener('stalled', handleStalled);
@@ -2295,6 +2322,17 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [duration, currentTrack?.duration]);
 
+  // Pre-warm the next 2 tracks in queue so background auto-advance starts instantaneously in HTML5 <audio>
+  useEffect(() => {
+    if (!Array.isArray(queue) || queue.length === 0) return;
+    queue.slice(0, 2).forEach((t) => {
+      if (t?.id && !t.directAudioUrl && !t.streamUrl && !prewarmedIdsRef.current.has(t.id)) {
+        prewarmedIdsRef.current.add(t.id);
+        warmTrack(t.id, t.title, t.artist);
+      }
+    });
+  }, [queue, currentTrack?.id]);
+
   // Background Audio Stabilization (no aggressive AudioContext polling; sync time on foreground return)
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -2316,8 +2354,11 @@ export function useAudioEngine(initialTracks = []) {
         if (isWebAudioInitializedRef.current && audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
           audioCtxRef.current.resume().catch(() => {});
         }
-        if (audioRef.current && audioRef.current.paused) {
+        if (audioRef.current && audioRef.current.paused && !isPrimingSilentRef.current) {
           audioRef.current.play().catch(() => {});
+        }
+        if (document.hidden && 'mediaSession' in navigator) {
+          try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
         }
       }
     };
