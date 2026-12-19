@@ -23,9 +23,7 @@ export default function SettingsDrawer({
   onOpenTastePicker,
   roomCode = null,
   isInstalled = false,
-  showToast,
-  crossfadeDuration = 0,
-  setCrossfadeDuration
+  showToast
 }) {
   const { isDark } = useTheme();
 
@@ -309,44 +307,6 @@ export default function SettingsDrawer({
               </div>
             )}
           </section>
-
-          {/* 2b. PLAYBACK FADE UP / CROSSFADE */}
-          {typeof setCrossfadeDuration === 'function' && (
-            <section className="space-y-2.5">
-              <div>
-                <h3 className="text-sm font-bold tracking-tight">Playback Transition</h3>
-                <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                  SimpMusic-style Fade Up &amp; Crossfade on song change (OFF by default)
-                </p>
-              </div>
-              <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
-                isDark ? 'bg-zinc-900/60 border-zinc-800' : 'bg-zinc-50 border-zinc-200'
-              }`}>
-                <div className="text-xs font-bold">
-                  Fade Up {crossfadeDuration > 0 ? `(${crossfadeDuration}s)` : '(OFF)'}
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {[0, 2, 4, 6].map((sec) => (
-                    <button
-                      key={sec}
-                      type="button"
-                      onClick={() => {
-                        setCrossfadeDuration(sec);
-                        if (showToast) showToast(sec === 0 ? 'Fade Up turned OFF' : `Fade Up enabled (${sec}s)`);
-                      }}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all ${
-                        crossfadeDuration === sec
-                          ? 'bg-[#1DB954] text-black'
-                          : isDark ? 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700' : 'bg-zinc-200 text-zinc-700 hover:bg-zinc-300'
-                      }`}
-                    >
-                      {sec === 0 ? 'OFF' : `${sec}s`}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </section>
-          )}
 
           {/* 3. DEVELOPER VLOG */}
           <section className="space-y-2.5">

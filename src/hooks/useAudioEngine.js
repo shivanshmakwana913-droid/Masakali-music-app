@@ -325,25 +325,41 @@ export function useAudioEngine(initialTracks = []) {
       return false;
     }
   })();
-  const [crossfadeDuration, setCrossfadeDuration] = useState(() => {
-    try {
-      const saved = parseInt(localStorage.getItem('masakali_crossfade_duration'), 10);
-      return Number.isFinite(saved) && saved >= 0 ? Math.min(12, saved) : 0;
-    } catch {
-      return 0;
-    }
-  }); // 0s (OFF by default) to 12s
-  const crossfadeDurationRef = useRef(crossfadeDuration);
+  const CROSSFADE_DURATION_SEC = 4;
+  const crossfadeDuration = CROSSFADE_DURATION_SEC;
+  const crossfadeDurationRef = useRef(CROSSFADE_DURATION_SEC);
   const crossfadedTrackIdRef = useRef(null);
+  const outgoingAudioRef = useRef(null);
+  const crossfadeTimerRef = useRef(null);
+  const crossfadeActiveRef = useRef(false);
   const ytFadeIntervalRef = useRef(null);
   const handleTrackEndedRef = useRef(null);
 
-  useEffect(() => {
-    crossfadeDurationRef.current = crossfadeDuration;
-    try {
-      localStorage.setItem('masakali_crossfade_duration', String(crossfadeDuration));
-    } catch (_) {}
-  }, [crossfadeDuration]);
+  const cancelCrossfade = useCallback(() => {
+    if (crossfadeTimerRef.current) {
+      clearInterval(crossfadeTimerRef.current);
+      crossfadeTimerRef.current = null;
+    }
+    crossfadeActiveRef.current = false;
+    if (outgoingAudioRef.current) {
+      try {
+        outgoingAudioRef.current.pause();
+        outgoingAudioRef.current.removeAttribute('src');
+        outgoingAudioRef.current.load();
+      } catch (_) {}
+      outgoingAudioRef.current = null;
+    }
+    const targetVol = isMutedRef.current ? 0 : volumeRef.current;
+    if (audioRef.current) {
+      audioRef.current.volume = targetVol;
+    }
+    if (masterGainRef.current && audioCtxRef.current) {
+      try {
+        masterGainRef.current.gain.cancelScheduledValues(audioCtxRef.current.currentTime);
+        masterGainRef.current.gain.setTargetAtTime(targetVol, audioCtxRef.current.currentTime, 0.02);
+      } catch (_) {}
+    }
+  }, []);
   const [panPosition, setPanPosition] = useState(0); // -1 (L) to +1 (R) for 8D UI
 
   // Smart Queue & Auto-Radio
@@ -1114,6 +1130,9 @@ export function useAudioEngine(initialTracks = []) {
   // Play Specific Track (handles numeric index, track list array, or null)
   const playTrack = useCallback((track, indexOrList = null, options = {}) => {
     if (!track) return;
+    if (!options?.isCrossfade) {
+      cancelCrossfade();
+    }
     currentTrackRef.current = track;
     setActiveTrackState(track);
     syncMediaSessionMetadataRef.current?.(track);
@@ -1345,17 +1364,22 @@ export function useAudioEngine(initialTracks = []) {
       audioRef.current.currentTime = resumeSec;
       audioRef.current.load();
 
-      // Smooth Gapless Crossfade incoming volume ramp
-      const cfDur = crossfadeDurationRef.current;
-      if (cfDur > 0 && masterGainRef.current && audioCtxRef.current && !isMuted) {
-        try {
-          const now = audioCtxRef.current.currentTime;
-          masterGainRef.current.gain.cancelScheduledValues(now);
-          masterGainRef.current.gain.setValueAtTime(0.02, now);
-          masterGainRef.current.gain.linearRampToValueAtTime(volume, now + Math.min(2.0, Math.max(0.25, cfDur * 0.45)));
-        } catch (_) {}
-      } else if (masterGainRef.current && audioCtxRef.current) {
-        masterGainRef.current.gain.setTargetAtTime(isMuted ? 0 : volume, audioCtxRef.current.currentTime, 0.02);
+      // Smooth Dual-Stream Crossfade incoming volume ramp (starts at 0 when crossfading, normal volume otherwise)
+      if (options?.isCrossfade && crossfadeActiveRef.current) {
+        audioRef.current.volume = isWebAudioInitializedRef.current ? (isMutedRef.current ? 0 : volumeRef.current) : 0;
+        if (masterGainRef.current && audioCtxRef.current) {
+          try {
+            const now = audioCtxRef.current.currentTime;
+            masterGainRef.current.gain.cancelScheduledValues(now);
+            masterGainRef.current.gain.setValueAtTime(0, now);
+          } catch (_) {}
+        }
+      } else {
+        const targetVol = isMutedRef.current ? 0 : volumeRef.current;
+        audioRef.current.volume = targetVol;
+        if (masterGainRef.current && audioCtxRef.current) {
+          masterGainRef.current.gain.setTargetAtTime(targetVol, audioCtxRef.current.currentTime, 0.02);
+        }
       }
 
       if (resumeSec > 0) {
@@ -1483,6 +1507,7 @@ export function useAudioEngine(initialTracks = []) {
 
   // Next Track with Smart Auto-Mix Support & Real-Time Early/Mid-Skip Reinforcement (< 15s / 15-40s)
   const handleNextTrack = useCallback(async () => {
+    cancelCrossfade();
     let skipRes = { earlySkip: false, midSkip: false, primaryArtist: '', moods: [] };
     if (currentTrack && currentTime > 0.5) {
       skipRes = recordSkipSignal(currentTrack, currentTime);
@@ -1737,22 +1762,104 @@ export function useAudioEngine(initialTracks = []) {
         }
       }
 
-      // True Gapless Crossfade (0s-12s): smooth outgoing ramp & early transition before dead silence
-      const cfDur = crossfadeDurationRef.current;
+      // Automatic 4-Second Dual-Stream Crossfade (SimpMusic Style) with safe fallback
+      const cfDur = CROSSFADE_DURATION_SEC;
       if (
-        cfDur > 0 &&
-        effDur > cfDur + 2 &&
+        effDur > cfDur + 6 &&
         repeatMode !== 'one' &&
         sleepTimerSetting !== 'end_of_track' &&
-        currentTrack?.id
+        activeEngineModeRef.current === 'html5' &&
+        shouldAutoPlayRef.current &&
+        !userPausedRef.current &&
+        currentTrack?.id &&
+        crossfadedTrackIdRef.current !== currentTrack.id
       ) {
         const remaining = effDur - audio.currentTime;
-        if (remaining <= cfDur && remaining > 0.35 && masterGainRef.current && audioCtxRef.current) {
-          masterGainRef.current.gain.setTargetAtTime(0.02, audioCtxRef.current.currentTime, Math.max(0.15, cfDur / 3));
-        } else if (remaining <= 0.35 && crossfadedTrackIdRef.current !== currentTrack.id) {
-          crossfadedTrackIdRef.current = currentTrack.id;
-          if (typeof handleTrackEndedRef.current === 'function') {
-            handleTrackEndedRef.current();
+        if (remaining <= cfDur && remaining > 0.25) {
+          const fromQueue = queue.length > 0;
+          const nextIdx = fromQueue ? null : ((currentTrackIndex + 1) % Math.max(1, tracks.length));
+          const nextCand = fromQueue
+            ? queue[0]
+            : (!autoPlayRadio && tracks.length > 1 ? tracks[nextIdx] : null);
+
+          if (nextCand?.id && nextCand.id !== currentTrack.id) {
+            const cachedNext = getCachedStreamUrl(nextCand.id)?.url;
+            const directNext = nextCand.streamUrl || nextCand.directAudioUrl || cachedNext || (!isYouTubeId(nextCand.id) && nextCand.audioUrl ? nextCand.audioUrl : null);
+
+            // Only start dual-stream crossfade if next track has a ready HTML5 audio URL;
+            // otherwise fall back safely to normal end-of-track transition.
+            if (directNext) {
+              crossfadedTrackIdRef.current = currentTrack.id;
+
+              const outgoingSrc = audio.currentSrc || audio.src;
+              const outgoingPos = audio.currentTime || 0;
+              const outgoingRate = audio.playbackRate || 1;
+              const fadeMs = Math.min(4000, Math.max(1200, Math.round(remaining * 1000)));
+
+              // Record full-listen stats for outgoing track
+              recordFullListen(currentTrack);
+              if (!rewarded75RecordedRef.current.has(currentTrack.id)) {
+                rewarded75RecordedRef.current.add(currentTrack.id);
+                recordSessionReward(currentTrack);
+                recordHighListen(currentTrack);
+              }
+              uninterruptedSongsRef.current += 1;
+
+              // Hand off outgoing track to secondary <audio> element (from browser cache)
+              if (outgoingSrc && !outgoingSrc.startsWith('data:audio/wav')) {
+                const outAudio = new Audio();
+                outAudio.preload = 'auto';
+                outAudio.src = outgoingSrc;
+                outAudio.playbackRate = outgoingRate;
+                outAudio.volume = isMutedRef.current ? 0 : volumeRef.current;
+                try { outAudio.currentTime = outgoingPos; } catch (_) {}
+                outgoingAudioRef.current = outAudio;
+                outAudio.play().catch(() => {});
+              }
+
+              crossfadeActiveRef.current = true;
+              const startedAt = Date.now();
+              if (crossfadeTimerRef.current) clearInterval(crossfadeTimerRef.current);
+
+              crossfadeTimerRef.current = setInterval(() => {
+                const elapsed = Date.now() - startedAt;
+                const p = Math.min(1, elapsed / fadeMs);
+                const master = isMutedRef.current ? 0 : volumeRef.current;
+                const outFactor = Math.cos(p * Math.PI * 0.5);
+                const inFactor = Math.sin(p * Math.PI * 0.5);
+
+                if (outgoingAudioRef.current) {
+                  outgoingAudioRef.current.volume = Math.max(0, Math.min(1, master * outFactor));
+                }
+                if (masterGainRef.current && audioCtxRef.current) {
+                  try {
+                    masterGainRef.current.gain.setTargetAtTime(master * inFactor, audioCtxRef.current.currentTime, 0.015);
+                  } catch (_) {}
+                } else if (audioRef.current) {
+                  audioRef.current.volume = Math.max(0, Math.min(1, master * inFactor));
+                }
+
+                if (p >= 1) {
+                  clearInterval(crossfadeTimerRef.current);
+                  crossfadeTimerRef.current = null;
+                  crossfadeActiveRef.current = false;
+                  if (outgoingAudioRef.current) {
+                    try {
+                      outgoingAudioRef.current.pause();
+                      outgoingAudioRef.current.removeAttribute('src');
+                      outgoingAudioRef.current.load();
+                    } catch (_) {}
+                    outgoingAudioRef.current = null;
+                  }
+                }
+              }, 60);
+
+              if (fromQueue) {
+                setQueue((prev) => prev.slice(1));
+              }
+              playTrack(nextCand, nextIdx, { isAutoAdvance: true, isCrossfade: true });
+              return;
+            }
           }
         }
       }
@@ -2101,14 +2208,15 @@ export function useAudioEngine(initialTracks = []) {
     };
   }, [is8DActive]);
 
-  // Synchronize Master Volume and Mute
+  // Synchronize Master Volume and Mute (respects active crossfade ramp)
   useEffect(() => {
     const targetVol = isMuted ? 0 : volume;
-    if (audioRef.current) {
-      audioRef.current.volume = targetVol;
-    }
     if (ytPlayerRef.current && typeof ytPlayerRef.current.setVolume === 'function') {
       try { ytPlayerRef.current.setVolume(Math.round(targetVol * 100)); } catch (_) {}
+    }
+    if (crossfadeActiveRef.current) return;
+    if (audioRef.current) {
+      audioRef.current.volume = targetVol;
     }
     if (masterGainRef.current && audioCtxRef.current) {
       masterGainRef.current.gain.setTargetAtTime(targetVol, audioCtxRef.current.currentTime, 0.02);
@@ -2144,6 +2252,7 @@ export function useAudioEngine(initialTracks = []) {
     }
 
     if (isPlaying) {
+      cancelCrossfade();
       userPausedRef.current = true;
       shouldAutoPlayRef.current = false;
       if (stallWatchdogRef.current) {
@@ -2213,6 +2322,7 @@ export function useAudioEngine(initialTracks = []) {
 
   // Previous Track
   const handlePrevTrack = useCallback(() => {
+    cancelCrossfade();
     if (currentTime > 3) {
       if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
         try { ytPlayerRef.current.seekTo(0, true); } catch (_) {}
@@ -2228,6 +2338,7 @@ export function useAudioEngine(initialTracks = []) {
 
   // Seek safely without resetting audio source, jumping to the end, or triggering reload
   const seek = useCallback((timeInSeconds) => {
+    cancelCrossfade();
     const effectiveDur = (duration && Number.isFinite(duration) && duration > 0)
       ? duration
       : (currentTrack?.duration && Number.isFinite(currentTrack.duration) && currentTrack.duration > 0 ? currentTrack.duration : 180);
@@ -2303,16 +2414,17 @@ export function useAudioEngine(initialTracks = []) {
     };
   }, []);
 
-  // Clean up AudioContext on unmount to prevent memory leaks
+  // Clean up AudioContext & any active crossfade on unmount to prevent memory leaks
   useEffect(() => {
     return () => {
+      cancelCrossfade();
       try {
         if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
           audioCtxRef.current.close().catch(() => {});
         }
       } catch (_) {}
     };
-  }, []);
+  }, [cancelCrossfade]);
 
   // Stable helper to register Lock-Screen & Notification MediaMetadata with absolute HTTPS URLs (Android WebAPK/PWA safe)
   const syncMediaSessionMetadata = useCallback((track) => {
@@ -2494,6 +2606,7 @@ export function useAudioEngine(initialTracks = []) {
         }
       }],
       ['pause', () => {
+        cancelCrossfade();
         userPausedRef.current = true;
         shouldAutoPlayRef.current = false;
         if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
@@ -2530,6 +2643,7 @@ export function useAudioEngine(initialTracks = []) {
         mediaSeekRef.current?.(Math.min(effDur, cur + offset));
       }],
       ['stop', () => {
+        cancelCrossfade();
         userPausedRef.current = true;
         shouldAutoPlayRef.current = false;
         if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
@@ -2715,7 +2829,6 @@ export function useAudioEngine(initialTracks = []) {
         return next;
       });
     },
-    setCrossfadeDuration,
     notifyTrackLiked: (likedTrack) => {
       if (!likedTrack) return;
       recordSessionReward(likedTrack);

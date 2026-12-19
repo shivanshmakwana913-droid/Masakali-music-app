@@ -3012,8 +3012,6 @@ export default function PlayerApp() {
         roomCode={roomCode}
         isInstalled={isInstalled}
         showToast={engine.showToast}
-        crossfadeDuration={engine.crossfadeDuration}
-        setCrossfadeDuration={engine.setCrossfadeDuration}
       />
 
       {/* First-Time & Editable Music Taste Onboarding Modal */}
