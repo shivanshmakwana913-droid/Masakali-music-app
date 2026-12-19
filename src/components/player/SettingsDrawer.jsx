@@ -25,14 +25,9 @@ export default function SettingsDrawer({
   isInstalled = false,
   showToast,
   crossfadeDuration = 0,
-  setCrossfadeDuration,
-  dataSaver = false,
-  isSlowNetwork = false,
-  toggleDataSaver,
-  oledBatterySaver = false,
-  toggleOledBatterySaver
+  setCrossfadeDuration
 }) {
-  const { theme, setTheme, isDark } = useTheme();
+  const { isDark } = useTheme();
 
   // Local Profile state persisted in localStorage
   const [profile, setProfile] = useState(() => {
@@ -205,71 +200,7 @@ export default function SettingsDrawer({
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
 
-          {/* 1. APPEARANCE (Theme Toggle) */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold tracking-tight">Appearance</h3>
-                <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                  Simple Black & White Theme System
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              {/* Minimal Black Card */}
-              <button
-                onClick={() => setTheme('dark')}
-                className={`p-3.5 rounded-2xl border text-left transition-all relative flex flex-col justify-between h-28 ${
-                  isDark
-                    ? 'bg-zinc-900 border-white text-white shadow-sm ring-1 ring-white/20'
-                    : 'bg-zinc-900 border-zinc-700 text-white opacity-85 hover:opacity-100'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="w-7 h-7 rounded-lg bg-black border border-zinc-700 flex items-center justify-center">
-                    <Moon className="w-4 h-4 text-white" />
-                  </div>
-                  {isDark && (
-                    <span className="w-5 h-5 rounded-full bg-white text-black flex items-center justify-center">
-                      <Check className="w-3 h-3 stroke-[3]" />
-                    </span>
-                  )}
-                </div>
-                <div>
-                  <div className="text-xs font-bold text-white">Minimal Black</div>
-                  <div className="text-[10px] text-zinc-400">Pure matte black & white</div>
-                </div>
-              </button>
-
-              {/* Clean White Card */}
-              <button
-                onClick={() => setTheme('light')}
-                className={`p-3.5 rounded-2xl border text-left transition-all relative flex flex-col justify-between h-28 ${
-                  !isDark
-                    ? 'bg-white border-zinc-950 text-zinc-950 shadow-sm ring-1 ring-zinc-950/20'
-                    : 'bg-white border-zinc-300 text-zinc-950 opacity-85 hover:opacity-100'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="w-7 h-7 rounded-lg bg-zinc-100 border border-zinc-300 flex items-center justify-center">
-                    <Sun className="w-4 h-4 text-zinc-950" />
-                  </div>
-                  {!isDark && (
-                    <span className="w-5 h-5 rounded-full bg-zinc-950 text-white flex items-center justify-center">
-                      <Check className="w-3 h-3 stroke-[3]" />
-                    </span>
-                  )}
-                </div>
-                <div>
-                  <div className="text-xs font-bold text-zinc-950">Clean White</div>
-                  <div className="text-[10px] text-zinc-500">Minimal monochrome light</div>
-                </div>
-              </button>
-            </div>
-          </section>
-
-          {/* 2. ACCOUNT / QUICK PROFILE */}
+          {/* 1. ACCOUNT / QUICK PROFILE */}
           <section className={`p-4 rounded-2xl border ${
             isDark ? 'bg-zinc-900/60 border-zinc-800' : 'bg-zinc-50 border-zinc-200'
           } space-y-3.5`}>
@@ -414,58 +345,6 @@ export default function SettingsDrawer({
                   ))}
                 </div>
               </div>
-
-              {(typeof toggleDataSaver === 'function' || typeof toggleOledBatterySaver === 'function') && (
-                <div className={`rounded-2xl border divide-y ${
-                  isDark ? 'bg-zinc-900/60 border-zinc-800 divide-zinc-800' : 'bg-zinc-50 border-zinc-200 divide-zinc-200'
-                }`}>
-                  {typeof toggleDataSaver === 'function' && (
-                    <div className="p-3.5 flex items-center justify-between gap-3">
-                      <div>
-                        <div className="text-xs font-bold">
-                          Data Saver (96kbps) {isSlowNetwork && !dataSaver ? '• Auto Active' : ''}
-                        </div>
-                        <p className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                          Zero-buffer streams on highways, trains &amp; 2G/3G
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={toggleDataSaver}
-                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all ${
-                          dataSaver
-                            ? 'bg-[#1DB954] text-black'
-                            : isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-200 text-zinc-700'
-                        }`}
-                      >
-                        {dataSaver ? 'ON' : 'OFF'}
-                      </button>
-                    </div>
-                  )}
-
-                  {typeof toggleOledBatterySaver === 'function' && (
-                    <div className="p-3.5 flex items-center justify-between gap-3">
-                      <div>
-                        <div className="text-xs font-bold">OLED Battery Saver (#000000)</div>
-                        <p className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                          Pauses heavy blur &amp; visualizers during long travel
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={toggleOledBatterySaver}
-                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold transition-all ${
-                          oledBatterySaver
-                            ? 'bg-[#1DB954] text-black'
-                            : isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-200 text-zinc-700'
-                        }`}
-                      >
-                        {oledBatterySaver ? 'ON' : 'OFF'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
             </section>
           )}
 

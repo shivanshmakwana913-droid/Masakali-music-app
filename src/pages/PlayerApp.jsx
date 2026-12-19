@@ -3014,11 +3014,6 @@ export default function PlayerApp() {
         showToast={engine.showToast}
         crossfadeDuration={engine.crossfadeDuration}
         setCrossfadeDuration={engine.setCrossfadeDuration}
-        dataSaver={engine.dataSaver}
-        isSlowNetwork={engine.isSlowNetwork}
-        toggleDataSaver={engine.toggleDataSaver}
-        oledBatterySaver={engine.oledBatterySaver}
-        toggleOledBatterySaver={engine.toggleOledBatterySaver}
       />
 
       {/* First-Time & Editable Music Taste Onboarding Modal */}

@@ -330,40 +330,8 @@ export default function FullScreenPlayer({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden select-none transition-colors duration-300 animate-in fade-in slide-in-from-bottom-8 ${
-        engine?.oledBatterySaver
-          ? 'bg-[#000000] text-white'
-          : isDark ? 'bg-[#050507] text-white' : 'bg-[#FAFAFA] text-zinc-950'
-      }`}
+      className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden select-none transition-colors duration-300 animate-in fade-in slide-in-from-bottom-8 bg-[#000000] text-white"
     >
-      {/* Dynamic Album-Art Mesh Backdrop (paused in OLED Battery Saver) */}
-      {!engine?.oledBatterySaver && (
-        <div className="absolute inset-0 overflow-hidden pointer-events-none -z-10">
-        <img
-          key={`bg-${currentTrack?.id || 'none'}`}
-          src={coverUrl}
-          alt=""
-          aria-hidden="true"
-          referrerPolicy="no-referrer"
-          onError={(e) => { e.currentTarget.style.display = 'none'; }}
-          className="w-full h-full object-cover scale-125 transition-all duration-1000"
-          style={{
-            filter: isDark
-              ? 'blur(70px) saturate(160%) brightness(0.35)'
-              : 'blur(70px) saturate(150%) brightness(1.1)',
-            opacity: isDark ? 0.95 : 0.22
-          }}
-        />
-        <div
-          className="absolute inset-0"
-          style={{
-            background: isDark
-              ? 'linear-gradient(180deg, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0.45) 55%, rgba(0,0,0,0.82) 100%)'
-              : 'linear-gradient(180deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0.65) 60%, rgba(255,255,255,0.92) 100%)'
-          }}
-        />
-        </div>
-      )}
 
       {/* 1. Top Header Bar (Swipe Down to minimize, 44px+ touch targets) */}
       <header {...minimizeSwipeHandlers} className="px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between shrink-0 z-10">

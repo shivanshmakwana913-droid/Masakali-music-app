@@ -315,20 +315,8 @@ export function useAudioEngine(initialTracks = []) {
   const [isKaraokeMode, setIsKaraokeMode] = useState(false);
   const [isVolumeLeveler, setIsVolumeLeveler] = useState(false);
   const [isCommuteMode, setIsCommuteMode] = useState(false);
-  const [dataSaver, setDataSaver] = useState(() => {
-    try {
-      return localStorage.getItem('masakali_data_saver') === 'true';
-    } catch {
-      return false;
-    }
-  });
-  const [oledBatterySaver, setOledBatterySaver] = useState(() => {
-    try {
-      return localStorage.getItem('masakali_oled_saver') === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const dataSaver = true;
+  const oledBatterySaver = true;
   const isSlowNetwork = (() => {
     try {
       const conn = typeof navigator !== 'undefined' ? navigator.connection : null;
@@ -2269,15 +2257,14 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [duration, currentTrack?.duration]);
 
-  // Pre-warm the next 2 tracks in queue so background auto-advance starts instantaneously in HTML5 <audio>
+  // Pre-warm only the immediate next track in queue so background auto-advance stays smooth without over-fetching
   useEffect(() => {
     if (!Array.isArray(queue) || queue.length === 0) return;
-    queue.slice(0, 2).forEach((t) => {
-      if (t?.id && !t.directAudioUrl && !t.streamUrl && !prewarmedIdsRef.current.has(t.id)) {
-        prewarmedIdsRef.current.add(t.id);
-        warmTrack(t.id, t.title, t.artist);
-      }
-    });
+    const nextUp = queue[0];
+    if (nextUp?.id && !nextUp.directAudioUrl && !nextUp.streamUrl && !prewarmedIdsRef.current.has(nextUp.id)) {
+      prewarmedIdsRef.current.add(nextUp.id);
+      warmTrack(nextUp.id, nextUp.title, nextUp.artist);
+    }
   }, [queue, currentTrack?.id]);
 
   // Background Audio Stabilization (no aggressive AudioContext polling; sync time on foreground return)
@@ -2725,22 +2712,6 @@ export function useAudioEngine(initialTracks = []) {
           setActivePreset('Flat');
           showToast('Commute Mode OFF');
         }
-        return next;
-      });
-    },
-    toggleDataSaver: () => {
-      setDataSaver((prev) => {
-        const next = !prev;
-        try { localStorage.setItem('masakali_data_saver', String(next)); } catch (_) {}
-        showToast(next ? 'Data Saver ON (96kbps mobile streams)' : 'Data Saver OFF');
-        return next;
-      });
-    },
-    toggleOledBatterySaver: () => {
-      setOledBatterySaver((prev) => {
-        const next = !prev;
-        try { localStorage.setItem('masakali_oled_saver', String(next)); } catch (_) {}
-        showToast(next ? 'OLED Battery Saver ON (#000000)' : 'OLED Battery Saver OFF');
         return next;
       });
     },
