@@ -79,7 +79,9 @@ export async function wakeUpBackend(onWakingChange) {
 const searchLruCache = new Map();
 const inflightSearchPromises = new Map();
 const lrclibSearchCache = new Map();
-const MAX_SEARCH_CACHE_ENTRIES = 50;
+const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+const radioUpNextCache = new Map();
+const RADIO_CACHE_TTL_MS = 5 * 60 * 1000;
 
 function normalizeLyricCompareText(str) {
   return String(str || '')
@@ -168,7 +170,7 @@ function getTasteArtistBoost(artistName) {
 
 async function fetchLiveLyricMatches(cleanQ) {
   const words = cleanQ.split(/\s+/).filter(Boolean);
-  const looksLikeCategory = /\b(hits|songs?|bollywood|punjabi|hindi|lofi|lo-fi|chill|romantic|acoustic|unplugged|chartbusters|playlist|remix|mix|latest|202\d)\b/i.test(cleanQ);
+  const looksLikeCategory = /\b(hits|songs?|bollywood|punjabi|hindi|chill|romantic|acoustic|unplugged|chartbusters|playlist|remix|mix|latest|trending|devotional|bhajan|retro|evergreen|ghazal|202\d)\b/i.test(cleanQ);
   if (words.length < 2 || looksLikeCategory) return [];
 
   const normPhrase = normalizeLyricCompareText(cleanQ);
@@ -293,10 +295,13 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
   const cacheKey = `${cleanQ.toLowerCase()}::p${safePage}`;
 
   if (!bustCache && searchLruCache.has(cacheKey)) {
-    const hit = searchLruCache.get(cacheKey);
+    const entry = searchLruCache.get(cacheKey);
+    if (entry && (!entry.expiresAt || entry.expiresAt > Date.now())) {
+      searchLruCache.delete(cacheKey);
+      searchLruCache.set(cacheKey, entry);
+      return entry.payload;
+    }
     searchLruCache.delete(cacheKey);
-    searchLruCache.set(cacheKey, hit);
-    return hit;
   }
 
   if (!bustCache && inflightSearchPromises.has(cacheKey)) {
@@ -426,10 +431,10 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
   };
 
   if (payload.tracks.length > 0) {
-    if (searchLruCache.size >= MAX_SEARCH_CACHE_ENTRIES) {
+    if (searchLruCache.size >= 50) {
       searchLruCache.delete(searchLruCache.keys().next().value);
     }
-    searchLruCache.set(cacheKey, payload);
+    searchLruCache.set(cacheKey, { payload, expiresAt: Date.now() + SEARCH_CACHE_TTL_MS });
   }
 
   return payload;
@@ -552,7 +557,20 @@ export async function fetchRelatedTracks(videoId, title, artist, excludeIds = []
 }
 
 export async function fetchRadioTracks(videoId, title, artist, excludeIds = []) {
-  return getYouTubeUpNext(videoId, title, artist, excludeIds);
+  const key = videoId || `${title}::${artist}`;
+  const cached = key ? radioUpNextCache.get(key) : null;
+  if (cached && cached.expiresAt > Date.now()) {
+    const excl = new Set(Array.isArray(excludeIds) ? excludeIds : []);
+    return cached.tracks.filter((t) => t?.id && !excl.has(t.id));
+  }
+  const tracks = await getYouTubeUpNext(videoId, title, artist, excludeIds);
+  if (key && Array.isArray(tracks) && tracks.length > 0) {
+    if (radioUpNextCache.size >= 40) {
+      radioUpNextCache.delete(radioUpNextCache.keys().next().value);
+    }
+    radioUpNextCache.set(key, { tracks, expiresAt: Date.now() + RADIO_CACHE_TTL_MS });
+  }
+  return tracks;
 }
 
 export async function fetchNextMix(videoId, title, artist) {
@@ -563,12 +581,12 @@ export async function generateMoodMix(prompt) {
   if (!prompt || !prompt.trim()) return { tracks: [], suggestedPreset: 'Flat' };
   const tracks = await searchYouTubeDirect(prompt.trim(), 20);
   const p = prompt.toLowerCase();
-  const suggestedPreset = /lofi|chill|slowed/.test(p)
-    ? 'Slowed'
-    : /8d|spatial/.test(p)
+  const suggestedPreset = /8d|spatial/.test(p)
     ? '8D'
     : /bass|party|gym/.test(p)
     ? 'Bass Boost'
+    : /vocal|acoustic|unplugged/.test(p)
+    ? 'Vocal'
     : 'Flat';
   return { tracks, suggestedPreset };
 }

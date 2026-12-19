@@ -18,7 +18,6 @@ function getInitialStats() {
     vibePlays: {
       'Studio Clean': 0,
       'Bass Boost': 0,
-      'Slowed + Reverb': 0,
       '8D Spatial Audio': 0,
       'Karaoke Mode': 0,
       'Acoustic Warmth': 0,

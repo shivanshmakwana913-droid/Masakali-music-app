@@ -17,8 +17,6 @@ import {
   API_BASE
 } from '../services/musicApi';
 import { fetchSponsorSegments } from '../utils/sponsorBlock';
-import { createRainNoiseBuffer, createVinylCrackleBuffer } from '../utils/proceduralAudio';
-import { triggerHaptic } from '../utils/haptics';
 import { recordTrackPlay, recordListeningSeconds } from '../utils/musicStats';
 import { rankNextTracks, recordFullListen, recordEarlySkip, recordArtistAffinity } from '../utils/nextSongAlgo';
 import {
@@ -27,7 +25,8 @@ import {
   recordSessionSkip,
   recordSessionReward,
   reRankQueue,
-  scoreAndRankCandidates
+  scoreAndRankCandidates,
+  normalizeSongCoreTitle
 } from '../utils/recommendationEngine';
 import {
   recordTrackStarted,
@@ -311,14 +310,10 @@ export function useAudioEngine(initialTracks = []) {
   // Audio Studio DSP Controls
   const [eqGains, setEqGains] = useState(EQ_PRESETS.Flat);
   const [activePreset, setActivePreset] = useState('Flat');
-  const [isSlowedReverb, setIsSlowedReverb] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0); // 0.5x to 2.0x
   const [is8DActive, setIs8DActive] = useState(false);
   const [isKaraokeMode, setIsKaraokeMode] = useState(false);
   const [isVolumeLeveler, setIsVolumeLeveler] = useState(false);
-  const [rainLevel, setRainLevel] = useState(0); // 0 to 1
-  const [vinylLevel, setVinylLevel] = useState(0); // 0 to 1
-  const [isBassHaptics, setIsBassHaptics] = useState(false);
   const [isCommuteMode, setIsCommuteMode] = useState(false);
   const [dataSaver, setDataSaver] = useState(() => {
     try {
@@ -423,20 +418,12 @@ export function useAudioEngine(initialTracks = []) {
   const biquadFiltersRef = useRef([]);
   const masterGainRef = useRef(null);
   const pannerNodeRef = useRef(null);
-  const delayNodeRef = useRef(null);
-  const delayFeedbackRef = useRef(null);
-  const delayGainRef = useRef(null);
   const analyserRef = useRef(null);
   const normalGainRef = useRef(null);
   const karaokeGainRef = useRef(null);
   const karaokeVocalCutRef = useRef(null);
   const karaokeBassCompRef = useRef(null);
   const compressorRef = useRef(null);
-  const rainGainRef = useRef(null);
-  const vinylGainRef = useRef(null);
-  const rainSrcRef = useRef(null);
-  const vinylSrcRef = useRef(null);
-  const ambientStartedRef = useRef(false);
   const animationFrame8DRef = useRef(null);
   const isWebAudioInitializedRef = useRef(false);
   const panAngleRef = useRef(0);
@@ -880,23 +867,7 @@ export function useAudioEngine(initialTracks = []) {
       }
       pannerNodeRef.current = panner;
 
-      // 4. Create Slowed + Reverb Delay Loop
-      const delayNode = ctx.createDelay();
-      delayNode.delayTime.value = 0.22;
-      const feedback = ctx.createGain();
-      feedback.gain.value = 0.38;
-      const reverbGain = ctx.createGain();
-      reverbGain.gain.value = 0;
-
-      delayNode.connect(feedback);
-      feedback.connect(delayNode);
-      delayNode.connect(reverbGain);
-
-      delayNodeRef.current = delayNode;
-      delayFeedbackRef.current = feedback;
-      delayGainRef.current = reverbGain;
-
-      // 5. Analyser Node for Visualizer
+      // 4. Analyser Node for Visualizer
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 64;
       analyser.smoothingTimeConstant = 0.8;
@@ -991,23 +962,8 @@ export function useAudioEngine(initialTracks = []) {
       }
       compressorRef.current = compressor;
 
-      // 8. Procedural 0-KB Rain & Vinyl Crackle Gain Nodes (started lazily on slider > 0)
-      const rainGain = ctx.createGain();
-      rainGain.gain.value = rainLevel * 0.35;
-      rainGain.connect(masterGain);
-      rainGainRef.current = rainGain;
-
-      const vinylGain = ctx.createGain();
-      vinylGain.gain.value = vinylLevel * 0.45;
-      vinylGain.connect(masterGain);
-      vinylGainRef.current = vinylGain;
-
       normalGain.connect(panner);
       karaokeGain.connect(panner);
-
-      normalGain.connect(delayNode);
-      karaokeGain.connect(delayNode);
-      reverbGain.connect(compressor);
 
       panner.connect(compressor);
       compressor.connect(masterGain);
@@ -1021,7 +977,7 @@ export function useAudioEngine(initialTracks = []) {
     } catch (error) {
       console.warn('Web Audio initialization fallback:', error);
     }
-  }, [eqGains, volume, isKaraokeMode, isVolumeLeveler, rainLevel, vinylLevel]);
+  }, [eqGains, volume, isKaraokeMode, isVolumeLeveler]);
 
   // Synchronize Studio Auto-Volume Leveler (DynamicsCompressorNode)
   useEffect(() => {
@@ -1041,43 +997,6 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [isVolumeLeveler]);
 
-  // Synchronize 0-KB Procedural Ambient Rain & Vinyl Crackle Mixer
-  useEffect(() => {
-    const ctx = audioCtxRef.current;
-    if (!ctx) return;
-    if ((rainLevel > 0 || vinylLevel > 0) && !ambientStartedRef.current && rainGainRef.current && vinylGainRef.current) {
-      try {
-        const rainSrc = ctx.createBufferSource();
-        rainSrc.buffer = createRainNoiseBuffer(ctx);
-        rainSrc.loop = true;
-        const rainFilter = ctx.createBiquadFilter();
-        rainFilter.type = 'lowpass';
-        rainFilter.frequency.value = 950;
-        rainSrc.connect(rainFilter);
-        rainFilter.connect(rainGainRef.current);
-        rainSrc.start(0);
-        rainSrcRef.current = rainSrc;
-
-        const vinylSrc = ctx.createBufferSource();
-        vinylSrc.buffer = createVinylCrackleBuffer(ctx);
-        vinylSrc.loop = true;
-        const vinylFilter = ctx.createBiquadFilter();
-        vinylFilter.type = 'bandpass';
-        vinylFilter.frequency.value = 2200;
-        vinylFilter.Q.value = 0.7;
-        vinylSrc.connect(vinylFilter);
-        vinylFilter.connect(vinylGainRef.current);
-        vinylSrc.start(0);
-        vinylSrcRef.current = vinylSrc;
-
-        ambientStartedRef.current = true;
-      } catch (_) {}
-    }
-    const t = ctx.currentTime;
-    if (rainGainRef.current) rainGainRef.current.gain.setTargetAtTime(rainLevel * 0.35, t, 0.08);
-    if (vinylGainRef.current) vinylGainRef.current.gain.setTargetAtTime(vinylLevel * 0.45, t, 0.08);
-  }, [rainLevel, vinylLevel]);
-
   // Synchronize Live Karaoke Toggle (Smooth crossfade & adaptive filter modulation)
   useEffect(() => {
     if (!audioCtxRef.current) return;
@@ -1096,16 +1015,36 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [isKaraokeMode, showToast]);
 
-  // Queue Operations (manually queued songs retain exact order & priority)
+  // Queue Operations (manually queued songs retain exact order & priority, no duplicates)
   const addToQueue = useCallback((track) => {
     if (!track?.id) return;
-    setQueue((prev) => [...prev, { ...track, isManualQueue: true, isAutoRadio: false }]);
-    showToast(`Added "${track.title}" to Queue`);
+    const trackCore = normalizeSongCoreTitle(track.title || '');
+    setQueue((prev) => {
+      if (currentTrackRef.current?.id === track.id) {
+        showToast(`"${track.title}" is already playing`);
+        return prev;
+      }
+      const exists = prev.some(
+        (q) => q?.id === track.id || (trackCore && normalizeSongCoreTitle(q?.title || '') === trackCore)
+      );
+      if (exists) {
+        showToast(`"${track.title}" is already in Queue`);
+        return prev;
+      }
+      showToast(`Added "${track.title}" to Queue`);
+      return [...prev, { ...track, isManualQueue: true, isAutoRadio: false }];
+    });
   }, [showToast]);
 
   const playNextInQueue = useCallback((track) => {
     if (!track?.id) return;
-    setQueue((prev) => [{ ...track, isManualQueue: true, isAutoRadio: false }, ...prev]);
+    const trackCore = normalizeSongCoreTitle(track.title || '');
+    setQueue((prev) => {
+      const filtered = prev.filter(
+        (q) => q?.id !== track.id && (!trackCore || normalizeSongCoreTitle(q?.title || '') !== trackCore)
+      );
+      return [{ ...track, isManualQueue: true, isAutoRadio: false }, ...filtered];
+    });
     showToast(`"${track.title}" will play next`);
   }, [showToast]);
 
@@ -1192,7 +1131,7 @@ export function useAudioEngine(initialTracks = []) {
     syncMediaSessionMetadataRef.current?.(track);
     let targetIndex = null;
 
-    if (Array.isArray(indexOrList) && indexOrList.length > 0) {
+    if (!options?.fromSearch && Array.isArray(indexOrList) && indexOrList.length > 0) {
       const idxInList = indexOrList.findIndex((t) => t && t.id === track.id);
       if (idxInList !== -1) {
         setTracks(indexOrList);
@@ -1204,11 +1143,8 @@ export function useAudioEngine(initialTracks = []) {
     } else if (typeof indexOrList === 'number' && Number.isFinite(indexOrList)) {
       targetIndex = indexOrList;
     } else {
-      targetIndex = tracks.findIndex((t) => t.id === track.id);
-      if (targetIndex === -1) {
-        setTracks((prev) => [track, ...prev]);
-        targetIndex = 0;
-      }
+      const foundIdx = tracks.findIndex((t) => t.id === track.id);
+      targetIndex = foundIdx !== -1 ? foundIdx : 0;
     }
 
     setCurrentTrackIndex(targetIndex);
@@ -1222,26 +1158,48 @@ export function useAudioEngine(initialTracks = []) {
       recordReplayOrSearchPlay(track);
     }
 
-    // Clear old unrelated Up Next queue and populate top 10 RL-ranked tracks when user taps a new song
-    if (!options?.isAutoAdvance && autoPlayRadioRef.current && track?.id && !String(track.id).startsWith('local-')) {
-      setQueue([]);
-      const seq = ++radioFetchSeqRef.current;
+    // Regenerate Up Next recommendations based on the CURRENTLY PLAYING SONG,
+    // while strictly preserving manual queue items in their exact user-chosen order.
+    if (autoPlayRadioRef.current && track?.id && !String(track.id).startsWith('local-')) {
+      const shouldRefreshForSeed = !options?.isAutoAdvance || autoQueueSeedIdRef.current !== track.id;
+      if (shouldRefreshForSeed) {
+        autoQueueSeedIdRef.current = track.id;
+        if (!options?.isAutoAdvance) {
+          setQueue((prev) => prev.filter((q) => q?.isManualQueue && q.id !== track.id));
+        }
+        const seq = ++radioFetchSeqRef.current;
 
-      fetchZeroCostRecommendations(track, playedHistoryIdsRef.current, 15)
-        .then((rlList) => {
-          if (radioFetchSeqRef.current !== seq) return;
-          const baseList = (Array.isArray(rlList) && rlList.length > 0)
-            ? rlList
-            : scoreAndRankCandidates(getShuffledOfflineFallback(track.id), track, playedHistoryIdsRef.current, 15);
-          if (!baseList || baseList.length === 0) return;
+        fetchZeroCostRecommendations(track, [...playedHistoryIdsRef.current, track.id], 15)
+          .then((rlList) => {
+            if (radioFetchSeqRef.current !== seq) return;
+            const baseList = (Array.isArray(rlList) && rlList.length > 0)
+              ? rlList
+              : scoreAndRankCandidates(getShuffledOfflineFallback(track.id), track, playedHistoryIdsRef.current, 15);
+            if (!baseList || baseList.length === 0) return;
 
-          const tagged = baseList
-            .filter((t) => t && t.id && t.id !== track.id)
-            .slice(0, 15)
-            .map((t) => ({ ...t, isAutoRadio: true }));
-          setQueue(tagged);
-        })
-        .catch(() => {});
+            setQueue((prev) => {
+              const manualItems = prev.filter((q) => q?.isManualQueue && q.id !== track.id);
+              const usedIds = new Set([track.id, ...manualItems.map((m) => m.id)]);
+              const usedCores = new Set([
+                normalizeSongCoreTitle(track.title || ''),
+                ...manualItems.map((m) => normalizeSongCoreTitle(m.title || ''))
+              ].filter(Boolean));
+
+              const freshAuto = [];
+              for (const t of baseList) {
+                if (!t?.id || usedIds.has(t.id)) continue;
+                const core = normalizeSongCoreTitle(t.title || '');
+                if (core && usedCores.has(core)) continue;
+                usedIds.add(t.id);
+                if (core) usedCores.add(core);
+                freshAuto.push({ ...t, isAutoRadio: true, isManualQueue: false });
+                if (freshAuto.length >= 15) break;
+              }
+              return [...manualItems, ...freshAuto];
+            });
+          })
+          .catch(() => {});
+      }
     }
 
     // Immediately seed duration from track object if finite & positive
@@ -1252,7 +1210,6 @@ export function useAudioEngine(initialTracks = []) {
     // Record into Listening History and update User Analytics (SimpMusic Style)
     try {
       const activeVibe = isKaraokeMode ? 'Karaoke Mode'
-        : isSlowedReverb ? 'Slowed + Reverb'
         : is8DActive ? '8D Spatial Audio'
         : activePreset && activePreset !== 'Flat' ? `${activePreset} EQ`
         : 'Studio Clean';
@@ -1453,17 +1410,21 @@ export function useAudioEngine(initialTracks = []) {
 
   // Proactive Auto-Mix Queue Filler: keeps Up-Next populated ahead of time
   const isFetchingAutoMixRef = useRef(false);
+  const autoQueueSeedIdRef = useRef(null);
   const songsSinceDiscoveryRef = useRef(0);
   const trendingCacheRef = useRef([]);
 
   const getShuffledOfflineFallback = useCallback((excludeId) => {
     const pool = [];
-    const seen = new Set(excludeId ? [excludeId] : []);
+    const seen = new Set([...(excludeId ? [excludeId] : []), ...playedHistoryIdsRef.current]);
+    const seenCores = new Set();
     const addCandidate = (t) => {
-      if (t && t.id && !seen.has(t.id) && !String(t.id).startsWith('local-')) {
-        seen.add(t.id);
-        pool.push({ ...t, isAutoRadio: true });
-      }
+      if (!t || !t.id || seen.has(t.id) || String(t.id).startsWith('local-')) return;
+      const core = normalizeSongCoreTitle(t.title || '');
+      if (core && seenCores.has(core)) return;
+      seen.add(t.id);
+      if (core) seenCores.add(core);
+      pool.push({ ...t, isAutoRadio: true });
     };
 
     try {
@@ -2032,22 +1993,14 @@ export function useAudioEngine(initialTracks = []) {
 
   // Synchronize playbackRate across HTML5 <audio> and YouTube IFrame
   useEffect(() => {
-    const finalRate = isSlowedReverb ? 0.85 * playbackSpeed : playbackSpeed;
+    const finalRate = playbackSpeed;
     if (audioRef.current) {
       audioRef.current.playbackRate = finalRate;
     }
     if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current && typeof ytPlayerRef.current.setPlaybackRate === 'function') {
       try { ytPlayerRef.current.setPlaybackRate(finalRate); } catch (_) {}
     }
-
-    if (delayGainRef.current) {
-      delayGainRef.current.gain.setTargetAtTime(
-        isSlowedReverb ? 0.55 : 0.0,
-        audioCtxRef.current?.currentTime || 0,
-        0.05
-      );
-    }
-  }, [isSlowedReverb, playbackSpeed]);
+  }, [playbackSpeed]);
 
   // Save Session State (last active track, queue, exact currentTime) for Pick-Up-Where-You-Left-Off
   const saveSessionSnapshot = useCallback((timeOverride = null) => {
@@ -2080,13 +2033,9 @@ export function useAudioEngine(initialTracks = []) {
   // Lazy Web Audio Graph Attachment: connect AudioContext ONLY when user enables a DSP effect
   const hasActiveDsp =
     eqGains.some((g) => Math.abs(g) > 0.1) ||
-    isSlowedReverb ||
     is8DActive ||
     isKaraokeMode ||
-    isVolumeLeveler ||
-    rainLevel > 0 ||
-    vinylLevel > 0 ||
-    isBassHaptics;
+    isVolumeLeveler;
 
   useEffect(() => {
     if (hasActiveDsp && !isWebAudioInitializedRef.current) {
@@ -2180,7 +2129,6 @@ export function useAudioEngine(initialTracks = []) {
 
   // Play / Pause Toggle
   const togglePlay = useCallback(() => {
-    triggerHaptic(10);
     if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
       if (isPlaying) {
         userPausedRef.current = true;
@@ -2277,7 +2225,6 @@ export function useAudioEngine(initialTracks = []) {
 
   // Previous Track
   const handlePrevTrack = useCallback(() => {
-    triggerHaptic(10);
     if (currentTime > 3) {
       if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
         try { ytPlayerRef.current.seekTo(0, true); } catch (_) {}
@@ -2369,11 +2316,9 @@ export function useAudioEngine(initialTracks = []) {
     };
   }, []);
 
-  // Clean up procedural noise nodes & AudioContext on unmount to prevent memory leaks
+  // Clean up AudioContext on unmount to prevent memory leaks
   useEffect(() => {
     return () => {
-      try { rainSrcRef.current?.stop(); rainSrcRef.current?.disconnect(); } catch (_) {}
-      try { vinylSrcRef.current?.stop(); vinylSrcRef.current?.disconnect(); } catch (_) {}
       try {
         if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
           audioCtxRef.current.close().catch(() => {});
@@ -2713,14 +2658,10 @@ export function useAudioEngine(initialTracks = []) {
     // Studio State
     eqGains,
     activePreset,
-    isSlowedReverb,
     playbackSpeed,
     is8DActive,
     isKaraokeMode,
     isVolumeLeveler,
-    rainLevel,
-    vinylLevel,
-    isBassHaptics,
     isCommuteMode,
     dataSaver,
     isSlowNetwork,
@@ -2765,14 +2706,10 @@ export function useAudioEngine(initialTracks = []) {
     },
     setEqBand,
     applyPreset,
-    toggleSlowedReverb: () => setIsSlowedReverb((prev) => !prev),
     setPlaybackSpeed,
     toggle8D: () => setIs8DActive((prev) => !prev),
     toggleKaraoke: () => setIsKaraokeMode((prev) => !prev),
     toggleVolumeLeveler: () => setIsVolumeLeveler((prev) => !prev),
-    setRainLevel,
-    setVinylLevel,
-    toggleBassHaptics: () => setIsBassHaptics((prev) => !prev),
     toggleCommuteMode: () => {
       setIsCommuteMode((prev) => {
         const next = !prev;

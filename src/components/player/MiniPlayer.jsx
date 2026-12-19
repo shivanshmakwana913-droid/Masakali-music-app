@@ -7,7 +7,6 @@ import TrackActionSheet from './TrackActionSheet';
 import { useTheme } from '../../context/ThemeContext';
 import { getHighResThumbnail, handleCoverImageError, FALLBACK_COVER_SVG } from '../../services/musicApi';
 import { useSwipeGestures } from '../../hooks/useSwipeGestures';
-import { triggerHaptic } from '../../utils/haptics';
 
 export default function MiniPlayer({
   engine,
@@ -45,7 +44,6 @@ export default function MiniPlayer({
     repeatMode,
     cycleRepeat,
     formatTime,
-    isSlowedReverb,
     is8DActive,
     queue,
     autoPlayRadio,
@@ -62,7 +60,6 @@ export default function MiniPlayer({
   // One-Thumb Swipe Gestures: Swipe Up to expand, Swipe Left/Right on track info to skip
   const { handlers: capsuleSwipeHandlers } = useSwipeGestures({
     onSwipeUp: () => {
-      triggerHaptic(10);
       if (onOpenFullScreen) onOpenFullScreen();
     },
     threshold: 36
@@ -70,11 +67,9 @@ export default function MiniPlayer({
 
   const { offset: trackSwipeOffset, handlers: trackSwipeHandlers } = useSwipeGestures({
     onSwipeLeft: () => {
-      triggerHaptic(10);
       nextTrack();
     },
     onSwipeRight: () => {
-      triggerHaptic(10);
       prevTrack();
     },
     threshold: 42,
@@ -206,13 +201,6 @@ export default function MiniPlayer({
               <h4 className={`text-xs sm:text-sm font-bold truncate ${isDark ? 'text-white' : 'text-zinc-950'}`}>
                 {displayTrack.title}
               </h4>
-              {isSlowedReverb && (
-                <span className={`hidden lg:inline text-[9px] font-semibold px-1.5 py-0.2 rounded border ${
-                  isDark ? 'bg-white/10 border-white/15 text-zinc-200' : 'bg-zinc-200 border-zinc-300 text-zinc-700'
-                }`}>
-                  Slowed
-                </span>
-              )}
               {is8DActive && (
                 <span className={`hidden lg:inline text-[9px] font-semibold px-1.5 py-0.2 rounded border ${
                   isDark ? 'bg-white/10 border-white/15 text-zinc-200' : 'bg-zinc-200 border-zinc-300 text-zinc-700'
@@ -253,8 +241,7 @@ export default function MiniPlayer({
         <div className="flex md:hidden items-center gap-1 shrink-0 pl-1">
           <button
             onClick={() => {
-              triggerHaptic(10);
-              if (currentTrack) onToggleLike(currentTrack.id);
+                      if (currentTrack) onToggleLike(currentTrack.id);
             }}
             className="w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-110"
             title={isLiked ? 'Unlike' : 'Like'}
@@ -284,8 +271,7 @@ export default function MiniPlayer({
 
           <button
             onClick={() => {
-              triggerHaptic(10);
-              nextTrack();
+                      nextTrack();
             }}
             className={`w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-transform ${isDark ? 'text-[#B3B3B3] hover:text-white' : 'text-zinc-700'}`}
             title="Next Track"

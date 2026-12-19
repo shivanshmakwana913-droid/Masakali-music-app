@@ -9,7 +9,6 @@ import { EQ_FREQUENCIES, EQ_PRESETS } from '../../hooks/useAudioEngine';
 import { fetchLyrics, getHighResThumbnail, handleCoverImageError } from '../../services/musicApi';
 import { useTheme } from '../../context/ThemeContext';
 import { useSwipeGestures } from '../../hooks/useSwipeGestures';
-import { triggerHaptic } from '../../utils/haptics';
 import TrackActionSheet from './TrackActionSheet';
 
 export default function FullScreenPlayer({
@@ -46,8 +45,6 @@ export default function FullScreenPlayer({
     repeatMode,
     cycleRepeat,
     formatTime,
-    isSlowedReverb,
-    toggleSlowedReverb,
     playbackSpeed,
     setPlaybackSpeed,
     is8DActive,
@@ -56,12 +53,6 @@ export default function FullScreenPlayer({
     toggleKaraoke,
     isVolumeLeveler,
     toggleVolumeLeveler,
-    rainLevel = 0,
-    setRainLevel,
-    vinylLevel = 0,
-    setVinylLevel,
-    isBassHaptics,
-    toggleBassHaptics,
     eqGains,
     setEqBand,
     activePreset,
@@ -87,13 +78,11 @@ export default function FullScreenPlayer({
   const canvasRef = useRef(null);
   const animationRef = useRef(null);
   const auraAnimRef = useRef(null);
-  const lastHapticRef = useRef(0);
   const seekbarRef = useRef(null);
 
   // Swipe Down on header/cover to minimize; Swipe Left/Right on artwork to change tracks
   const { handlers: minimizeSwipeHandlers } = useSwipeGestures({
     onSwipeDown: () => {
-      triggerHaptic(10);
       onClose();
     },
     threshold: 55
@@ -101,11 +90,9 @@ export default function FullScreenPlayer({
 
   const { offset: artSwipeOffset, handlers: artSwipeHandlers } = useSwipeGestures({
     onSwipeLeft: () => {
-      triggerHaptic(10);
       nextTrack();
     },
     onSwipeRight: () => {
-      triggerHaptic(10);
       prevTrack();
     },
     threshold: 45,
@@ -314,13 +301,6 @@ export default function FullScreenPlayer({
         lastBassVal = bassAvg;
         setBassEnergy(bassAvg);
       }
-
-      if (isBassHaptics && bassAvg > 0.78 && typeof navigator !== 'undefined' && navigator.vibrate) {
-        if (now - lastHapticRef.current > 220) {
-          lastHapticRef.current = now;
-          try { navigator.vibrate(18); } catch (_) {}
-        }
-      }
     };
 
     const handleVisibility = () => {
@@ -341,7 +321,7 @@ export default function FullScreenPlayer({
       document.removeEventListener('visibilitychange', handleVisibility);
       if (auraAnimRef.current) cancelAnimationFrame(auraAnimRef.current);
     };
-  }, [isOpen, isPlaying, analyserNode, isBassHaptics]);
+  }, [isOpen, isPlaying, analyserNode]);
 
   if (!isOpen || !currentTrack) return null;
 
@@ -509,7 +489,6 @@ export default function FullScreenPlayer({
 
               <button
                 onClick={() => {
-                  triggerHaptic(10);
                   onToggleLike(currentTrack.id);
                 }}
                 className={`w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-125 shrink-0 ${
@@ -648,18 +627,14 @@ export default function FullScreenPlayer({
                   { label: 'Flat', preset: 'Flat' },
                   { label: 'Bass Boost', preset: 'Bass Boost' },
                   { label: 'Vocal', preset: 'Vocal' },
-                  { label: 'Lo-Fi Chill', preset: 'Vocal', isLofi: true },
-                  { label: 'Pop / Party', preset: 'Pop' }
-                ].map(({ label, preset, isLofi }) => {
-                  const isActive = isLofi ? (isSlowedReverb && activePreset === preset) : (activePreset === preset && !isSlowedReverb);
+                  { label: 'Pop / Party', preset: 'Pop' },
+                  { label: 'Rock', preset: 'Rock' }
+                ].map(({ label, preset }) => {
+                  const isActive = activePreset === preset;
                   return (
                     <button
                       key={label}
-                      onClick={() => {
-                        applyPreset(preset);
-                        if (isLofi && !isSlowedReverb) toggleSlowedReverb();
-                        else if (!isLofi && isSlowedReverb && label === 'Flat') toggleSlowedReverb();
-                      }}
+                      onClick={() => applyPreset(preset)}
                       className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
                         isActive
                           ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
@@ -699,7 +674,7 @@ export default function FullScreenPlayer({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={toggleKaraoke}
                 className={`p-3 rounded-2xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 text-center transition-all ${
@@ -710,18 +685,6 @@ export default function FullScreenPlayer({
               >
                 <Mic2 className="w-4 h-4" />
                 <span>Karaoke</span>
-              </button>
-
-              <button
-                onClick={toggleSlowedReverb}
-                className={`p-3 rounded-2xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 text-center transition-all ${
-                  isSlowedReverb
-                    ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-                    : isDark ? 'bg-white/10 text-white/80 border-white/10 hover:bg-white/15' : 'bg-black/5 text-zinc-700 border-black/10'
-                }`}
-              >
-                <Waves className="w-4 h-4" />
-                <span>Slowed + Reverb</span>
               </button>
 
               <button
@@ -755,65 +718,18 @@ export default function FullScreenPlayer({
               <span className="font-mono font-bold tabular-nums">{playbackSpeed.toFixed(2)}x</span>
             </div>
 
-            {/* Auto-Leveler, Bass Haptics & 0-KB Rain/Vinyl Mixer */}
-            <div className="grid grid-cols-2 gap-2">
-              {toggleVolumeLeveler && (
-                <button
-                  onClick={toggleVolumeLeveler}
-                  className={`p-2.5 rounded-2xl border text-xs font-bold transition-all ${
-                    isVolumeLeveler
-                      ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                      : isDark ? 'bg-white/10 text-white/80 border-white/10' : 'bg-black/5 text-zinc-700 border-black/10'
-                  }`}
-                >
-                  🎚️ Leveler: {isVolumeLeveler ? 'ON' : 'OFF'}
-                </button>
-              )}
-              {toggleBassHaptics && (
-                <button
-                  onClick={toggleBassHaptics}
-                  className={`p-2.5 rounded-2xl border text-xs font-bold transition-all ${
-                    isBassHaptics
-                      ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                      : isDark ? 'bg-white/10 text-white/80 border-white/10' : 'bg-black/5 text-zinc-700 border-black/10'
-                  }`}
-                >
-                  💓 Haptics: {isBassHaptics ? 'ON' : 'OFF'}
-                </button>
-              )}
-            </div>
-
-            {setRainLevel && setVinylLevel && (
-              <div className={`p-3.5 rounded-2xl border space-y-2.5 text-xs backdrop-blur-md ${
-                isDark ? 'bg-white/5 border-white/10 text-white/85' : 'bg-black/5 border-black/10 text-zinc-800'
-              }`}>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="font-semibold w-28">🌧️ Rain Ambience</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={rainLevel}
-                    onChange={(e) => setRainLevel(parseFloat(e.target.value))}
-                    className={`flex-1 cursor-pointer ${isDark ? 'accent-white' : 'accent-black'}`}
-                  />
-                  <span className="font-mono font-bold w-9 text-right tabular-nums">{Math.round(rainLevel * 100)}%</span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="font-semibold w-28">📀 Vinyl Crackle</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={vinylLevel}
-                    onChange={(e) => setVinylLevel(parseFloat(e.target.value))}
-                    className={`flex-1 cursor-pointer ${isDark ? 'accent-white' : 'accent-black'}`}
-                  />
-                  <span className="font-mono font-bold w-9 text-right tabular-nums">{Math.round(vinylLevel * 100)}%</span>
-                </div>
-              </div>
+            {/* Auto-Leveler */}
+            {toggleVolumeLeveler && (
+              <button
+                onClick={toggleVolumeLeveler}
+                className={`w-full p-2.5 rounded-2xl border text-xs font-bold transition-all ${
+                  isVolumeLeveler
+                    ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+                    : isDark ? 'bg-white/10 text-white/80 border-white/10' : 'bg-black/5 text-zinc-700 border-black/10'
+                }`}
+              >
+                🎚️ Auto-Leveler: {isVolumeLeveler ? 'ON' : 'OFF'}
+              </button>
             )}
 
             {onOpenClipper && (

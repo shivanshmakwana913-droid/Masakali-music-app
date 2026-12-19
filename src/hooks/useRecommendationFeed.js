@@ -88,11 +88,11 @@ export function useRecommendationFeed(fallbackTrending = []) {
         .trim();
 
       const [vibingRes, radioRes, tasteRes, trendingRes] = await Promise.all([
-        searchMusic(vibingQuery, true).catch(() => ({ tracks: [] })),
+        searchMusic(vibingQuery, false).catch(() => ({ tracks: [] })),
         anchor?.id
           ? fetchRadioTracks(anchor.id, anchor.title, anchor.artist, [...baseExcludes]).catch(() => [])
           : Promise.resolve([]),
-        searchMusic(tasteDiscoverQuery, true).catch(() => ({ tracks: [] })),
+        searchMusic(tasteDiscoverQuery, false).catch(() => ({ tracks: [] })),
         fallbackTrending.length > 0
           ? Promise.resolve(fallbackTrending)
           : fetchTrendingMusic().catch(() => [])

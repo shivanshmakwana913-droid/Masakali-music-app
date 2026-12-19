@@ -63,10 +63,10 @@ export default function FeatureCards() {
       )
     },
     {
-      id: "slowed-reverb",
-      title: "Slowed + Reverb & 8D Audio",
-      tagline: "One-tap live vibe transformation with zero re-encoding.",
-      description: "Experience your favorite tracks with dreamy algorithmic pitch reduction, lush convolution-style stereo delay reflection, and hypnotic 8D spatial panning that rotates the stereo soundstage 360° around your headphones.",
+      id: "8d-spatial",
+      title: "8D Spatial & Studio EQ",
+      tagline: "One-tap live audio transformation with zero re-encoding.",
+      description: "Experience your favorite tracks with a 10-Band parametric equalizer, vocal clarity, and hypnotic 8D spatial panning that rotates the stereo soundstage 360° around your headphones.",
       icon: Waves,
       gradient: "from-cyan-400 to-violet-500",
       accentBg: "bg-cyan-500/10",

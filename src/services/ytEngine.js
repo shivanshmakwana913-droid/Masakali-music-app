@@ -502,17 +502,52 @@ export async function searchYouTubeDirect(query, limit = 30) {
   return rankOfficialTracks(merged, cleanQ).slice(0, limit);
 }
 
+async function fetchSaavnSuggestions(saavnId) {
+  if (!saavnId) return [];
+  const cleanId = String(saavnId).replace(/^saavn_/, '');
+  if (!cleanId) return [];
+  return Promise.any(
+    getActiveMirrors(JIOSAAVN_MIRRORS).map(async (mirror) => {
+      try {
+        const res = await fetch(`${mirror}/songs/${encodeURIComponent(cleanId)}/suggestions?limit=15`, {
+          signal: AbortSignal.timeout(2200)
+        });
+        if (!res.ok) throw new Error(`Saavn suggestions ${res.status}`);
+        const data = await res.json();
+        const raw = data?.data || data?.results || [];
+        const items = (Array.isArray(raw) ? raw : []).map(normalizeSaavnItem).filter(Boolean);
+        if (items.length === 0) throw new Error('Empty Saavn suggestions');
+        return items.map((t) => ({ ...t, isNativeRelated: true }));
+      } catch (err) {
+        markMirrorFailed(mirror);
+        throw err;
+      }
+    })
+  );
+}
+
 /**
- * 3. True YouTube-Style "Up Next" Infinite Radio Flow (Piped / Invidious Watch-Next)
+ * 3. True YouTube-Style + JioSaavn "Up Next" Infinite Radio Flow
  */
 export async function getYouTubeUpNext(videoId, title = '', artist = '', excludeIds = []) {
   const excludedSet = new Set(Array.isArray(excludeIds) ? excludeIds : []);
   if (videoId) excludedSet.add(videoId);
 
+  const isSaavn = typeof videoId === 'string' && videoId.startsWith('saavn_');
   let ytId = isValidYouTubeId(videoId) ? videoId : null;
+  let related = [];
 
-  // If playing a JioSaavn track, resolve its matching YouTube videoId first
-  if (!ytId && title) {
+  if (isSaavn) {
+    try {
+      const saavnRelated = await fetchSaavnSuggestions(videoId);
+      if (Array.isArray(saavnRelated) && saavnRelated.length > 0) {
+        related = [...saavnRelated];
+      }
+    } catch (_) {}
+  }
+
+  // Only resolve ytId via search if we don't already have strong native suggestions
+  if (!ytId && related.length < 8 && title) {
     try {
       const ytMatches = await Promise.any([
         racePipedSearch(`${title} ${artist}`.trim()),
@@ -523,10 +558,9 @@ export async function getYouTubeUpNext(videoId, title = '', artist = '', exclude
     } catch (_) {}
   }
 
-  let related = [];
   if (ytId) {
     try {
-      related = await Promise.any([
+      const ytRelated = await Promise.any([
         ...getActiveMirrors(PIPED_MIRRORS).map(async (mirror) => {
           try {
             const res = await fetch(`${mirror}/streams/${ytId}`, { signal: AbortSignal.timeout(2000) });
@@ -554,6 +588,9 @@ export async function getYouTubeUpNext(videoId, title = '', artist = '', exclude
           }
         })
       ]);
+      if (Array.isArray(ytRelated) && ytRelated.length > 0) {
+        related = [...related, ...ytRelated];
+      }
     } catch (_) {}
   }
 

@@ -14,8 +14,6 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
     setEqBand,
     activePreset,
     applyPreset,
-    isSlowedReverb,
-    toggleSlowedReverb,
     playbackSpeed,
     setPlaybackSpeed,
     is8DActive,
@@ -24,12 +22,6 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
     toggleKaraoke,
     isVolumeLeveler,
     toggleVolumeLeveler,
-    rainLevel = 0,
-    setRainLevel,
-    vinylLevel = 0,
-    setVinylLevel,
-    isBassHaptics,
-    toggleBassHaptics,
     isCommuteMode,
     toggleCommuteMode,
     panPosition,
@@ -176,21 +168,6 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={toggleSlowedReverb}
-                className={`p-3 rounded-xl border text-left transition-all ${
-                  isSlowedReverb
-                    ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-                    : isDark ? 'bg-zinc-950/60 border-zinc-800 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-700'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-bold">
-                  <Waves className="w-3.5 h-3.5 shrink-0" />
-                  <span>Slowed + Reverb</span>
-                </div>
-                <div className="text-[10px] opacity-65 mt-0.5">{isSlowedReverb ? 'Active (0.85x)' : 'Off'}</div>
-              </button>
-
               <button
                 onClick={toggle8D}
                 className={`p-3 rounded-xl border text-left transition-all ${
@@ -378,67 +355,7 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
             </div>
           </section>
 
-          {/* 3. Ambience & Haptics (OFF / 0% by default) */}
-          <section className={`p-4 rounded-2xl border space-y-3 ${
-            isDark ? 'bg-zinc-900/60 border-zinc-800' : 'bg-zinc-100 border-zinc-200'
-          }`}>
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold uppercase tracking-wider opacity-75">Ambience & Haptics</span>
-              <span className={`text-[10px] font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>0-KB AUDIO</span>
-            </div>
-
-            {setRainLevel && (
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="font-semibold">🌧️ Rain Ambience</span>
-                  <span className="font-mono font-bold">{Math.round(rainLevel * 100)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={rainLevel}
-                  onChange={(e) => setRainLevel(parseFloat(e.target.value))}
-                  className={`w-full cursor-pointer ${isDark ? 'accent-white' : 'accent-black'}`}
-                />
-              </div>
-            )}
-
-            {setVinylLevel && (
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="font-semibold">📻 Vinyl Crackle</span>
-                  <span className="font-mono font-bold">{Math.round(vinylLevel * 100)}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={vinylLevel}
-                  onChange={(e) => setVinylLevel(parseFloat(e.target.value))}
-                  className={`w-full cursor-pointer ${isDark ? 'accent-white' : 'accent-black'}`}
-                />
-              </div>
-            )}
-
-            {typeof navigator !== 'undefined' && 'vibrate' in navigator && toggleBassHaptics && (
-              <button
-                onClick={toggleBassHaptics}
-                className={`w-full p-3 rounded-xl border flex items-center justify-between text-xs font-bold transition-all ${
-                  isBassHaptics
-                    ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                    : isDark ? 'bg-zinc-950/60 border-zinc-800 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-700'
-                }`}
-              >
-                <span>💓 Bass Vibration Haptics</span>
-                <span className="font-mono text-[10px]">{isBassHaptics ? 'ON' : 'OFF'}</span>
-              </button>
-            )}
-          </section>
-
-          {/* 4. 1-Tap 30s Ringtone Cutter */}
+          {/* 3. 1-Tap 30s Ringtone Cutter */}
           {onOpenClipper && (
             <button
               onClick={() => {

@@ -2,7 +2,6 @@
 // Renders selected audio segments with user EQ, speed & reverb into standard WAV files (0 external dependencies)
 
 import { EQ_FREQUENCIES } from '../hooks/useAudioEngine';
-import { createRainNoiseBuffer, createVinylCrackleBuffer } from './proceduralAudio';
 
 /**
  * Encode an AudioBuffer into standard 16-bit stereo PCM WAV blob
@@ -82,10 +81,7 @@ export async function renderClippedAudio({
   startTime = 0,
   duration = 30,
   eqGains = [],
-  playbackSpeed = 1.0,
-  isSlowedReverb = false,
-  rainLevel = 0,
-  vinylLevel = 0
+  playbackSpeed = 1.0
 }) {
   // 1. Fetch raw audio bytes
   const response = await fetch(audioUrl, { mode: 'cors' });
@@ -114,7 +110,7 @@ export async function renderClippedAudio({
   // Create Source Node with slice
   const source = offlineCtx.createBufferSource();
   source.buffer = decodedBuffer;
-  source.playbackRate.value = isSlowedReverb ? 0.85 * playbackSpeed : playbackSpeed;
+  source.playbackRate.value = playbackSpeed;
 
   let lastNode = source;
 
@@ -140,57 +136,7 @@ export async function renderClippedAudio({
     lastNode = filters[filters.length - 1];
   }
 
-  // Apply Slowed + Reverb delay feedback loop if active
-  if (isSlowedReverb) {
-    const delay = offlineCtx.createDelay();
-    delay.delayTime.value = 0.22;
-    const feedback = offlineCtx.createGain();
-    feedback.gain.value = 0.38;
-    const reverbGain = offlineCtx.createGain();
-    reverbGain.gain.value = 0.55;
-
-    delay.connect(feedback);
-    feedback.connect(delay);
-    delay.connect(reverbGain);
-
-    lastNode.connect(delay);
-    reverbGain.connect(offlineCtx.destination);
-  }
-
   lastNode.connect(offlineCtx.destination);
-
-  // Layer 0-KB Procedural Rain Ambience if active
-  if (rainLevel > 0) {
-    const rainSrc = offlineCtx.createBufferSource();
-    rainSrc.buffer = createRainNoiseBuffer(offlineCtx);
-    rainSrc.loop = true;
-    const rainFilter = offlineCtx.createBiquadFilter();
-    rainFilter.type = 'lowpass';
-    rainFilter.frequency.value = 950;
-    const rainGain = offlineCtx.createGain();
-    rainGain.gain.value = rainLevel * 0.35;
-    rainSrc.connect(rainFilter);
-    rainFilter.connect(rainGain);
-    rainGain.connect(offlineCtx.destination);
-    rainSrc.start(0, 0, targetDuration);
-  }
-
-  // Layer 0-KB Procedural Vinyl Crackle if active
-  if (vinylLevel > 0) {
-    const vinylSrc = offlineCtx.createBufferSource();
-    vinylSrc.buffer = createVinylCrackleBuffer(offlineCtx);
-    vinylSrc.loop = true;
-    const vinylFilter = offlineCtx.createBiquadFilter();
-    vinylFilter.type = 'bandpass';
-    vinylFilter.frequency.value = 2200;
-    vinylFilter.Q.value = 0.7;
-    const vinylGain = offlineCtx.createGain();
-    vinylGain.gain.value = vinylLevel * 0.45;
-    vinylSrc.connect(vinylFilter);
-    vinylFilter.connect(vinylGain);
-    vinylGain.connect(offlineCtx.destination);
-    vinylSrc.start(0, 0, targetDuration);
-  }
 
   // Start rendering slice
   source.start(0, startTime, targetDuration);

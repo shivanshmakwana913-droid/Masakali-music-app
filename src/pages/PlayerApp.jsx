@@ -39,7 +39,6 @@ import {
   recordSearchArtistAffinity
 } from '../utils/nextSongAlgo';
 import { recordLikeSignal } from '../utils/tasteEngine';
-import { triggerHaptic } from '../utils/haptics';
 import Sidebar from '../components/player/Sidebar';
 import MobileTabBar from '../components/player/MobileTabBar';
 import MiniPlayer from '../components/player/MiniPlayer';
@@ -65,7 +64,7 @@ import { useTheme } from '../context/ThemeContext';
 const VIBE_CATEGORIES = [
   { id: 'cat-trending', name: 'Trending Hits', query: 'top hits 2024 trending', color: 'from-amber-500/20 to-orange-500/10' },
   { id: 'cat-bollywood', name: 'Bollywood', query: 'bollywood latest hits songs', color: 'from-rose-500/20 to-pink-500/10' },
-  { id: 'cat-lofi', name: 'Lo-Fi Chill', query: 'lofi hip hop chill beats study', color: 'from-violet-500/20 to-purple-500/10' },
+  { id: 'cat-chill', name: 'Chill Vibes', query: 'chill acoustic hindi songs', color: 'from-violet-500/20 to-purple-500/10' },
   { id: 'cat-party', name: 'Party & Dance', query: 'party dance club remix', color: 'from-cyan-500/20 to-blue-500/10' },
   { id: 'cat-bass', name: 'Bass Boosted', query: 'bass boosted edm car music', color: 'from-emerald-500/20 to-teal-500/10' },
   { id: 'cat-acoustic', name: 'Acoustic Calm', query: 'acoustic guitar chill songs', color: 'from-yellow-500/20 to-amber-500/10' }
@@ -269,7 +268,6 @@ export default function PlayerApp() {
   }, [likedTrackIds]);
 
   const toggleLike = (trackId) => {
-    triggerHaptic(10);
     const isAdding = !likedTrackIds.includes(trackId);
     const pool = [
       ...tracks,
@@ -423,9 +421,8 @@ export default function PlayerApp() {
     try {
       const res = await generateMoodMix(prompt);
       if (res.tracks && res.tracks.length > 0) {
-        if (res.suggestedPreset === 'Slowed' && !engine.isSlowedReverb) engine.toggleSlowedReverb();
-        else if (res.suggestedPreset === '8D' && !engine.is8DActive) engine.toggle8D();
-        else if (res.suggestedPreset !== 'Slowed' && res.suggestedPreset !== '8D') engine.applyPreset(res.suggestedPreset);
+        if (res.suggestedPreset === '8D' && !engine.is8DActive) engine.toggle8D();
+        else if (res.suggestedPreset !== '8D') engine.applyPreset(res.suggestedPreset);
 
         playTrack(res.tracks[0], null, { isAutoAdvance: true });
         if (engine.setQueue && res.tracks.length > 1) {
@@ -505,7 +502,6 @@ export default function PlayerApp() {
     },
     onTouchEnd: () => {
       if (swipeStartRef.current.key === rowKey && swipeRow.key === rowKey && swipeRow.dx >= 64) {
-        triggerHaptic(10);
         playNextInQueue(track);
       }
       swipeStartRef.current = { key: null, x: 0, y: 0 };
@@ -810,7 +806,7 @@ export default function PlayerApp() {
   // Tactile Mood Chips configuration (refreshes feed + applies matching DSP preset)
   const MOOD_CHIPS = [
     { id: 'trending', label: '🔥 Trending', query: null, preset: 'Flat' },
-    { id: 'lofi', label: '🌙 Late Night Lo-Fi', query: 'late night lofi chill hindi', preset: 'Slowed' },
+    { id: 'acoustic', label: '🌙 Acoustic Chill', query: 'acoustic unplugged chill hindi', preset: 'Vocal' },
     { id: 'romantic', label: '❤️ Romantic', query: 'romantic bollywood hits', preset: 'Vocal' },
     { id: '8d', label: '🎧 8D Spatial', query: '8d spatial audio songs', preset: '8D' },
     { id: 'bass', label: '⚡ Bass Boost', query: 'bass boosted party hits', preset: 'Bass Boost' }
@@ -820,16 +816,10 @@ export default function PlayerApp() {
     setActiveMood(chip.id);
 
     // Apply matching Audio Studio preset cleanly
-    if (chip.preset === 'Slowed') {
-      if (!engine.isSlowedReverb) engine.toggleSlowedReverb();
-      if (engine.is8DActive) engine.toggle8D();
-      engine.applyPreset('Flat');
-    } else if (chip.preset === '8D') {
+    if (chip.preset === '8D') {
       if (!engine.is8DActive) engine.toggle8D();
-      if (engine.isSlowedReverb) engine.toggleSlowedReverb();
       engine.applyPreset('Flat');
     } else {
-      if (engine.isSlowedReverb) engine.toggleSlowedReverb();
       if (engine.is8DActive) engine.toggle8D();
       engine.applyPreset(chip.preset);
     }
@@ -856,9 +846,7 @@ export default function PlayerApp() {
   // Handle Quick Playlist / Mood click - dynamically fetches real matching songs & queues them
   const handlePlaylistClick = async (playlist) => {
     // 1. Configure matching Audio Studio DSP Preset
-    if (playlist.vibe.toLowerCase().includes('slowed')) {
-      if (!engine.isSlowedReverb) engine.toggleSlowedReverb();
-    } else if (playlist.vibe.toLowerCase().includes('8d')) {
+    if (playlist.vibe.toLowerCase().includes('8d')) {
       if (!engine.is8DActive) engine.toggle8D();
     } else if (playlist.vibe.toLowerCase().includes('bass')) {
       engine.applyPreset('Bass Boost');
@@ -1005,7 +993,6 @@ export default function PlayerApp() {
         onPointerEnter={() => predictiveWarmTrack(track.id)}
         onTouchStart={() => predictiveWarmTrack(track.id)}
         onClick={() => {
-          triggerHaptic(10);
           if (searchQuery.trim()) saveRecentSearch(searchQuery.trim());
           playTrack(track, null, { fromSearch: currentTab === 'search' });
           setIsFullScreenOpen(true);
@@ -1095,8 +1082,7 @@ export default function PlayerApp() {
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      const list = prefix === 'search-res' && searchResults.length > 0 ? searchResults : undefined;
-                      playTrack(track, list);
+                      playTrack(track, null, { fromSearch: prefix === 'search-res' || currentTab === 'search' });
                       engine.seek(track.lyricTimestampSeconds);
                     }}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#1DB954] text-black hover:brightness-110 active:scale-95 transition-all shrink-0"
@@ -1373,8 +1359,7 @@ export default function PlayerApp() {
                     onPointerEnter={() => predictiveWarmTrack(resumeSession.track.id)}
                     onTouchStart={() => predictiveWarmTrack(resumeSession.track.id)}
                     onClick={() => {
-                      triggerHaptic(10);
-                      const targetTrack = resumeSession.track;
+                                  const targetTrack = resumeSession.track;
                       const targetSec = Number(resumeSession.currentTime || 0);
                       playTrack(targetTrack);
                       if (targetSec > 1) {
@@ -1611,8 +1596,7 @@ export default function PlayerApp() {
                                 onPointerEnter={() => predictiveWarmTrack(track.id)}
                                 onTouchStart={() => predictiveWarmTrack(track.id)}
                                 onClick={() => {
-                                  triggerHaptic(10);
-                                  playTrack(track);
+                                                          playTrack(track);
                                 }}
                                 className={`group shrink-0 w-36 sm:w-40 snap-start p-2.5 rounded-2xl border cursor-pointer transition-all space-y-2 ${
                                   isDark
@@ -1665,8 +1649,7 @@ export default function PlayerApp() {
                                 onPointerEnter={() => predictiveWarmTrack(track.id)}
                                 onTouchStart={() => predictiveWarmTrack(track.id)}
                                 onClick={() => {
-                                  triggerHaptic(10);
-                                  playTrack(track);
+                                                          playTrack(track);
                                 }}
                                 className={`group shrink-0 w-36 sm:w-40 snap-start p-2.5 rounded-2xl border cursor-pointer transition-all space-y-2 ${
                                   isDark
@@ -1719,8 +1702,7 @@ export default function PlayerApp() {
                                 onPointerEnter={() => predictiveWarmTrack(track.id)}
                                 onTouchStart={() => predictiveWarmTrack(track.id)}
                                 onClick={() => {
-                                  triggerHaptic(10);
-                                  playTrack(track);
+                                                          playTrack(track);
                                 }}
                                 className={`group shrink-0 w-36 sm:w-40 snap-start p-2.5 rounded-2xl border cursor-pointer transition-all space-y-2 ${
                                   isDark
@@ -1796,8 +1778,7 @@ export default function PlayerApp() {
                             onPointerEnter={() => predictiveWarmTrack(track.id)}
                             onTouchStart={() => predictiveWarmTrack(track.id)}
                             onClick={() => {
-                              triggerHaptic(10);
-                              playTrack(track, commutePool);
+                                                  playTrack(track, commutePool);
                             }}
                             className={`group shrink-0 w-36 sm:w-40 snap-start p-2.5 rounded-2xl border cursor-pointer transition-all space-y-2 ${
                               isDark
@@ -1843,8 +1824,7 @@ export default function PlayerApp() {
                           onPointerEnter={() => predictiveWarmTrack(track.id)}
                           onTouchStart={() => predictiveWarmTrack(track.id)}
                           onClick={() => {
-                            triggerHaptic(10);
-                            playTrack(track);
+                                              playTrack(track);
                           }}
                           className={`group shrink-0 w-36 sm:w-40 snap-start p-2.5 rounded-2xl border cursor-pointer transition-all space-y-2 ${
                             isDark
@@ -1885,8 +1865,7 @@ export default function PlayerApp() {
                           onPointerEnter={() => predictiveWarmTrack(track.id)}
                           onTouchStart={() => predictiveWarmTrack(track.id)}
                           onClick={() => {
-                            triggerHaptic(10);
-                            playTrack(track);
+                                              playTrack(track);
                           }}
                           className={`group shrink-0 w-36 sm:w-40 snap-start p-2.5 rounded-2xl border cursor-pointer transition-all space-y-2 ${
                             isDark
@@ -1985,8 +1964,7 @@ export default function PlayerApp() {
                             onPointerEnter={() => predictiveWarmTrack(t.id)}
                             onTouchStart={() => predictiveWarmTrack(t.id)}
                             onClick={() => {
-                              triggerHaptic(10);
-                              playTrack(t);
+                                                  playTrack(t);
                             }}
                             style={{
                               transform: rowOffset ? `translateX(${rowOffset * 0.6}px)` : undefined,
@@ -2206,7 +2184,7 @@ export default function PlayerApp() {
                         { id: 'songs', label: 'Songs' },
                         ...(searchArtists.length > 0 ? [{ id: 'artists', label: `Artists (${searchArtists.length})` }] : []),
                         ...(searchAlbums.length > 0 ? [{ id: 'albums', label: `Albums (${searchAlbums.length})` }] : []),
-                        { id: 'remixes', label: 'Lo-Fi & Remixes' }
+                        { id: 'remixes', label: 'Remixes & Unplugged' }
                       ].map((cat) => (
                         <button
                           key={cat.id}
@@ -2351,7 +2329,7 @@ export default function PlayerApp() {
                       Popular Right Now
                     </h3>
                     <div className="flex flex-wrap gap-2">
-                      {['Arijit Singh', 'Kumar Sanu 90s', 'Diljit Dosanjh', 'Hindi Lo-Fi', 'Atif Aslam', 'Punjabi Hits'].map((pop) => (
+                      {['Arijit Singh', 'Kumar Sanu 90s', 'Diljit Dosanjh', 'Acoustic Hits', 'Atif Aslam', 'Punjabi Hits'].map((pop) => (
                         <button
                           key={`pop-${pop}`}
                           onClick={() => {
@@ -2625,7 +2603,7 @@ export default function PlayerApp() {
                         {localTracks.length} Local Audio Files
                       </h3>
                       <p className={`text-xs ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}>
-                        Plays directly from your device with EQ, Slowed+Reverb & 8D
+                        Plays directly from your device with 10-Band EQ & 8D Spatial
                       </p>
                     </div>
 

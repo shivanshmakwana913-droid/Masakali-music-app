@@ -38,10 +38,18 @@ export default function SettingsDrawer({
   const [profile, setProfile] = useState(() => {
     try {
       const saved = localStorage.getItem('masakali_user_profile');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.name === 'Shivansh') {
+            return { ...parsed, name: 'Local Listener' };
+          }
+          return parsed;
+        }
+      }
     } catch {}
     return {
-      name: 'Shivansh',
+      name: 'Local Listener',
       avatar: '🕊️',
       isLoggedIn: true
     };
@@ -107,11 +115,11 @@ export default function SettingsDrawer({
       if (showToast) showToast('Signed out of local profile');
     } else {
       setProfile({
-        name: 'Shivansh',
+        name: 'Local Listener',
         avatar: '🕊️',
         isLoggedIn: true
       });
-      setNameInput('Shivansh');
+      setNameInput('Local Listener');
       setSelectedAvatar('🕊️');
       if (showToast) showToast('Signed in to local profile');
     }

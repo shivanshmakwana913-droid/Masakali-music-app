@@ -17,21 +17,24 @@ import {
 } from './tasteEngine.js';
 
 const RL_SESSION_KEY = 'masakali_rl_session_v1';
-const MAX_PLAYED_HISTORY = 40;
+const MAX_PLAYED_HISTORY = 60;
 
 const JUNK_CLIP_REGEX = /\b(1\s*min(?:ute)?|insta\s*viral|viral\s*mix|trending\s*version|whatsapp\s*status|status\s*video|ringtone|short\s*version|30\s*sec(?:ond)?s?|mashup|tiktok\s*version|reels?\s*audio)\b/i;
 
 const TAG_PATTERNS = {
   romantic: /\b(romantic|love|ishq|pyar|mohabbat|dil|jaan|valentine|melody|raataan|kesariya|tum hi ho|samjhawan|hawayein|gerua|shayad|channa mereya|tera ban jaunga|arijit|shreya ghoshal|atif aslam|pritam|mithoon|rahat fateh|armaan malik|jubin nautiyal|darshan raval|mohit chauhan|vishal mishra)\b/i,
-  lofi: /\b(lo-?fi|slowed|reverb|chill|ambient|night drive|study|sleep)\b/i,
+  chill: /\b(chill|ambient|night drive|relax|calm|soothing|peaceful|soft)\b/i,
   party: /\b(party|club|bass|dj|remix|dance|edm|trap|bhangra|workout|hype|phonk)\b/i,
   sad: /\b(sad|dard|tanhai|heartbreak|broken|judai|bewafa|cry|alone|emotional|tadap|hamari adhuri|agar tum saath)\b/i,
-  acoustic: /\b(acoustic|unplugged|mtv|coke studio|guitar|piano|live|sufi)\b/i,
+  acoustic: /\b(acoustic|unplugged|mtv|coke studio|guitar|piano|live|sufi|ghazal)\b/i,
   '90s': /\b(90s|80s|retro|old hindi|evergreen|kumar sanu|udit narayan|alka yagnik|kishore kumar|lata mangeshkar|mohammed rafi|jagjit singh|sonu nigam)\b/i,
   punjabi: /\b(punjabi|karan aujla|aujla|diljit dosanjh|sidhu moose|moosewala|ap dhillon|shubh|guru randhawa|hardy sandhu|harrdy sandhu|b praak|jaani|parmish|gippy|babbu maan|talwiinder|sukha|cheema|ikky|arjan dhillon|garry sandhu|ammy virk|jass manak|satinder sartaj)\b/i,
   hiphop: /\b(hip hop|hip-hop|rap|rapper|badshah|honey singh|raftaar|divine|krsna|emiway|mc stan|paradox|drake|eminem|desi hip hop|trap|phonk)\b/i,
   bhakti: /\b(bhajan|aarti|chalisa|mantra|stotra|bhakti|hanuman|shiva|krishna|ram|ganesh|durga|kirtan|devotional)\b/i
 };
+
+const FAST_TEMPO_REGEX = /\b(party|club|bass|dj|remix|dance|edm|trap|bhangra|workout|hype|phonk|rap|hip.?hop|upbeat|fast|item|peppy)\b/i;
+const SLOW_TEMPO_REGEX = /\b(sad|dard|tanhai|heartbreak|broken|judai|acoustic|unplugged|guitar|piano|ghazal|chill|ambient|calm|peaceful|ballad|bhajan|aarti|sufi)\b/i;
 
 const REGIONAL_SCENES = {
   punjabi: /\b(punjabi|karan aujla|aujla|diljit dosanjh|sidhu moose|moosewala|ap dhillon|shubh|guru randhawa|hardy sandhu|harrdy sandhu|b praak|jaani|parmish|gippy|babbu maan|talwiinder|sukha|cheema|ikky|arjan dhillon|garry sandhu|ammy virk|jass manak)\b/i,
@@ -92,7 +95,7 @@ export function normalizeSongCoreTitle(title = '') {
     .toLowerCase()
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\[[^\]]*\]/g, ' ')
-    .replace(/[-–—|].*$/, ' ')
+    .replace(/[-–—|]\s*(official|full|audio|video|lyrical?|lyrics|from\s+|unplugged|cover|reprise|remix|mashup|version|hd|4k).*$/i, ' ')
     .replace(/\b(kab aayeg[ei] tu|lofi|lo-fi|slowed|reverb|remix|hip\s*hop\s*mix|unplugged|cover|reprise|version|sanam|from\s+.*|full\s*song|audio|video|lyrics?|official|hd|4k|mix|mashup|karaoke|instrumental|8d|sped\s*up|nightcore)\b/gi, ' ')
     .replace(/\bsapnon\b/g, 'sapno')
     .replace(/\baayege\b/g, 'aayegi')
@@ -249,9 +252,76 @@ export function recordSessionReward(track) {
   recordArtistAffinity(track, 6);
 }
 
+export function extractMusicFeatures(track) {
+  if (!track) {
+    return {
+      artists: [],
+      tags: [],
+      scene: 'hindi',
+      era: 'modern',
+      tempoEnergy: 1,
+      style: 'standard',
+      duration: 210
+    };
+  }
+  const text = `${track.title || ''} ${track.artist || ''} ${track.album || ''} ${track.genre || ''} ${(track.tags || []).join(' ')}`.toLowerCase();
+  const artists = extractArtists(track.artist);
+  const tags = extractTrackTags(track);
+  const scene = detectLanguageScene(track);
+
+  let era = 'modern';
+  if (/\b(90s|80s|retro|old hindi|evergreen|kumar sanu|udit narayan|alka yagnik|kishore kumar|lata mangeshkar|mohammed rafi|jagjit singh)\b/i.test(text)) {
+    era = '90s';
+  } else if (/\b(2000s|emraan hashmi|kk|atif aslam|himesh|pritam|shaan|mohit chauhan)\b/i.test(text)) {
+    era = '2000s';
+  }
+
+  let tempoEnergy = 1; // 0 = slow/calm, 1 = medium/groove, 2 = fast/energetic
+  if (FAST_TEMPO_REGEX.test(text) || tags.includes('party') || tags.includes('hiphop')) {
+    tempoEnergy = 2;
+  } else if (SLOW_TEMPO_REGEX.test(text) || tags.includes('sad') || tags.includes('acoustic') || tags.includes('chill') || tags.includes('bhakti')) {
+    tempoEnergy = 0;
+  }
+
+  let style = 'standard';
+  if (tags.includes('acoustic') || /\b(sufi|ghazal|unplugged)\b/i.test(text)) style = 'acoustic';
+  else if (tags.includes('hiphop')) style = 'hiphop';
+  else if (tags.includes('party') || /\b(edm|synth|electronic|club)\b/i.test(text)) style = 'electronic';
+  else if (era === '90s' || tags.includes('90s')) style = 'retro';
+
+  return {
+    artists,
+    tags,
+    scene,
+    era,
+    tempoEnergy,
+    style,
+    duration: Number(track.duration || 210)
+  };
+}
+
+function getPersistentRecentTrackInfo() {
+  const ids = [];
+  const cores = [];
+  try {
+    const raw = localStorage.getItem('as_music_recently_played');
+    if (raw) {
+      const list = JSON.parse(raw);
+      if (Array.isArray(list)) {
+        for (const t of list.slice(0, 30)) {
+          if (t?.id) ids.push(t.id);
+          const c = normalizeSongCoreTitle(t?.title || '');
+          if (c) cores.push(c);
+        }
+      }
+    }
+  } catch (_) {}
+  return { ids, cores };
+}
+
 /**
- * Score and rank candidate tracks using weighted multi-factor + live session reinforcement.
- * Weights: Artist & Collab (35%), Genre/Mood/Taste Tags (30%), Language/Regional Lock (20%), Reinforcement (15%+)
+ * Score and rank candidate tracks using weighted multi-factor musical similarity + live session reinforcement.
+ * Weights: Co-occurrence (25%), Genre/Mood/Style (30%), Tempo/Energy/Duration (15%), Language/Era (20%), Artist/RL (10%)
  */
 export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraExcludes = [], limit = 12) {
   if (!Array.isArray(candidates) || candidates.length === 0) return [];
@@ -261,6 +331,7 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
   const persistentSkipped = getSkippedCooldownIds();
   const persistentAffinity = getArtistAffinityMap();
   const userTaste = getUserTaste();
+  const persistentRecent = getPersistentRecentTrackInfo();
   const tasteLangs = (userTaste?.languages || []).map((l) => String(l).toLowerCase());
   const tasteArtists = (userTaste?.artists || []).map((a) => String(a).toLowerCase());
 
@@ -268,99 +339,127 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
     ...session.playedHistory,
     ...session.skippedSongs,
     ...persistentSkipped,
+    ...persistentRecent.ids,
     ...(Array.isArray(extraExcludes) ? extraExcludes : []),
     ...(seedTrack?.id ? [seedTrack.id] : [])
   ]);
 
-  const seedArtists = extractArtists(seedTrack?.artist || '');
+  const seedFeatures = extractMusicFeatures(seedTrack);
+  const seedArtists = seedFeatures.artists;
   const seedPrimary = seedArtists[0] || '';
-  const seedTags = new Set(extractTrackTags(seedTrack));
-  const seedScene = detectLanguageScene(seedTrack);
+  const seedTags = new Set(seedFeatures.tags);
+  const seedScene = seedFeatures.scene;
   const seedCoreTitle = normalizeSongCoreTitle(seedTrack?.title || '');
 
   const seenIds = new Set(excludeSet);
-  const seenCoreTitles = [...(session.playedCoreTitles || [])];
+  const seenCoreTitles = [...new Set([...(session.playedCoreTitles || []), ...persistentRecent.cores])];
   if (seedCoreTitle && !seenCoreTitles.includes(seedCoreTitle)) {
     seenCoreTitles.push(seedCoreTitle);
   }
   const scored = [];
 
-  for (const cand of candidates) {
+  for (let idx = 0; idx < candidates.length; idx++) {
+    const cand = candidates[idx];
     if (!cand?.id || seenIds.has(cand.id)) continue;
     if (isJunkOrShortCandidate(cand)) continue;
 
     const candCoreTitle = normalizeSongCoreTitle(cand.title);
     if (hasCoreTitleMatch(candCoreTitle, seenCoreTitles)) continue;
 
-    const candArtists = extractArtists(cand.artist);
-    const candTags = extractTrackTags(cand);
-    const candScene = detectLanguageScene(cand);
+    const candFeatures = extractMusicFeatures(cand);
+    const candArtists = candFeatures.artists;
+    const candTags = candFeatures.tags;
+    const candScene = candFeatures.scene;
     if (seedTrack && !isSceneCompatible(seedScene, candScene, cand, seedTags, candTags)) continue;
 
     seenIds.add(cand.id);
     if (candCoreTitle) seenCoreTitles.push(candCoreTitle);
 
-    // 1. 40% Co-occurrence / Native Related Tracks (YT UpNext / Saavn Suggestions / Same Album)
+    // 1. Co-occurrence / Native Related Tracks (25%)
     let relatedScore = 0;
     const isNativeRelated = Boolean(cand.isNativeRelated || (cand.tags || []).some((t) => /upnext|suggestions|smart radio/i.test(String(t))));
-    if (isNativeRelated) relatedScore += 40;
-    else if (seedTrack?.album && cand.album && seedTrack.album !== 'Single' && String(seedTrack.album).toLowerCase() === String(cand.album).toLowerCase()) {
-      relatedScore += 30;
+    if (isNativeRelated) relatedScore += 25;
+    else if (seedTrack?.album && cand.album && !/^(single|youtube music|audius|youTube music)$/i.test(seedTrack.album) && String(seedTrack.album).toLowerCase() === String(cand.album).toLowerCase()) {
+      relatedScore += 10;
     }
 
-    // 2. 30% Mood, Tempo & Genre Match
+    // 2. Genre, Mood & Musical Style Similarity (30%)
     let vibeScore = 0;
-    if (seedTrack?.genre && cand.genre && String(seedTrack.genre).toLowerCase() === String(cand.genre).toLowerCase()) {
-      vibeScore += 18;
+    if (seedTrack?.genre && cand.genre && !/^(song|music|youtube)$/i.test(seedTrack.genre) && String(seedTrack.genre).toLowerCase() === String(cand.genre).toLowerCase()) {
+      vibeScore += 12;
     }
     if (seedTags.size > 0 && candTags.length > 0) {
       const overlap = candTags.filter((t) => seedTags.has(t)).length;
-      vibeScore += Math.min(18, overlap * 10);
+      const union = new Set([...seedTags, ...candTags]).size || 1;
+      vibeScore += Math.round((overlap / union) * 18);
+    }
+    if (seedFeatures.style !== 'standard' && candFeatures.style === seedFeatures.style) {
+      vibeScore += 8;
     }
 
-    // 3. 20% Trending / Popular Hits in the Same Language & Vibe
-    let langTrendingScore = candScene === seedScene ? 15 : 0;
-    if (tasteLangs.includes(candScene)) langTrendingScore += 5;
+    // 3. Tempo, Energy & Duration Continuity (15%)
+    let tempoScore = 0;
+    const energyDiff = Math.abs(seedFeatures.tempoEnergy - candFeatures.tempoEnergy);
+    if (energyDiff === 0) tempoScore += 12;
+    else if (energyDiff === 1) tempoScore += 5;
+    else tempoScore -= 25;
 
-    // 4. 10% Same Artist / Collaborators (kept low so it never spams one singer)
+    if (seedFeatures.duration > 60 && candFeatures.duration > 60) {
+      const durRatio = Math.min(seedFeatures.duration, candFeatures.duration) / Math.max(seedFeatures.duration, candFeatures.duration);
+      if (durRatio >= 0.65) tempoScore += 5;
+    }
+
+    // 4. Language, Regional Scene & Era Alignment (20%)
+    let langEraScore = candScene === seedScene ? 15 : 0;
+    if (candFeatures.era === seedFeatures.era) langEraScore += 5;
+    if (tasteLangs.includes(candScene)) langEraScore += 3;
+
+    // 5. Artist & Collaborator Connection + Session Reinforcement (10%)
     let artistScore = 0;
-    if (seedPrimary && candArtists.some((a) => a === seedPrimary || a.includes(seedPrimary) || seedPrimary.includes(a))) {
-      artistScore += 10;
-    } else if (candArtists.some((a) => seedArtists.slice(1).includes(a))) {
-      artistScore += 8;
+    if (candArtists.some((a) => seedArtists.slice(1).includes(a))) {
+      artistScore += 9; // Collaborator / featured artist connection
+    } else if (seedPrimary && candArtists.some((a) => a === seedPrimary || a.includes(seedPrimary) || seedPrimary.includes(a))) {
+      artistScore += 4;
     }
     if (tasteArtists.some((ta) => candArtists.some((ca) => ca.includes(ta) || ta.includes(ca)))) {
-      artistScore += 5;
+      artistScore += 4;
     }
 
-    // 5. Real-Time Reinforcement Modifier (live session skip/like weights + persistent affinity)
+    // Real-Time Reinforcement Modifier (capped so user's current song vibe always leads)
     let rlScore = 0;
     for (const a of candArtists) {
-      rlScore += Number(session.artistWeights[a] || 0);
-      rlScore += Math.min(10, Number(persistentAffinity[a] || 0));
+      rlScore += Math.max(-30, Math.min(20, Number(session.artistWeights[a] || 0) * 0.4));
+      rlScore += Math.min(6, Number(persistentAffinity[a] || 0) * 0.25);
     }
     for (const t of candTags) {
-      rlScore += Number(session.tagWeights[t] || 0);
+      rlScore += Math.max(-20, Math.min(15, Number(session.tagWeights[t] || 0) * 0.4));
     }
-    rlScore += scoreTrackByTaste(cand, tasteProfile) * 0.5;
+    rlScore += Math.max(-15, Math.min(12, scoreTrackByTaste(cand, tasteProfile) * 0.2));
 
-    const jitter = Math.random() * 8;
-    const totalScore = relatedScore + vibeScore + langTrendingScore + artistScore + rlScore + jitter;
-    scored.push({ track: cand, score: totalScore, primaryArtist: candArtists[0] || '' });
+    // Cooldown penalty for recently played artists in this session
+    const candPrimary = candArtists[0] || '';
+    const recentWindow = (session.recentArtists || []).slice(-3);
+    if (candPrimary && recentWindow.includes(candPrimary)) {
+      rlScore -= 18;
+    }
+
+    const totalScore = relatedScore + vibeScore + tempoScore + langEraScore + artistScore + rlScore;
+    scored.push({ track: cand, score: totalScore, primaryArtist: candPrimary, idx });
   }
 
-  scored.sort((a, b) => b.score - a.score);
+  scored.sort((a, b) => (b.score - a.score) || (a.idx - b.idx) || String(a.track.id).localeCompare(String(b.track.id)));
 
   // Enforce strict anti-back-to-back singer & max 1 same-artist song per 4 tracks
   const diverse = [];
   const deferred = [];
   let lastPrimary = seedPrimary;
+  const recentArtistQueue = [...(session.recentArtists || []).slice(-2)];
   let sinceSameArtist = 0;
 
   for (const item of scored) {
     const p = item.primaryArtist;
     const isSeedArtist = Boolean(seedPrimary && p && (p === seedPrimary || p.includes(seedPrimary) || seedPrimary.includes(p)));
-    const isBackToBack = Boolean(lastPrimary && p && p === lastPrimary);
+    const isBackToBack = Boolean((lastPrimary && p && p === lastPrimary) || (p && recentArtistQueue.includes(p)));
 
     if (isBackToBack || (isSeedArtist && sinceSameArtist < 4)) {
       deferred.push(item.track);
@@ -368,6 +467,10 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
     }
     diverse.push(item.track);
     lastPrimary = p;
+    if (p) {
+      recentArtistQueue.push(p);
+      if (recentArtistQueue.length > 2) recentArtistQueue.shift();
+    }
     sinceSameArtist = isSeedArtist ? 0 : sinceSameArtist + 1;
     if (diverse.length >= limit) break;
   }
@@ -375,7 +478,7 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
   for (const dt of deferred) {
     if (diverse.length >= limit) break;
     const p = extractArtists(dt.artist)[0] || '';
-    if (p && p === lastPrimary) continue;
+    if (diverse.length > 0 && p && p === lastPrimary) continue;
     diverse.push(dt);
     lastPrimary = p;
   }

@@ -4,7 +4,7 @@ import { mockTracks } from '../data/mockTracks';
 
 export default function InteractivePreview({ onLaunch }) {
   const [isPlaying, setIsPlaying] = useState(true);
-  const [activeVibe, setActiveVibe] = useState('slowed'); // 'slowed' | '8d' | 'bass'
+  const [activeVibe, setActiveVibe] = useState('8d'); // 'vocal' | '8d' | 'bass'
   const [currentLineIndex, setCurrentLineIndex] = useState(1);
   const [progress, setProgress] = useState(24);
 
@@ -134,15 +134,15 @@ export default function InteractivePreview({ onLaunch }) {
           </div>
           <div className="grid grid-cols-3 gap-2">
             <button
-              onClick={() => setActiveVibe(activeVibe === 'slowed' ? '' : 'slowed')}
+              onClick={() => setActiveVibe(activeVibe === 'vocal' ? '' : 'vocal')}
               className={`px-2.5 py-2 rounded-xl text-xs font-medium border flex flex-col items-center gap-1 transition-all ${
-                activeVibe === 'slowed'
+                activeVibe === 'vocal'
                   ? 'bg-violet-500/20 border-violet-400 text-violet-200 shadow-[0_0_15px_rgba(139,92,246,0.2)]'
                   : 'bg-pitch-surface/60 border-white/[0.06] text-zinc-400 hover:text-zinc-200'
               }`}
             >
               <Waves className="w-3.5 h-3.5 text-violet-400" />
-              <span>Slowed + Reverb</span>
+              <span>Vocal Clarity</span>
             </button>
 
             <button

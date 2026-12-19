@@ -21,10 +21,7 @@ export default function RingtoneClipperModal({
     formatTime,
     eqGains,
     activePreset,
-    isSlowedReverb,
     playbackSpeed,
-    rainLevel = 0,
-    vinylLevel = 0,
     showToast
   } = engine;
 
@@ -79,7 +76,6 @@ export default function RingtoneClipperModal({
 
   // Render & Download Ringtone with active live effects baked in
   const handleExportRingtone = async () => {
-    triggerHaptic(10);
     setIsExporting(true);
     showToast('Rendering ringtone with studio effects...');
 
@@ -89,10 +85,7 @@ export default function RingtoneClipperModal({
         startTime,
         duration: clipDuration,
         eqGains,
-        playbackSpeed,
-        isSlowedReverb,
-        rainLevel,
-        vinylLevel
+        playbackSpeed
       });
 
       // Trigger native download
@@ -166,12 +159,6 @@ export default function RingtoneClipperModal({
             <span className="font-semibold">Effects included:</span>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
-            {isSlowedReverb && (
-              <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${isDark ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-zinc-200 border-zinc-300 text-black'
-                }`}>
-                Slowed + Reverb
-              </span>
-            )}
             {playbackSpeed !== 1.0 && (
               <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${isDark ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-zinc-200 border-zinc-300 text-black'
                 }`}>
@@ -182,18 +169,6 @@ export default function RingtoneClipperModal({
               }`}>
               EQ: {activePreset}
             </span>
-            {rainLevel > 0 && (
-              <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${isDark ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-zinc-200 border-zinc-300 text-black'
-                }`}>
-                🌧️ Rain {Math.round(rainLevel * 100)}%
-              </span>
-            )}
-            {vinylLevel > 0 && (
-              <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${isDark ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-zinc-200 border-zinc-300 text-black'
-                }`}>
-                📻 Vinyl {Math.round(vinylLevel * 100)}%
-              </span>
-            )}
           </div>
         </div>
 
