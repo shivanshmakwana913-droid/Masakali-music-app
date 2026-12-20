@@ -1,0 +1,355 @@
+// Masakali Part B: Two-Stage Hybrid "Up Next" Recommendation & Queue Engine
+// Stage 1: Multi-Bucket Candidate Generation (40% Track Radio, 30% Taste Affinity, 20% Vibe/Era Bridge, 10% Fresh Discovery)
+// Stage 2: Re-Ranking & Continuity Guardrails (Version Hygiene, Max 2 per 5-track Artist Window, 80/20 Mix, Real-Time Skip Pivot)
+
+import { fetchRadioTracks, fetchTrendingMusic, searchMusic } from './musicApi.js';
+import {
+  extractMusicFeatures,
+  normalizeSongCoreTitle,
+  scoreAndRankCandidates
+} from '../utils/recommendationEngine.js';
+import { extractArtists } from '../utils/nextSongAlgo.js';
+
+const USER_TASTE_STORE_KEY = 'masakali_user_taste_store_v1';
+const MAX_RECENT_HISTORY = 35;
+const VERSION_HYGIENE_REGEX = /\b(slowed|reverb|8d|karaoke|instrumental|ringtone|nightcore|sped\s*up)\b/i;
+
+function defaultTasteStore() {
+  return {
+    likedTracks: [],        // [{ id, title, artist, album, genre, tags, duration }]
+    completedTracks: [],    // >= 65% played
+    skippedTracks: [],      // < 30s skipped (permanently blocked IDs)
+    recentHistory: [],      // last 35 played track IDs
+    artistPenalties: {},    // { [primaryArtist]: { remainingTracks: 10, factor: 0.5 } }
+    consecutiveSkips: 0
+  };
+}
+
+export function loadUserTasteStore() {
+  try {
+    const raw = localStorage.getItem(USER_TASTE_STORE_KEY);
+    if (!raw) return defaultTasteStore();
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return defaultTasteStore();
+    return {
+      likedTracks: Array.isArray(parsed.likedTracks) ? parsed.likedTracks.slice(-60) : [],
+      completedTracks: Array.isArray(parsed.completedTracks) ? parsed.completedTracks.slice(-60) : [],
+      skippedTracks: Array.isArray(parsed.skippedTracks) ? parsed.skippedTracks.slice(-200) : [],
+      recentHistory: Array.isArray(parsed.recentHistory) ? parsed.recentHistory.slice(-MAX_RECENT_HISTORY) : [],
+      artistPenalties: parsed.artistPenalties && typeof parsed.artistPenalties === 'object' ? parsed.artistPenalties : {},
+      consecutiveSkips: Number(parsed.consecutiveSkips) || 0
+    };
+  } catch {
+    return defaultTasteStore();
+  }
+}
+
+function saveUserTasteStore(store) {
+  try {
+    localStorage.setItem(USER_TASTE_STORE_KEY, JSON.stringify({
+      likedTracks: (store.likedTracks || []).slice(-60),
+      completedTracks: (store.completedTracks || []).slice(-60),
+      skippedTracks: (store.skippedTracks || []).slice(-200),
+      recentHistory: (store.recentHistory || []).slice(-MAX_RECENT_HISTORY),
+      artistPenalties: store.artistPenalties || {},
+      consecutiveSkips: Number(store.consecutiveSkips) || 0
+    }));
+  } catch {}
+}
+
+function compactTrack(track) {
+  return {
+    id: track.id,
+    title: track.title || '',
+    artist: track.artist || '',
+    album: track.album || '',
+    genre: track.genre || '',
+    duration: Number(track.duration || 210),
+    tags: Array.isArray(track.tags) ? track.tags.slice(0, 6) : []
+  };
+}
+
+export function recordTastePlayStart(track) {
+  if (!track?.id) return;
+  const store = loadUserTasteStore();
+  store.recentHistory = [
+    ...store.recentHistory.filter((id) => id !== track.id),
+    track.id
+  ].slice(-MAX_RECENT_HISTORY);
+
+  // Decrement active artist skip penalties on each new track played
+  for (const [artist, pen] of Object.entries(store.artistPenalties)) {
+    if (!pen || pen.remainingTracks <= 1) {
+      delete store.artistPenalties[artist];
+    } else {
+      store.artistPenalties[artist] = { ...pen, remainingTracks: pen.remainingTracks - 1 };
+    }
+  }
+  saveUserTasteStore(store);
+}
+
+export function recordTasteLike(track, isLiked = true) {
+  if (!track?.id) return;
+  const store = loadUserTasteStore();
+  if (isLiked) {
+    store.likedTracks = [
+      ...store.likedTracks.filter((t) => t.id !== track.id),
+      compactTrack(track)
+    ].slice(-60);
+  } else {
+    store.likedTracks = store.likedTracks.filter((t) => t.id !== track.id);
+  }
+  saveUserTasteStore(store);
+}
+
+export function recordTasteCompleted(track, playedRatio = 1) {
+  if (!track?.id || playedRatio < 0.65) return;
+  const store = loadUserTasteStore();
+  store.completedTracks = [
+    ...store.completedTracks.filter((t) => t.id !== track.id),
+    compactTrack(track)
+  ].slice(-60);
+  store.consecutiveSkips = 0; // Reset skip streak on genuine listen
+  saveUserTasteStore(store);
+}
+
+export function recordTasteSkip(track, elapsedSeconds) {
+  if (!track?.id || typeof elapsedSeconds !== 'number') {
+    return { shouldPivot: false, blockedId: null };
+  }
+  const store = loadUserTasteStore();
+  if (elapsedSeconds < 30) {
+    if (!store.skippedTracks.includes(track.id)) {
+      store.skippedTracks.push(track.id);
+    }
+    const primaryArtist = extractArtists(track.artist)[0] || '';
+    if (primaryArtist) {
+      store.artistPenalties[primaryArtist] = { remainingTracks: 10, factor: 0.5 };
+    }
+    store.consecutiveSkips = (store.consecutiveSkips || 0) + 1;
+    const shouldPivot = store.consecutiveSkips >= 2;
+    if (shouldPivot) {
+      store.consecutiveSkips = 0;
+    }
+    saveUserTasteStore(store);
+    return { shouldPivot, blockedId: track.id, droppedArtist: primaryArtist };
+  }
+
+  store.consecutiveSkips = 0;
+  saveUserTasteStore(store);
+  return { shouldPivot: false, blockedId: null };
+}
+
+/**
+ * Version Hygiene: filter out slowed + reverb, 8D, karaoke, instrumental, and ringtone tracks.
+ */
+export function passesVersionHygiene(track) {
+  if (!track?.id) return false;
+  const text = `${track.title || ''} ${track.album || ''}`;
+  return !VERSION_HYGIENE_REGEX.test(text);
+}
+
+/**
+ * Artist Diversity Guardrail:
+ * Never schedule more than 2 songs by the same lead artist within any 5-track window.
+ */
+export function enforceArtistWindowDiversity(tracks = [], maxPerWindow = 2, windowSize = 5) {
+  const result = [];
+  const deferred = [];
+
+  for (const t of tracks) {
+    const primary = extractArtists(t.artist)[0] || '';
+    if (primary) {
+      const recentWindow = result.slice(-(windowSize - 1));
+      const count = recentWindow.filter((r) => (extractArtists(r.artist)[0] || '') === primary).length;
+      if (count >= maxPerWindow) {
+        deferred.push(t);
+        continue;
+      }
+    }
+    result.push(t);
+  }
+
+  for (const dt of deferred) {
+    result.push(dt);
+  }
+  return result;
+}
+
+/**
+ * 80/20 Mix Ordering:
+ * Orders every batch of 10 auto-queued songs as 8 familiar-vibe tracks and 2 fresh discovery tracks
+ * placed at positions #4 and #8 (0-indexed 3 and 7).
+ */
+export function compose8020Mix(familiarTracks = [], discoveryTracks = [], limit = 10) {
+  const fam = [...familiarTracks];
+  const disc = [...discoveryTracks];
+  const mixed = [];
+
+  for (let i = 0; i < limit; i++) {
+    const posInBatch = i % 10;
+    const wantsDiscovery = posInBatch === 3 || posInBatch === 7;
+    if (wantsDiscovery && disc.length > 0) {
+      mixed.push({ ...disc.shift(), isDiscoveryPick: true });
+    } else if (fam.length > 0) {
+      mixed.push({ ...fam.shift(), isDiscoveryPick: false });
+    } else if (disc.length > 0) {
+      mixed.push({ ...disc.shift(), isDiscoveryPick: true });
+    }
+  }
+  return mixed;
+}
+
+/**
+ * Stage 1: Multi-Bucket Candidate Generation (~35 candidates across 4 buckets)
+ */
+async function generateMultiBucketCandidates(seedTrack, store, extraExcludes = []) {
+  const features = extractMusicFeatures(seedTrack);
+  const topTasteTrack = store.likedTracks[store.likedTracks.length - 1]
+    || store.completedTracks[store.completedTracks.length - 1]
+    || null;
+  const tasteArtist = topTasteTrack ? extractArtists(topTasteTrack.artist)[0] : '';
+
+  const vibeQuery = `${features.scene !== 'hindi' ? features.scene + ' ' : ''}${features.tags[0] || ''} ${features.era !== 'modern' ? features.era : ''} hits`.trim();
+  const tasteQuery = tasteArtist ? `${tasteArtist} hits` : '';
+
+  const [radioRes, tasteRes, vibeRes, trendingRes] = await Promise.all([
+    // Bucket 1 (40%): Track Radio
+    seedTrack?.id
+      ? fetchRadioTracks(seedTrack.id, seedTrack.title, seedTrack.artist, extraExcludes).catch(() => [])
+      : Promise.resolve([]),
+    // Bucket 2 (30%): User Taste Affinity
+    tasteQuery
+      ? searchMusic(tasteQuery, false, 1, 12).then((r) => r?.tracks || []).catch(() => [])
+      : Promise.resolve([]),
+    // Bucket 3 (20%): Vibe & Era Bridge
+    vibeQuery
+      ? searchMusic(vibeQuery, false, 1, 10).then((r) => r?.tracks || []).catch(() => [])
+      : Promise.resolve([]),
+    // Bucket 4 (10%): Fresh Discovery
+    fetchTrendingMusic(false).catch(() => [])
+  ]);
+
+  return {
+    radioBucket: (Array.isArray(radioRes) ? radioRes : []).slice(0, 14),
+    tasteBucket: (Array.isArray(tasteRes) ? tasteRes : []).slice(0, 10),
+    vibeBucket: (Array.isArray(vibeRes) ? vibeRes : []).slice(0, 7),
+    discoveryBucket: (Array.isArray(trendingRes) ? trendingRes : []).slice(0, 8)
+  };
+}
+
+/**
+ * Stage 2: Re-Rank & Apply Continuity Guardrails
+ */
+export function rankAndGuardUpNext(buckets, seedTrack, storeInput = null, extraExcludes = [], limit = 10) {
+  const store = storeInput || loadUserTasteStore();
+  const excludeIds = new Set([
+    ...store.recentHistory,
+    ...store.skippedTracks,
+    ...(Array.isArray(extraExcludes) ? extraExcludes : []),
+    ...(seedTrack?.id ? [seedTrack.id] : [])
+  ]);
+
+  const seenCores = new Set(
+    seedTrack?.title ? [normalizeSongCoreTitle(seedTrack.title)].filter(Boolean) : []
+  );
+
+  const filterClean = (list) => {
+    const out = [];
+    for (const t of list || []) {
+      if (!t?.id || excludeIds.has(t.id)) continue;
+      if (!passesVersionHygiene(t)) continue;
+      const core = normalizeSongCoreTitle(t.title || '');
+      if (core && seenCores.has(core)) continue;
+      out.push(t);
+    }
+    return out;
+  };
+
+  const familiarRaw = filterClean([
+    ...(buckets.radioBucket || []),
+    ...(buckets.tasteBucket || []),
+    ...(buckets.vibeBucket || [])
+  ]);
+  const discoveryRaw = filterClean(buckets.discoveryBucket || []);
+
+  // Score familiar & discovery pools using deterministic similarity + artist skip penalty (50% reduction)
+  const applySkipPenalty = (ranked) =>
+    ranked
+      .map((t, idx) => {
+        const primary = extractArtists(t.artist)[0] || '';
+        const penalty = primary ? store.artistPenalties[primary] : null;
+        const factor = penalty && penalty.remainingTracks > 0 ? penalty.factor : 1;
+        return { t, adjustedRank: (ranked.length - idx) * factor };
+      })
+      .sort((a, b) => b.adjustedRank - a.adjustedRank)
+      .map((x) => x.t);
+
+  const rankedFamiliar = applySkipPenalty(
+    scoreAndRankCandidates(familiarRaw, seedTrack, [...excludeIds], limit)
+  );
+  const familiarIds = new Set(rankedFamiliar.map((t) => t.id));
+  const rankedDiscovery = applySkipPenalty(
+    scoreAndRankCandidates(
+      discoveryRaw.filter((t) => !familiarIds.has(t.id)),
+      seedTrack,
+      [...excludeIds, ...familiarIds],
+      Math.max(4, Math.ceil(limit * 0.3))
+    )
+  );
+
+  const mixed = compose8020Mix(rankedFamiliar, rankedDiscovery, limit);
+  const diverse = enforceArtistWindowDiversity(mixed, 2, 5);
+  return diverse.slice(0, limit).map((t) => ({ ...t, isAutoRadio: true, isManualQueue: false }));
+}
+
+/**
+ * Full Two-Stage Hybrid Up Next Generator
+ */
+export async function generateUpNextTracks(seedTrack, existingQueue = [], limit = 10) {
+  if (!seedTrack?.id || String(seedTrack.id).startsWith('local-')) return [];
+  const store = loadUserTasteStore();
+  const extraExcludes = [
+    ...existingQueue.map((q) => q?.id).filter(Boolean)
+  ];
+  const buckets = await generateMultiBucketCandidates(seedTrack, store, extraExcludes);
+  return rankAndGuardUpNext(buckets, seedTrack, store, extraExcludes, limit);
+}
+
+/**
+ * Real-Time Skip Pivot: rebuilds Up Next from likedTracks + trending mood tracks,
+ * dropping the skipped seed artist.
+ */
+export async function rebuildUpNextOnSkipPivot(droppedArtist = '', existingQueue = [], limit = 10) {
+  const store = loadUserTasteStore();
+  const pivotSeed = store.likedTracks[store.likedTracks.length - 1]
+    || store.completedTracks[store.completedTracks.length - 1]
+    || null;
+  const excludeIds = existingQueue.map((q) => q?.id).filter(Boolean);
+
+  const trending = await fetchTrendingMusic(false).catch(() => []);
+  const radio = pivotSeed?.id
+    ? await fetchRadioTracks(pivotSeed.id, pivotSeed.title, pivotSeed.artist, excludeIds).catch(() => [])
+    : [];
+
+  const filterDropped = (list) =>
+    (list || []).filter((t) => {
+      if (!t?.id) return false;
+      if (!droppedArtist) return true;
+      const primary = extractArtists(t.artist)[0] || '';
+      return primary !== droppedArtist.toLowerCase();
+    });
+
+  return rankAndGuardUpNext(
+    {
+      radioBucket: filterDropped(radio),
+      tasteBucket: filterDropped(store.likedTracks),
+      vibeBucket: [],
+      discoveryBucket: filterDropped(trending)
+    },
+    pivotSeed || trending[0],
+    store,
+    excludeIds,
+    limit
+  );
+}

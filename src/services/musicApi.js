@@ -4,6 +4,7 @@ import {
   getCachedResolvedAudio,
   warmAudioStream
 } from './audioResolver.js';
+import { findSongByLyrics, isLyricPhraseQuery } from './lyricsFinder.js';
 import {
   searchYouTubeDirect,
   fetchYouTubeAutocomplete,
@@ -312,15 +313,32 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
 
   const runSearch = (async () => {
     const effectiveQ = safePage === 1 ? cleanQ : `${cleanQ} ${safePage === 2 ? 'lofi unplugged remix' : 'hits'}`;
-  const [catalogTracks, liveLyricMatches] = await Promise.all([
+  const useExactLyricFinder = safePage === 1 && isLyricPhraseQuery(cleanQ);
+  const [catalogTracks, lyricFinderRes, liveLyricMatches] = await Promise.all([
     searchYouTubeDirect(effectiveQ, limit),
-    safePage === 1 ? fetchLiveLyricMatches(cleanQ) : Promise.resolve([])
+    useExactLyricFinder ? findSongByLyrics(cleanQ).catch(() => null) : Promise.resolve(null),
+    safePage === 1 && !useExactLyricFinder ? fetchLiveLyricMatches(cleanQ) : Promise.resolve([])
   ]);
 
   let tracks = Array.isArray(catalogTracks) ? [...catalogTracks] : [];
   let matchedFromLyrics = false;
   let lyricMatchInfo = null;
   let correctedQuery = null;
+
+  if (lyricFinderRes && Array.isArray(lyricFinderRes.verifiedTracks) && lyricFinderRes.verifiedTracks.length > 0) {
+    const existingIds = new Set(tracks.map((t) => t.id));
+    const exactTop = lyricFinderRes.verifiedTracks.filter((t) => t?.id && !existingIds.has(t.id));
+    const updatedExisting = tracks.map((t) => {
+      const hit = lyricFinderRes.verifiedTracks.find((vt) => vt.id === t.id);
+      return hit ? { ...t, ...hit } : t;
+    });
+    tracks = [...exactTop, ...updatedExisting];
+    if (lyricFinderRes.lyricMatchInfo) {
+      matchedFromLyrics = true;
+      lyricMatchInfo = lyricFinderRes.lyricMatchInfo;
+      correctedQuery = lyricFinderRes.correctedQuery;
+    }
+  }
 
   if (safePage === 1 && Array.isArray(liveLyricMatches) && liveLyricMatches.length > 0) {
     const findBestCatalogMatch = (list, lyrMatch) => {

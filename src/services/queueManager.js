@@ -3,7 +3,6 @@
 // max-2-consecutive-artist diversity, and behavioral signals (played/liked/skipped).
 
 import {
-  fetchZeroCostRecommendations,
   normalizeSongCoreTitle
 } from '../utils/recommendationEngine.js';
 import { extractArtists } from '../utils/nextSongAlgo.js';
@@ -14,10 +13,18 @@ import {
   recordHighListen,
   loadTasteProfile
 } from '../utils/tasteEngine.js';
+import {
+  generateUpNextTracks,
+  rebuildUpNextOnSkipPivot,
+  recordTastePlayStart,
+  recordTasteLike,
+  recordTasteCompleted,
+  recordTasteSkip
+} from './upNextEngine.js';
 
 const QUEUE_STORE_KEY = 'masakali_queue_store_v1';
-const MAX_RECENT_EXCLUSIONS = 20;
-const REFILL_THRESHOLD = 3;
+const MAX_RECENT_EXCLUSIONS = 35;
+const REFILL_THRESHOLD = 4;
 
 function safeReadStore() {
   try {
@@ -80,11 +87,13 @@ export function recordQueuePlayedSignal(track) {
   }
   safeWriteStore(store);
   recordTrackStarted(track);
+  recordTastePlayStart(track);
 }
 
-export function recordQueueCompletedSignal(track) {
+export function recordQueueCompletedSignal(track, playedRatio = 1) {
   if (!track?.id) return;
   recordHighListen(track);
+  recordTasteCompleted(track, playedRatio);
 }
 
 export function recordQueueLikedSignal(track, isLiked = true) {
@@ -97,16 +106,19 @@ export function recordQueueLikedSignal(track, isLiked = true) {
   }
   safeWriteStore(store);
   recordLikeSignal(track, isLiked);
+  recordTasteLike(track, isLiked);
 }
 
 export function recordQueueSkippedSignal(track, elapsedSeconds) {
-  if (!track?.id) return { earlySkip: false };
+  if (!track?.id) return { earlySkip: false, shouldPivot: false };
   const store = safeReadStore();
-  if (!store.skippedIds.includes(track.id)) {
+  if (elapsedSeconds < 30 && !store.skippedIds.includes(track.id)) {
     store.skippedIds.push(track.id);
   }
   safeWriteStore(store);
-  return recordSkipSignal(track, elapsedSeconds);
+  const tasteRes = recordSkipSignal(track, elapsedSeconds);
+  const pivotRes = recordTasteSkip(track, elapsedSeconds);
+  return { ...tasteRes, ...pivotRes };
 }
 
 export function shouldRefillQueue(queue = []) {
@@ -175,19 +187,17 @@ export function filterAndDeduplicateQueue(candidates = [], currentTrack = null, 
 }
 
 /**
- * Fetch 8-10 related songs for Auto-Radio / Continuous Refill, deduplicated and diversity-filtered.
+ * Fetch 8-10 related songs for Auto-Radio / Continuous Refill using Two-Stage Hybrid Engine.
  */
 export async function fetchAutoRadioTracks(seedTrack, existingQueue = [], limit = 10) {
   if (!seedTrack?.id || String(seedTrack.id).startsWith('local-')) return [];
-  const store = safeReadStore();
-  const excludeIds = [
-    seedTrack.id,
-    ...existingQueue.map((q) => q?.id).filter(Boolean),
-    ...store.recentPlayedIds.slice(-MAX_RECENT_EXCLUSIONS),
-    ...store.skippedIds
-  ];
-
-  const raw = await fetchZeroCostRecommendations(seedTrack, excludeIds, Math.max(10, limit + 4));
+  const raw = await generateUpNextTracks(seedTrack, existingQueue, Math.max(10, limit));
   const filtered = filterAndDeduplicateQueue(raw, seedTrack, existingQueue);
+  return filtered.slice(0, limit).map((t) => ({ ...t, isAutoRadio: true, isManualQueue: false }));
+}
+
+export async function rebuildQueueOnSkipPivot(droppedArtist = '', manualQueue = [], limit = 10) {
+  const raw = await rebuildUpNextOnSkipPivot(droppedArtist, manualQueue, limit);
+  const filtered = filterAndDeduplicateQueue(raw, null, manualQueue);
   return filtered.slice(0, limit).map((t) => ({ ...t, isAutoRadio: true, isManualQueue: false }));
 }

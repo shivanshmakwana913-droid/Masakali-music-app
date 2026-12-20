@@ -1067,6 +1067,9 @@ export default function PlayerApp() {
             </div>
             {track.matchedLyricLine && (
               <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-[#1DB954]/15 text-[#1DB954] border border-[#1DB954]/30 shrink-0">
+                  Matched in lyrics
+                </span>
                 <span
                   className={`inline-flex items-center max-w-full px-2 py-0.5 rounded-full text-[11px] italic truncate border ${
                     isDark

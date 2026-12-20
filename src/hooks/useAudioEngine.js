@@ -26,7 +26,8 @@ import {
   recordQueueLikedSignal,
   recordQueueSkippedSignal,
   shouldRefillQueue,
-  fetchAutoRadioTracks
+  fetchAutoRadioTracks,
+  rebuildQueueOnSkipPivot
 } from '../services/queueManager';
 import { fetchSponsorSegments } from '../utils/sponsorBlock';
 import { recordTrackPlay, recordListeningSeconds } from '../utils/musicStats';
@@ -1544,12 +1545,27 @@ export function useAudioEngine(initialTracks = []) {
   // Next Track with Smart Auto-Mix Support & Real-Time Early/Mid-Skip Reinforcement (< 15s / 15-40s)
   const handleNextTrack = useCallback(async () => {
     cancelCrossfade();
-    let skipRes = { earlySkip: false, midSkip: false, primaryArtist: '', moods: [] };
+    let skipRes = { earlySkip: false, midSkip: false, primaryArtist: '', moods: [], shouldPivot: false, droppedArtist: '' };
     if (currentTrack && currentTime > 0.5) {
       skipRes = recordQueueSkippedSignal(currentTrack, currentTime);
       if (currentTime < 15) {
         recordEarlySkip(currentTrack, currentTime);
         recordSessionSkip(currentTrack, currentTime);
+      }
+    }
+
+    // Real-Time Skip Pivot: if user skipped 2 tracks consecutively, flush auto-queue & rebuild from likedTracks + trending
+    if (skipRes?.shouldPivot && autoPlayRadio) {
+      const manualItems = queue.filter((q) => q?.isManualQueue);
+      const pivoted = await rebuildQueueOnSkipPivot(skipRes.droppedArtist, manualItems, 10).catch(() => []);
+      if (pivoted.length > 0) {
+        const nextPick = manualItems[0] || pivoted[0];
+        const nextRemaining = manualItems.length > 0
+          ? [...manualItems.slice(1), ...pivoted]
+          : pivoted.slice(1);
+        setQueue(nextRemaining);
+        playTrack(nextPick, null, { isAutoAdvance: true });
+        return;
       }
     }
 
@@ -1783,14 +1799,14 @@ export function useAudioEngine(initialTracks = []) {
         recordArtistAffinity(currentTrack, 5);
       }
 
-      if (effDur > 0 && audio.currentTime / effDur > 0.7 && currentTrack?.id && !rewarded75RecordedRef.current.has(currentTrack.id)) {
+      if (effDur > 0 && audio.currentTime / effDur >= 0.65 && currentTrack?.id && !rewarded75RecordedRef.current.has(currentTrack.id)) {
         rewarded75RecordedRef.current.add(currentTrack.id);
         recordSessionReward(currentTrack);
-        recordHighListen(currentTrack);
+        recordQueueCompletedSignal(currentTrack, audio.currentTime / effDur);
         setQueue((prev) => reRankQueue(prev, currentTrack));
       }
 
-      if (effDur > 0 && (audio.currentTime / effDur >= 0.85 || effDur - audio.currentTime <= 15)) {
+      if (effDur > 0 && (audio.currentTime / effDur >= 0.80 || effDur - audio.currentTime <= 15)) {
         const nextCandidate = (queue.length > 0 ? queue[0] : tracks[(currentTrackIndex + 1) % tracks.length]);
         if (nextCandidate?.id && !prewarmedIdsRef.current.has(nextCandidate.id)) {
           prewarmedIdsRef.current.add(nextCandidate.id);
