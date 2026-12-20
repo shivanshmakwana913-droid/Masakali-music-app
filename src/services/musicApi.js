@@ -1,15 +1,17 @@
 import { fetchSimpMusicLyrics } from './lyricsEngine.js';
 import {
+  resolvePlayableAudio,
+  getCachedResolvedAudio,
+  warmAudioStream
+} from './audioResolver.js';
+import {
   searchYouTubeDirect,
   fetchYouTubeAutocomplete,
   getYouTubeUpNext,
   fetchClientTrending,
   getHighResYtThumb,
   rankOfficialTracks,
-  normalizeSongCoreTitle,
-  fetchYouTubeAudioStream,
-  getTrackMeta,
-  isValidYouTubeId
+  normalizeSongCoreTitle
 } from './ytEngine.js';
 
 // Masakali - 100% Client-Side SimpMusic-Style Music, Radio & Lyrics Service
@@ -448,68 +450,9 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
   }
 }
 
-export async function resolveClientBackupStream(track) {
-  if (!track?.id && !track?.title) return null;
-  const cached = track?.id ? getCachedStreamUrl(track.id) : null;
-  if (cached?.url) return cached.url;
-
-  const meta = (!track?.title && track?.id) ? getTrackMeta(track.id) : null;
-  const title = track?.title || meta?.title || '';
-  const artist = track?.artist || meta?.artist || '';
-  const q = `${title} ${artist}`.trim();
-  const candidates = [];
-
-  if (q) {
-    const parseSaavn = (j) => {
-      const item = j?.data?.results?.[0] || j?.results?.[0];
-      const dl = Array.isArray(item?.downloadUrl) ? item.downloadUrl : [];
-      const pick = dl.find((d) => d.quality === '160kbps') || dl.find((d) => d.quality === '320kbps') || dl[dl.length - 1];
-      const url = pick?.link || pick?.url;
-      if (!url) throw new Error('No saavn mirror url');
-      return String(url).replace('http://', 'https://');
-    };
-
-    candidates.push(
-      fetch(`https://saavn.dev/api/search/songs?query=${encodeURIComponent(q)}&limit=3`, {
-        signal: AbortSignal.timeout(2600)
-      }).then((r) => (r.ok ? r.json() : null)).then(parseSaavn),
-      fetch(`https://jiosaavn-api-privatecvc2.vercel.app/search/songs?query=${encodeURIComponent(q)}&limit=3`, {
-        signal: AbortSignal.timeout(2600)
-      }).then((r) => (r.ok ? r.json() : null)).then(parseSaavn),
-      fetch(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(q)}&app_name=Masakali`, {
-        signal: AbortSignal.timeout(2800)
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => {
-          const first = (j?.data || []).find((t) => t?.id && (!t.duration || t.duration >= 75));
-          if (!first?.id) throw new Error('No full-length audius track');
-          return `https://discoveryprovider.audius.co/v1/tracks/${first.id}/stream?app_name=Masakali`;
-        })
-    );
-  }
-
-  if (isValidYouTubeId(track?.id)) {
-    candidates.push(
-      fetchYouTubeAudioStream(track.id).then((url) => {
-        if (!url) throw new Error('No YT direct stream');
-        return url;
-      })
-    );
-  }
-
-  if (candidates.length === 0) return null;
-
-  try {
-    const resolvedUrl = await Promise.any(candidates);
-    if (resolvedUrl && track?.id) {
-      if (resolvedDirectCache.size >= 150) {
-        resolvedDirectCache.delete(resolvedDirectCache.keys().next().value);
-      }
-      resolvedDirectCache.set(track.id, { url: resolvedUrl, expiresAt: Date.now() + 5 * 60 * 60 * 1000 });
-    }
-    return resolvedUrl;
-  } catch (_) {}
-  return null;
+export async function resolveClientBackupStream(track, options = {}) {
+  const res = await resolvePlayableAudio(track, options);
+  return res?.url || null;
 }
 
 export async function fetchSearchSuggestions(query) {
@@ -614,54 +557,20 @@ export async function fetchLyrics(trackTitle, artist, duration = 0, trackId = nu
   });
 }
 
-const resolvedDirectCache = new Map();
-const inflightStreamPromises = new Map();
-
 export function getCachedStreamUrl(videoId) {
-  if (!videoId) return null;
-  const hit = resolvedDirectCache.get(videoId);
-  if (hit && hit.expiresAt > Date.now()) return hit;
-  return null;
+  return getCachedResolvedAudio(videoId);
 }
 
 export async function resolveDirectStreamUrl(videoId, title = '', artist = '') {
   if (!videoId || String(videoId).startsWith('local-')) return null;
-  const cached = getCachedStreamUrl(videoId);
-  if (cached) return cached;
-
-  const meta = !title ? getTrackMeta(videoId) : null;
-  const resolvedTitle = title || meta?.title || '';
-  const resolvedArtist = artist || meta?.artist || '';
-  if (!resolvedTitle && !isValidYouTubeId(videoId)) return null;
-
-  if (inflightStreamPromises.has(videoId)) {
-    return inflightStreamPromises.get(videoId);
-  }
-  const p = resolveClientBackupStream({ id: videoId, title: resolvedTitle, artist: resolvedArtist })
-    .then((url) => {
-      if (url) {
-        return getCachedStreamUrl(videoId) || { url, expiresAt: Date.now() + 5 * 60 * 60 * 1000 };
-      }
-      return null;
-    })
-    .finally(() => {
-      inflightStreamPromises.delete(videoId);
-    });
-  inflightStreamPromises.set(videoId, p);
-  return p;
+  return resolvePlayableAudio({ id: videoId, title, artist });
 }
 
 export async function warmTrack(videoId, title = '', artist = '') {
   if (!videoId || String(videoId).startsWith('saavn_') || String(videoId).startsWith('local-')) return;
-  if (getCachedStreamUrl(videoId)) return;
-  resolveDirectStreamUrl(videoId, title, artist).catch(() => {});
+  warmAudioStream(videoId, title, artist).catch(() => {});
 }
 
 export function predictiveWarmTrack(trackOrId, title = '', artist = '') {
-  const id = typeof trackOrId === 'string' ? trackOrId : trackOrId?.id;
-  if (!id || String(id).startsWith('saavn_') || String(id).startsWith('local-')) return;
-  if (typeof trackOrId === 'object' && (trackOrId?.directAudioUrl || trackOrId?.streamUrl)) return;
-  const t = title || (typeof trackOrId === 'object' ? trackOrId?.title : '') || '';
-  const a = artist || (typeof trackOrId === 'object' ? trackOrId?.artist : '') || '';
-  warmTrack(id, t, a);
+  warmAudioStream(trackOrId, title, artist).catch(() => {});
 }

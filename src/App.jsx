@@ -9,7 +9,7 @@ function AppContent() {
   const { isDark } = useTheme();
 
   return (
-    <div className={`min-h-screen ${isDark ? 'bg-black text-white' : 'bg-white text-zinc-950'} transition-colors duration-200 relative select-none`}>
+    <div className={`min-h-screen overflow-x-hidden ${isDark ? 'bg-black text-white' : 'bg-white text-zinc-950'} transition-colors duration-200 relative select-none`}>
       {/* 1.3-Second Non-Blocking Animated Splash Screen */}
       {showSplash && (
         <SplashLoader

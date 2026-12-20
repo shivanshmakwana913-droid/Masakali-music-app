@@ -10,15 +10,27 @@ import {
   fetchNextMix,
   fetchTrendingMusic,
   searchMusic,
-  warmTrack,
-  getCachedStreamUrl,
   resolveDirectStreamUrl,
-  resolveClientBackupStream,
   API_BASE
 } from '../services/musicApi';
+import {
+  resolvePlayableAudio,
+  getCachedResolvedAudio,
+  warmAudioStream
+} from '../services/audioResolver';
+import {
+  loadPersistedQueue,
+  savePersistedQueue,
+  recordQueuePlayedSignal,
+  recordQueueCompletedSignal,
+  recordQueueLikedSignal,
+  recordQueueSkippedSignal,
+  shouldRefillQueue,
+  fetchAutoRadioTracks
+} from '../services/queueManager';
 import { fetchSponsorSegments } from '../utils/sponsorBlock';
 import { recordTrackPlay, recordListeningSeconds } from '../utils/musicStats';
-import { rankNextTracks, recordFullListen, recordEarlySkip, recordArtistAffinity } from '../utils/nextSongAlgo';
+import { recordFullListen, recordEarlySkip, recordArtistAffinity } from '../utils/nextSongAlgo';
 import {
   fetchZeroCostRecommendations,
   recordSessionPlay,
@@ -38,13 +50,27 @@ import {
 } from '../utils/tasteEngine';
 import { maybeTriggerSupportToast } from '../components/player/SupportDevModal';
 
+// Single persistent global <audio> element across route/tab changes
+let globalAudioSingleton = null;
+function getGlobalAudioElement() {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+  if (!globalAudioSingleton) {
+    globalAudioSingleton = new Audio();
+    globalAudioSingleton.playsInline = true;
+    globalAudioSingleton.setAttribute('playsinline', 'true');
+    globalAudioSingleton.setAttribute('webkit-playsinline', 'true');
+    globalAudioSingleton.preload = 'auto';
+  }
+  return globalAudioSingleton;
+}
+
 // 10-Band EQ Frequencies in Hertz
 export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
-// Standard EQ Presets (in dB, -12 to +12)
+// Standard EQ Presets (in dB, safe headroom to prevent mobile clipping/crackling)
 export const EQ_PRESETS = {
   Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-  'Bass Boost': [10, 8, 6, 3, 1, 0, 0, 0, 0, 0],
+  'Bass Boost': [5, 4, 3, 1, 0, 0, 0, 0, 0, 0],
   Vocal: [-2, -1, 0, 2, 4, 4, 3, 1, 0, -1],
   Pop: [-1, 2, 4, 5, 3, -1, 1, 2, 3, 2],
   Rock: [5, 4, 2, -1, -2, 0, 2, 4, 5, 5]
@@ -362,11 +388,16 @@ export function useAudioEngine(initialTracks = []) {
   }, []);
   const [panPosition, setPanPosition] = useState(0); // -1 (L) to +1 (R) for 8D UI
 
-  // Smart Queue & Auto-Radio
+  // Smart Queue & Auto-Radio (persisted in localStorage via queueManager)
   const [queue, setQueue] = useState(() => {
+    const persisted = loadPersistedQueue();
+    if (Array.isArray(persisted) && persisted.length > 0) return persisted;
     const session = loadValidSession();
     return Array.isArray(session?.queue) ? session.queue : [];
   });
+  useEffect(() => {
+    savePersistedQueue(queue);
+  }, [queue]);
   const pendingResumeTimeRef = useRef((() => {
     const session = loadValidSession();
     return typeof session?.currentTime === 'number' && session.currentTime > 1 ? session.currentTime : 0;
@@ -415,8 +446,8 @@ export function useAudioEngine(initialTracks = []) {
   const bgResumeTimerRef = useRef(null);
   const titleFallbackAttemptedRef = useRef(new Set());
 
-  // Refs for Web Audio API nodes & HTMLAudioElement
-  const audioRef = useRef(null);
+  // Refs for Web Audio API nodes & persistent global HTMLAudioElement
+  const audioRef = useRef(getGlobalAudioElement());
   const audioCtxRef = useRef(null);
   const sourceNodeRef = useRef(null);
   const biquadFiltersRef = useRef([]);
@@ -656,12 +687,12 @@ export function useAudioEngine(initialTracks = []) {
                 const track = currentTrackRef.current;
                 if (track && !titleFallbackAttemptedRef.current.has(track.id)) {
                   titleFallbackAttemptedRef.current.add(track.id);
-                  const altUrl = await resolveClientBackupStream(track);
-                  if (altUrl && audioRef.current) {
+                  const alt = await resolvePlayableAudio(track, { forceFallback: true });
+                  if (alt?.url && audioRef.current) {
                     activeEngineModeRef.current = 'html5';
                     audioRef.current.removeAttribute('crossorigin');
                     audioRef.current.preload = 'auto';
-                    audioRef.current.src = altUrl;
+                    audioRef.current.src = alt.url;
                     audioRef.current.load();
                     if (shouldAutoPlayRef.current) {
                       audioRef.current.play().catch(() => {});
@@ -672,11 +703,11 @@ export function useAudioEngine(initialTracks = []) {
                 setIsBuffering(false);
                 setIsPlaying(false);
                 shouldAutoPlayRef.current = false;
-                showToast(
-                  event?.data === 101 || event?.data === 150
-                    ? 'Embed restricted — tap Retry or pick another version'
-                    : 'Stream unavailable — tap Retry or pick another track'
-                );
+                console.warn('[audioEngine] YouTube fallback failed:', event?.data);
+                if (consecutiveErrorsRef.current < 5) {
+                  consecutiveErrorsRef.current += 1;
+                  setTimeout(() => handleNextTrackRef.current?.(), 450);
+                }
               }
             }
           });
@@ -739,7 +770,11 @@ export function useAudioEngine(initialTracks = []) {
     if (!player || activeEngineModeRef.current !== 'youtube') {
       setIsBuffering(false);
       setIsPlaying(false);
-      showToast('Stream unavailable — tap Retry or pick another track');
+      console.warn('[audioEngine] YouTube player unavailable, auto-skipping');
+      if (consecutiveErrorsRef.current < 5) {
+        consecutiveErrorsRef.current += 1;
+        setTimeout(() => handleNextTrackRef.current?.(), 450);
+      }
       return false;
     }
 
@@ -1161,6 +1196,7 @@ export function useAudioEngine(initialTracks = []) {
     }
     recordSessionPlay(track);
     recordTrackStarted(track);
+    recordQueuePlayedSignal(track);
     if (options?.fromSearch || (!options?.isAutoAdvance && playedHistoryIdsRef.current.includes(track.id))) {
       recordReplayOrSearchPlay(track);
     }
@@ -1176,7 +1212,7 @@ export function useAudioEngine(initialTracks = []) {
         }
         const seq = ++radioFetchSeqRef.current;
 
-        fetchZeroCostRecommendations(track, [...playedHistoryIdsRef.current, track.id], 15)
+        fetchAutoRadioTracks(track, [], 10)
           .then((rlList) => {
             if (radioFetchSeqRef.current !== seq) return;
             const baseList = (Array.isArray(rlList) && rlList.length > 0)
@@ -1259,7 +1295,7 @@ export function useAudioEngine(initialTracks = []) {
 
     const resumeSec = typeof options?.resumeAt === 'number' && options.resumeAt > 1 ? options.resumeAt : 0;
     const isLocalBlob = Boolean(track.audioUrl && track.audioUrl.startsWith('blob:'));
-    const cachedDirect = getCachedStreamUrl(track.id)?.url;
+    const cachedDirect = getCachedResolvedAudio(track.id)?.url;
     const rawDirect = track.streamUrl || track.previewUrl || track.directAudioUrl || cachedDirect || (!isYouTubeId(track.id) ? track.audioUrl : null);
     const instantDirectUrl = isLocalBlob ? track.audioUrl : rawDirect;
 
@@ -1283,7 +1319,7 @@ export function useAudioEngine(initialTracks = []) {
       }
 
       Promise.race([
-        resolveClientBackupStream(track),
+        resolvePlayableAudio(track).then((res) => res?.url || null),
         new Promise((resolve) => setTimeout(() => resolve(null), 3200))
       ])
         .then((directUrl) => {
@@ -1510,7 +1546,7 @@ export function useAudioEngine(initialTracks = []) {
     cancelCrossfade();
     let skipRes = { earlySkip: false, midSkip: false, primaryArtist: '', moods: [] };
     if (currentTrack && currentTime > 0.5) {
-      skipRes = recordSkipSignal(currentTrack, currentTime);
+      skipRes = recordQueueSkippedSignal(currentTrack, currentTime);
       if (currentTime < 15) {
         recordEarlySkip(currentTrack, currentTime);
         recordSessionSkip(currentTrack, currentTime);
@@ -1597,7 +1633,7 @@ export function useAudioEngine(initialTracks = []) {
       if (currentTrack.id && !rewarded75RecordedRef.current.has(currentTrack.id)) {
         rewarded75RecordedRef.current.add(currentTrack.id);
         recordSessionReward(currentTrack);
-        recordHighListen(currentTrack);
+        recordQueueCompletedSignal(currentTrack);
       }
       uninterruptedSongsRef.current += 1;
       if (uninterruptedSongsRef.current >= 5) {
@@ -1754,11 +1790,11 @@ export function useAudioEngine(initialTracks = []) {
         setQueue((prev) => reRankQueue(prev, currentTrack));
       }
 
-      if (effDur > 0 && audio.currentTime / effDur >= 0.65) {
+      if (effDur > 0 && (audio.currentTime / effDur >= 0.85 || effDur - audio.currentTime <= 15)) {
         const nextCandidate = (queue.length > 0 ? queue[0] : tracks[(currentTrackIndex + 1) % tracks.length]);
         if (nextCandidate?.id && !prewarmedIdsRef.current.has(nextCandidate.id)) {
           prewarmedIdsRef.current.add(nextCandidate.id);
-          warmTrack(nextCandidate.id, nextCandidate.title, nextCandidate.artist);
+          warmAudioStream(nextCandidate);
         }
       }
 
@@ -1783,7 +1819,7 @@ export function useAudioEngine(initialTracks = []) {
             : (!autoPlayRadio && tracks.length > 1 ? tracks[nextIdx] : null);
 
           if (nextCand?.id && nextCand.id !== currentTrack.id) {
-            const cachedNext = getCachedStreamUrl(nextCand.id)?.url;
+            const cachedNext = getCachedResolvedAudio(nextCand.id)?.url;
             const directNext = nextCand.streamUrl || nextCand.directAudioUrl || cachedNext || (!isYouTubeId(nextCand.id) && nextCand.audioUrl ? nextCand.audioUrl : null);
 
             // Only start dual-stream crossfade if next track has a ready HTML5 audio URL;
@@ -1874,7 +1910,7 @@ export function useAudioEngine(initialTracks = []) {
         const backupUrl = currentTrack?.directAudioUrl || currentTrack?.fallbackUrl;
         if (backupUrl && audioRef.current.src !== backupUrl) {
           const resumeAt = audioRef.current.currentTime || 0;
-          showToast('Stream stalled. Switching to backup CDN...');
+          console.warn('[audioEngine] Stream stalled >3s, switching silently to backup URL');
           audioRef.current.removeAttribute('crossorigin');
           audioRef.current.preload = 'auto';
           audioRef.current.src = backupUrl;
@@ -1885,11 +1921,11 @@ export function useAudioEngine(initialTracks = []) {
         }
         if (currentTrack?.id && !titleFallbackAttemptedRef.current.has(currentTrack.id) && currentTrack.title) {
           titleFallbackAttemptedRef.current.add(currentTrack.id);
-          const altUrl = await resolveClientBackupStream(currentTrack);
-          if (altUrl && audioRef.current) {
+          const alt = await resolvePlayableAudio(currentTrack, { forceFallback: true });
+          if (alt?.url && audioRef.current) {
             const resumeAt = audioRef.current.currentTime || 0;
             audioRef.current.removeAttribute('crossorigin');
-            audioRef.current.src = altUrl;
+            audioRef.current.src = alt.url;
             audioRef.current.load();
             if (resumeAt > 0.5) audioRef.current.currentTime = resumeAt;
             audioRef.current.play().catch(() => {});
@@ -1904,8 +1940,12 @@ export function useAudioEngine(initialTracks = []) {
         setIsPlaying(false);
         setIsBuffering(false);
         if (audioRef.current) audioRef.current.pause();
-        showToast('Stream unavailable — tap Retry or pick another track');
-      }, 8000);
+        console.warn('[audioEngine] Track stalled and fallback failed; auto-skipping in 450ms:', currentTrack?.title);
+        if (consecutiveErrorsRef.current < 5) {
+          consecutiveErrorsRef.current += 1;
+          setTimeout(() => handleNextTrackRef.current?.(), 450);
+        }
+      }, 3000);
     };
     const clearStallRecovery = () => {
       if (stallWatchdogRef.current) {
@@ -2018,7 +2058,7 @@ export function useAudioEngine(initialTracks = []) {
 
       const backupUrl = currentTrack?.directAudioUrl || currentTrack?.fallbackUrl;
       if (backupUrl && audio.src !== backupUrl) {
-        showToast('Stream interrupted. Retrying with backup...');
+        console.warn('[audioEngine] Stream error, retrying silently with backup URL');
         audio.removeAttribute('crossorigin');
         audio.src = backupUrl;
         audio.load();
@@ -2028,20 +2068,20 @@ export function useAudioEngine(initialTracks = []) {
 
       if (activeEngineModeRef.current !== 'html5') return;
 
-      // Smart stream fallback via client backup resolver (saavn.dev / Audius / iTunes)
+      // Silent secondary fallback via audioResolver
       if (currentTrack?.id && !titleFallbackAttemptedRef.current.has(currentTrack.id) && currentTrack.title) {
         titleFallbackAttemptedRef.current.add(currentTrack.id);
-        const altUrl = await resolveClientBackupStream(currentTrack);
-        if (altUrl && audioRef.current) {
+        const alt = await resolvePlayableAudio(currentTrack, { forceFallback: true });
+        if (alt?.url && audioRef.current) {
           audioRef.current.removeAttribute('crossorigin');
-          audioRef.current.src = altUrl;
+          audioRef.current.src = alt.url;
           audioRef.current.load();
           if (shouldAutoPlayRef.current) audioRef.current.play().catch(() => {});
           return;
         }
       }
 
-      // Fall back to unblockable YouTube IFrame if track has a YouTube videoId (NEVER auto-skip!)
+      // Fall back to YouTube IFrame if track has a YouTube videoId
       if (isYouTubeId(currentTrack?.id)) {
         playWithYouTubeIframe(currentTrack.id, 0);
         return;
@@ -2051,7 +2091,11 @@ export function useAudioEngine(initialTracks = []) {
       setIsPlaying(false);
       setIsBuffering(false);
       audio.pause();
-      showToast('Stream unavailable — tap Retry or pick another track');
+      console.warn('[audioEngine] Stream completely failed; auto-skipping in 450ms:', currentTrack?.title);
+      if (consecutiveErrorsRef.current < 5) {
+        consecutiveErrorsRef.current += 1;
+        setTimeout(() => handleNextTrackRef.current?.(), 450);
+      }
     };
 
     const handleEndedSafe = () => {
@@ -2277,9 +2321,9 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [isPlaying, initWebAudio, currentTrack, currentTrackIndex, currentTime, playTrack]);
 
-  // Proactively pre-populate Up-Next queue when autoPlayRadio is ON and <= 4 tracks remain (Chain Evolution)
+  // Proactively refill Up-Next queue via queueManager when autoPlayRadio is ON and < 3 tracks remain
   useEffect(() => {
-    if (autoPlayRadio && (isPlaying || queue.length > 0) && queue.length <= 4 && currentTrack) {
+    if (autoPlayRadio && (isPlaying || queue.length > 0) && shouldRefillQueue(queue) && currentTrack) {
       const chainSeed = queue.length > 0 ? queue[queue.length - 1] : currentTrack;
       ensureAutoMixQueue(chainSeed);
     }
@@ -2374,7 +2418,7 @@ export function useAudioEngine(initialTracks = []) {
     const nextUp = queue[0];
     if (nextUp?.id && !nextUp.directAudioUrl && !nextUp.streamUrl && !prewarmedIdsRef.current.has(nextUp.id)) {
       prewarmedIdsRef.current.add(nextUp.id);
-      warmTrack(nextUp.id, nextUp.title, nextUp.artist);
+      warmAudioStream(nextUp);
     }
   }, [queue, currentTrack?.id]);
 
@@ -2832,7 +2876,7 @@ export function useAudioEngine(initialTracks = []) {
     notifyTrackLiked: (likedTrack) => {
       if (!likedTrack) return;
       recordSessionReward(likedTrack);
-      recordLikeSignal(likedTrack, true);
+      recordQueueLikedSignal(likedTrack, true);
       setQueue((prev) => reRankQueue(prev, currentTrack || likedTrack));
       if (likedTrack.id && !String(likedTrack.id).startsWith('local-') && !cachedTrackIds.includes(likedTrack.id)) {
         handleSaveOffline(likedTrack);
