@@ -6,7 +6,7 @@ import SplashLoader from './components/common/SplashLoader';
 
 function AppContent() {
   const [showSplash, setShowSplash] = useState(true);
-  const { isDark } = useTheme();
+  useTheme();
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-[var(--bg-main)] text-[var(--text-primary)] transition-colors duration-700 relative select-none" style={{ backgroundImage: 'var(--theme-glow)', backgroundAttachment: 'fixed' }}>

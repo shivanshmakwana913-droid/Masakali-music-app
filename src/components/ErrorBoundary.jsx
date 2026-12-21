@@ -70,7 +70,7 @@ export default class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     console.error('Masakali ErrorBoundary caught:', error, info);
-    clearCorruptedStorage(true);
+    clearCorruptedStorage(false);
 
     // Silently auto-recover once per session by resetting error state after clearing corrupted keys
     try {

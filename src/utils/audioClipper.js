@@ -90,14 +90,19 @@ export async function renderClippedAudio({
   }
   const arrayBuffer = await response.arrayBuffer();
 
-  // 2. Decode in a temporary AudioContext
+  // 2. Decode in a temporary AudioContext (always closed in finally)
   const tempCtx = new (window.AudioContext || window.webkitAudioContext)();
-  const decodedBuffer = await tempCtx.decodeAudioData(arrayBuffer);
-  tempCtx.close();
+  let decodedBuffer;
+  try {
+    decodedBuffer = await tempCtx.decodeAudioData(arrayBuffer);
+  } finally {
+    tempCtx.close().catch(() => {});
+  }
 
-  // 3. Compute frame ranges
+  // 3. Compute frame ranges safely clamped to decodedBuffer.duration
   const sampleRate = decodedBuffer.sampleRate;
-  const targetDuration = Math.min(duration, decodedBuffer.duration - startTime);
+  const safeStart = Math.max(0, Math.min(startTime, Math.max(0, decodedBuffer.duration - 1)));
+  const targetDuration = Math.max(1, Math.min(duration, decodedBuffer.duration - safeStart));
   const totalFrames = Math.max(1, Math.floor(sampleRate * targetDuration));
 
   // 4. Create OfflineAudioContext
@@ -139,7 +144,7 @@ export async function renderClippedAudio({
   lastNode.connect(offlineCtx.destination);
 
   // Start rendering slice
-  source.start(0, startTime, targetDuration);
+  source.start(0, safeStart, targetDuration);
   const renderedBuffer = await offlineCtx.startRendering();
 
   // Encode to standard WAV

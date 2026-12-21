@@ -119,7 +119,6 @@ export default function FullScreenPlayer({
         if (list.length > 0) {
           setLyricsList(list);
           setLyricsStatus('ready');
-          currentTrack.lyrics = list;
           return;
         }
       } catch (_) {}
@@ -138,7 +137,6 @@ export default function FullScreenPlayer({
         if (res && res.lyrics && res.lyrics.length > 0) {
           setLyricsList(res.lyrics);
           setLyricsStatus('ready');
-          currentTrack.lyrics = res.lyrics;
         } else {
           setLyricsStatus('empty');
         }

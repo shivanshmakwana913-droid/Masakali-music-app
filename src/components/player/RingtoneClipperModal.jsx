@@ -4,6 +4,7 @@ import {
   Sparkles, Music, Waves, Sliders, Check, Volume2
 } from 'lucide-react';
 import { renderClippedAudio } from '../../utils/audioClipper';
+import { getCachedResolvedAudio } from '../../services/audioResolver';
 import { useTheme } from '../../context/ThemeContext';
 import { maybeTriggerSupportToast } from './SupportDevModal';
 
@@ -76,12 +77,24 @@ export default function RingtoneClipperModal({
 
   // Render & Download Ringtone with active live effects baked in
   const handleExportRingtone = async () => {
+    const resolvedUrl =
+      track.audioUrl ||
+      track.directAudioUrl ||
+      track.streamUrl ||
+      getCachedResolvedAudio(track.id)?.url;
+
+    if (!resolvedUrl) {
+      showToast('Direct audio stream not available for clipping on this track.');
+      setIsExporting(false);
+      return;
+    }
+
     setIsExporting(true);
     showToast('Rendering ringtone with studio effects...');
 
     try {
       const wavBlob = await renderClippedAudio({
-        audioUrl: track.audioUrl,
+        audioUrl: resolvedUrl,
         startTime,
         duration: clipDuration,
         eqGains,

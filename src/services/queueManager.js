@@ -23,7 +23,7 @@ import {
 } from './upNextEngine.js';
 
 const QUEUE_STORE_KEY = 'masakali_queue_store_v1';
-const MAX_RECENT_EXCLUSIONS = 35;
+const MAX_RECENT_EXCLUSIONS = 40;
 const REFILL_THRESHOLD = 4;
 
 function safeReadStore() {
@@ -183,7 +183,7 @@ export function filterAndDeduplicateQueue(candidates = [], currentTrack = null, 
     clean.push(cand);
   }
 
-  return enforceMaxConsecutiveArtist(clean, store.recentArtists, 2);
+  return enforceMaxConsecutiveArtist(clean, store.recentArtists, 1);
 }
 
 /**

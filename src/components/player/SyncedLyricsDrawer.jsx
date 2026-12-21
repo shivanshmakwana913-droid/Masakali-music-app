@@ -33,7 +33,6 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
         const list = Array.isArray(parsed) ? parsed : (parsed.lyrics || []);
         if (list.length > 0) {
           setLyricsList(list);
-          currentTrack.lyrics = list;
           if (parsed.source) setLyricsSource(parsed.source);
           return;
         }
@@ -49,9 +48,10 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
       .then((res) => {
         if (res && res.lyrics && res.lyrics.length > 0) {
           setLyricsList(res.lyrics);
-          currentTrack.lyrics = res.lyrics;
           if (res.source) setLyricsSource(res.source);
-          localStorage.setItem(storageKey, JSON.stringify(res));
+          try {
+            localStorage.setItem(storageKey, JSON.stringify(res));
+          } catch (_) {}
         }
       })
       .catch(() => { });
@@ -91,10 +91,11 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
       const res = await fetchLyrics(manualSearchQuery.trim(), currentTrack?.artist || '', currentTrack?.duration, currentTrack?.id, false, currentTrack?.id);
       if (res && res.lyrics && res.lyrics.length > 0) {
         setLyricsList(res.lyrics);
-        if (currentTrack) currentTrack.lyrics = res.lyrics;
         setLyricsSource(res.source || 'LRCLIB');
         const storageKey = `as_music_lyrics_${currentTrack?.id}`;
-        localStorage.setItem(storageKey, JSON.stringify(res));
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(res));
+        } catch (_) {}
         if (showToast) showToast('Synced lyrics updated!');
         setIsManualSearchOpen(false);
       } else {
@@ -107,41 +108,40 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
     }
   };
 
-  // Lyric Editor Line Controls
+  // Lyric Editor Line Controls (immutable updates)
   const handleTextChange = (idx, text) => {
-    const updated = [...lyricsList];
-    updated[idx].text = text;
-    setLyricsList(updated);
+    setLyricsList((prev) => prev.map((item, i) => (i === idx ? { ...item, text } : item)));
   };
 
   const handleTimeChange = (idx, delta) => {
-    const updated = [...lyricsList];
-    updated[idx].time = Math.max(0, parseFloat((updated[idx].time + delta).toFixed(2)));
-    setLyricsList(updated);
+    setLyricsList((prev) =>
+      prev.map((item, i) =>
+        i === idx ? { ...item, time: Math.max(0, parseFloat((item.time + delta).toFixed(2))) } : item
+      )
+    );
   };
 
   const handleStampCurrentTime = (idx) => {
-    const updated = [...lyricsList];
-    updated[idx].time = parseFloat(currentTime.toFixed(2));
-    setLyricsList(updated);
+    setLyricsList((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, time: parseFloat(currentTime.toFixed(2)) } : item))
+    );
   };
 
   const handleDeleteLine = (idx) => {
-    const updated = lyricsList.filter((_, i) => i !== idx);
-    setLyricsList(updated);
+    setLyricsList((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleAddLine = () => {
     const newLine = { time: parseFloat(currentTime.toFixed(2)), text: 'New Lyric Line' };
-    const updated = [...lyricsList, newLine].sort((a, b) => a.time - b.time);
-    setLyricsList(updated);
+    setLyricsList((prev) => [...prev, newLine].sort((a, b) => a.time - b.time));
   };
 
   const handleSaveLyrics = () => {
     if (currentTrack) {
-      currentTrack.lyrics = lyricsList;
       const storageKey = `as_music_lyrics_${currentTrack.id}`;
-      localStorage.setItem(storageKey, JSON.stringify({ lyrics: lyricsList, source: 'Custom (User Edited)' }));
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({ lyrics: lyricsList, source: 'Custom (User Edited)' }));
+      } catch (_) {}
       setLyricsSource('Custom (User Edited)');
     }
     setIsEditMode(false);

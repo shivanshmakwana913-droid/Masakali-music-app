@@ -11,8 +11,8 @@ import {
 import { extractArtists } from '../utils/nextSongAlgo.js';
 
 const USER_TASTE_STORE_KEY = 'masakali_user_taste_store_v1';
-const MAX_RECENT_HISTORY = 35;
-const VERSION_HYGIENE_REGEX = /\b(slowed|reverb|8d|karaoke|instrumental|ringtone|nightcore|sped\s*up)\b/i;
+const MAX_RECENT_HISTORY = 40;
+const VERSION_HYGIENE_KEYWORDS = ['slowed', 'reverb', '8d', 'karaoke', 'instrumental', 'ringtone', 'nightcore', 'sped up', 'mashup'];
 
 function defaultTasteStore() {
   return {
@@ -124,7 +124,12 @@ export function recordTasteSkip(track, elapsedSeconds) {
     }
     const primaryArtist = extractArtists(track.artist)[0] || '';
     if (primaryArtist) {
-      store.artistPenalties[primaryArtist] = { remainingTracks: 10, factor: 0.5 };
+      const isQuickSkip = elapsedSeconds < 15;
+      store.artistPenalties[primaryArtist] = {
+        remainingTracks: 10,
+        factor: isQuickSkip ? 0.4 : 0.5,
+        penaltyScore: isQuickSkip ? -5 : -2
+      };
     }
     store.consecutiveSkips = (store.consecutiveSkips || 0) + 1;
     const shouldPivot = store.consecutiveSkips >= 2;
@@ -141,25 +146,39 @@ export function recordTasteSkip(track, elapsedSeconds) {
 }
 
 /**
- * Version Hygiene: filter out slowed + reverb, 8D, karaoke, instrumental, and ringtone tracks.
+ * Version Hygiene: filter out slowed, reverb, 8D, karaoke, instrumental, ringtone, and mashup tracks
+ * unless the seed track itself contains that keyword.
  */
-export function passesVersionHygiene(track) {
+export function passesVersionHygiene(track, seedTrack = null) {
   if (!track?.id) return false;
-  const text = `${track.title || ''} ${track.album || ''}`;
-  return !VERSION_HYGIENE_REGEX.test(text);
+  const text = `${track.title || ''} ${track.album || ''}`.toLowerCase();
+  const seedText = `${seedTrack?.title || ''} ${seedTrack?.album || ''}`.toLowerCase();
+  for (const kw of VERSION_HYGIENE_KEYWORDS) {
+    const rx = new RegExp(`\\b${kw.replace(/\s+/g, '\\s*')}\\b`, 'i');
+    if (rx.test(text) && !rx.test(seedText)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
  * Artist Diversity Guardrail:
- * Never schedule more than 2 songs by the same lead artist within any 5-track window.
+ * Prevent consecutive tracks by the same primary artist (prevArtist !== nextArtist)
+ * and cap any single artist to max 2 tracks per 10-song batch.
  */
-export function enforceArtistWindowDiversity(tracks = [], maxPerWindow = 2, windowSize = 5) {
+export function enforceArtistWindowDiversity(tracks = [], maxPerWindow = 2, windowSize = 10) {
   const result = [];
   const deferred = [];
 
   for (const t of tracks) {
     const primary = extractArtists(t.artist)[0] || '';
     if (primary) {
+      const prevPrimary = result.length > 0 ? (extractArtists(result[result.length - 1].artist)[0] || '') : '';
+      if (prevPrimary && prevPrimary === primary) {
+        deferred.push(t);
+        continue;
+      }
       const recentWindow = result.slice(-(windowSize - 1));
       const count = recentWindow.filter((r) => (extractArtists(r.artist)[0] || '') === primary).length;
       if (count >= maxPerWindow) {
@@ -266,7 +285,7 @@ export function rankAndGuardUpNext(buckets, seedTrack, storeInput = null, extraE
     const out = [];
     for (const t of list || []) {
       if (!t?.id || excludeIds.has(t.id)) continue;
-      if (!passesVersionHygiene(t)) continue;
+      if (!passesVersionHygiene(t, seedTrack)) continue;
       const core = normalizeSongCoreTitle(t.title || '');
       if (core && seenCores.has(core)) continue;
       out.push(t);
@@ -281,16 +300,19 @@ export function rankAndGuardUpNext(buckets, seedTrack, storeInput = null, extraE
   ]);
   const discoveryRaw = filterClean(buckets.discoveryBucket || []);
 
-  // Score familiar & discovery pools using deterministic similarity + artist skip penalty (50% reduction)
+  // Score familiar & discovery pools using deterministic similarity + negative score penalty (-5) for <15s skipped artists
   const applySkipPenalty = (ranked) =>
     ranked
       .map((t, idx) => {
         const primary = extractArtists(t.artist)[0] || '';
         const penalty = primary ? store.artistPenalties[primary] : null;
-        const factor = penalty && penalty.remainingTracks > 0 ? penalty.factor : 1;
-        return { t, adjustedRank: (ranked.length - idx) * factor };
+        const penaltyScore = penalty && penalty.remainingTracks > 0
+          ? (typeof penalty.penaltyScore === 'number' ? penalty.penaltyScore : -2)
+          : 0;
+        const baseScore = (ranked.length - idx) / Math.max(1, ranked.length);
+        return { t, adjustedScore: baseScore * 10 + penaltyScore };
       })
-      .sort((a, b) => b.adjustedRank - a.adjustedRank)
+      .sort((a, b) => b.adjustedScore - a.adjustedScore)
       .map((x) => x.t);
 
   const rankedFamiliar = applySkipPenalty(
@@ -307,7 +329,7 @@ export function rankAndGuardUpNext(buckets, seedTrack, storeInput = null, extraE
   );
 
   const mixed = compose8020Mix(rankedFamiliar, rankedDiscovery, limit);
-  const diverse = enforceArtistWindowDiversity(mixed, 2, 5);
+  const diverse = enforceArtistWindowDiversity(mixed, 2, 10);
   return diverse.slice(0, limit).map((t) => ({ ...t, isAutoRadio: true, isManualQueue: false }));
 }
 

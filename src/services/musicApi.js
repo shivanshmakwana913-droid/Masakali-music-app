@@ -519,19 +519,50 @@ export async function fetchRelatedTracks(videoId, title, artist, excludeIds = []
 
 export async function fetchRadioTracks(videoId, title, artist, excludeIds = []) {
   const key = videoId || `${title}::${artist}`;
+  const excl = new Set(Array.isArray(excludeIds) ? excludeIds : []);
   const cached = key ? radioUpNextCache.get(key) : null;
   if (cached && cached.expiresAt > Date.now()) {
-    const excl = new Set(Array.isArray(excludeIds) ? excludeIds : []);
     return cached.tracks.filter((t) => t?.id && !excl.has(t.id));
   }
-  const tracks = await getYouTubeUpNext(videoId, title, artist, excludeIds);
+
+  let tracks = [];
+  // Layer 1: Try combined Hybrid /api/radio/up-next endpoint (YT Music InnerTube + JioSaavn reco.getreco)
+  try {
+    const params = new URLSearchParams();
+    if (videoId) params.set('videoId', String(videoId));
+    if (title) params.set('title', String(title));
+    if (artist) params.set('artist', String(artist));
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const resp = await fetch(`${API_BASE}/api/radio/up-next?${params.toString()}`, {
+        signal: controller.signal
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data?.tracks) && data.tracks.length > 0) {
+          tracks = data.tracks;
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    // Silent fallback to client-side getYouTubeUpNext
+  }
+
+  if (!Array.isArray(tracks) || tracks.length === 0) {
+    tracks = await getYouTubeUpNext(videoId, title, artist, excludeIds);
+  }
+
   if (key && Array.isArray(tracks) && tracks.length > 0) {
     if (radioUpNextCache.size >= 40) {
       radioUpNextCache.delete(radioUpNextCache.keys().next().value);
     }
     radioUpNextCache.set(key, { tracks, expiresAt: Date.now() + RADIO_CACHE_TTL_MS });
   }
-  return tracks;
+  return tracks.filter((t) => t?.id && !excl.has(t.id));
 }
 
 export async function fetchNextMix(videoId, title, artist) {

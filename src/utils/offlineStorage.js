@@ -3,6 +3,24 @@ const DB_NAME = 'as_music_offline_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'cached_tracks';
 const MAX_LRU_TRACKS = 35;
+const activeBlobUrls = new Map();
+
+function getOrCreateBlobUrl(id, blob) {
+  if (!blob) return null;
+  if (activeBlobUrls.has(id)) return activeBlobUrls.get(id);
+  const url = URL.createObjectURL(blob);
+  activeBlobUrls.set(id, url);
+  return url;
+}
+
+export function revokeOfflineBlobUrl(trackId) {
+  if (!trackId) return;
+  const url = activeBlobUrls.get(trackId);
+  if (url) {
+    try { URL.revokeObjectURL(url); } catch (_) {}
+    activeBlobUrls.delete(trackId);
+  }
+}
 
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -107,11 +125,8 @@ export async function getOfflineTrack(trackId) {
           return;
         }
 
-        // Convert stored Blob back to an object URL for playback
-        let localAudioUrl = null;
-        if (record.audioBlob) {
-          localAudioUrl = URL.createObjectURL(record.audioBlob);
-        }
+        // Reuse cached object URL per track ID to prevent Blob memory leaks
+        const localAudioUrl = record.audioBlob ? getOrCreateBlobUrl(record.id, record.audioBlob) : null;
 
         resolve({
           ...record,
@@ -141,10 +156,7 @@ export async function getAllOfflineTracks() {
       req.onsuccess = () => {
         const results = req.result || [];
         const mapped = results.map((record) => {
-          let localAudioUrl = null;
-          if (record.audioBlob) {
-            localAudioUrl = URL.createObjectURL(record.audioBlob);
-          }
+          const localAudioUrl = record.audioBlob ? getOrCreateBlobUrl(record.id, record.audioBlob) : null;
           return {
             ...record,
             audioUrl: localAudioUrl || record.audioUrl,
@@ -172,7 +184,10 @@ export async function removeOfflineTrack(trackId) {
       const store = tx.objectStore(STORE_NAME);
       const req = store.delete(trackId);
 
-      req.onsuccess = () => resolve(true);
+      req.onsuccess = () => {
+        revokeOfflineBlobUrl(trackId);
+        resolve(true);
+      };
       req.onerror = () => reject(req.error);
     });
   } catch (error) {
@@ -210,7 +225,10 @@ export async function clearOfflineDatabase() {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
       const req = store.clear();
-      req.onsuccess = () => resolve(true);
+      req.onsuccess = () => {
+        revokeOfflineBlobUrl(trackId);
+        resolve(true);
+      };
       req.onerror = () => resolve(false);
     });
   } catch {

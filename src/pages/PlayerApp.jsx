@@ -363,9 +363,9 @@ export default function PlayerApp() {
     engine.showToast('Left Listen Together room');
   };
 
-  // Auto-join ?room=XXXX if opened via invite link
+  // Auto-join ?room=XXXX if opened via invite link (only when relay API_BASE is configured)
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !API_BASE) return;
     const params = new URLSearchParams(window.location.search);
     const inviteCode = params.get('room');
     if (inviteCode && /^\d{4}$/.test(inviteCode)) {
@@ -373,12 +373,12 @@ export default function PlayerApp() {
     }
   }, []);
 
-  // Subscribe to SSE room events when inside a room
+  // Subscribe to SSE room events when inside a room and relay API_BASE is configured
   useEffect(() => {
-    if (!roomCode) return;
+    if (!roomCode || !API_BASE) return;
     let es;
     try {
-      es = new EventSource(`${API_BASE}/rooms/${encodeURIComponent(roomCode)}/events`);
+      es = new EventSource(`${API_BASE}/api/rooms/${encodeURIComponent(roomCode)}/events`);
       es.onmessage = (evt) => {
         try {
           const msg = JSON.parse(evt.data);
@@ -735,6 +735,19 @@ export default function PlayerApp() {
     };
   }, [searchQuery]);
 
+  // Revoke local audio blob URLs on unmount to prevent memory leaks
+  const localTracksRef = useRef(localTracks);
+  localTracksRef.current = localTracks;
+  useEffect(() => {
+    return () => {
+      for (const t of localTracksRef.current || []) {
+        if (t?.audioUrl && t.audioUrl.startsWith('blob:')) {
+          try { URL.revokeObjectURL(t.audioUrl); } catch (_) {}
+        }
+      }
+    };
+  }, []);
+
   // Play Local Device Audio Files (Offline Native Web Audio)
   const handleLocalFilesSelect = (e) => {
     const files = Array.from(e.target.files || []);
@@ -782,7 +795,7 @@ export default function PlayerApp() {
   const handleShareApp = async () => {
     const shareData = {
       title: 'Masakali 🕊️',
-      text: '🕊️ Free Your Music. Fly Without Ads. Listen to music & edit audio live with Masakali — 10-Band EQ, Slowed + Reverb, 8D Spatial Audio, Live Karaoke & Synced Lyrics! Zero ads, <1MB app:',
+      text: '🕊️ Free Your Music. Fly Without Ads. Listen to music & edit audio live with Masakali — 10-Band EQ, 8D Spatial Audio, Live Karaoke & Synced Lyrics! Zero ads, <1MB app:',
       url: window.location.origin || window.location.href
     };
 
@@ -1297,7 +1310,7 @@ export default function PlayerApp() {
                             <span className="w-[2.5px] h-2 bg-[#1DB954] rounded-full animate-eq-3" />
                           </div>
                           <span className="text-[10px] font-bold tracking-wider uppercase text-white/95">
-                            {personalizedFeed.meta?.timeMoodLabel || 'For You'}
+                            {personalizedFeed.topMood || 'For You'}
                           </span>
                         </div>
 
@@ -1343,9 +1356,6 @@ export default function PlayerApp() {
                           <button
                             onClick={() => {
                               playTrack(spotTrack);
-                              if (spotlightPicks.length > 1 && engine.setQueue) {
-                                engine.setQueue(spotlightPicks.filter((t) => t.id !== spotTrack.id));
-                              }
                             }}
                             className="self-start sm:self-auto shrink-0 px-4 py-2 rounded-full bg-white/90 hover:bg-white text-black font-bold text-xs flex items-center gap-1.5 shadow-xl hover:scale-105 active:scale-95 transition-all"
                           >

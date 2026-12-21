@@ -1452,6 +1452,185 @@ function analyzeTrackVibe(title = '', artist = '') {
   };
 }
 
+// Layer 1 Hybrid Candidate Sourcing: YouTube Music InnerTube `next` (RDAMVM) + JioSaavn `reco.getreco`
+app.get('/api/radio/up-next', async (req, res) => {
+  const { videoId = '', title = '', artist = '' } = req.query;
+  if (!videoId && !title) {
+    return res.status(400).json({ error: 'videoId or title is required', tracks: [] });
+  }
+  const baseUrl = getPublicBaseUrl(req);
+  const ytIdRegex = /^[a-zA-Z0-9_-]{11}$/;
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'Accept-Language': 'en-IN,en;q=0.9,hi;q=0.8'
+  };
+
+  const collectPanelRenderers = (node, out = []) => {
+    if (!node || typeof node !== 'object') return out;
+    if (Array.isArray(node)) {
+      for (const item of node) collectPanelRenderers(item, out);
+      return out;
+    }
+    if (node.playlistPanelVideoRenderer) out.push(node.playlistPanelVideoRenderer);
+    for (const val of Object.values(node)) {
+      if (val && typeof val === 'object') collectPanelRenderers(val, out);
+    }
+    return out;
+  };
+
+  const parseDurSec = (text = '') => {
+    const parts = String(text).trim().split(':').map(Number);
+    if (parts.some((n) => !Number.isFinite(n))) return 210;
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    return 210;
+  };
+
+  const fetchYtAutomix = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      let seedId = ytIdRegex.test(String(videoId)) ? String(videoId) : null;
+      if (!seedId && title) {
+        const sResp = await fetch('https://music.youtube.com/youtubei/v1/search?prettyPrint=false', {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { ...headers, 'Content-Type': 'application/json', Origin: 'https://music.youtube.com', Referer: 'https://music.youtube.com/' },
+          body: JSON.stringify({
+            context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.20240417.01.00', hl: 'en', gl: 'IN' } },
+            query: `${title} ${artist}`.trim(),
+            params: 'EgWKAQIIAWoKEAMQBBAJEAoQBQ%3D%3D'
+          })
+        });
+        if (sResp.ok) {
+          const m = JSON.stringify(await sResp.json()).match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
+          if (m) seedId = m[1];
+        }
+      }
+      if (!seedId) return [];
+
+      const resp = await fetch('https://music.youtube.com/youtubei/v1/next?prettyPrint=false', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { ...headers, 'Content-Type': 'application/json', Origin: 'https://music.youtube.com', Referer: 'https://music.youtube.com/' },
+        body: JSON.stringify({
+          context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.20240417.01.00', hl: 'en', gl: 'IN' } },
+          videoId: seedId,
+          playlistId: `RDAMVM${seedId}`
+        })
+      });
+      if (!resp.ok) return [];
+      const data = await resp.json();
+      const renderers = collectPanelRenderers(data);
+      const out = [];
+      for (const r of renderers) {
+        const id = r?.videoId;
+        if (!id || id === seedId) continue;
+        const rawTitle = r?.title?.runs?.map((x) => x.text).join('') || r?.title?.simpleText || '';
+        if (!rawTitle) continue;
+        const bylineRuns = r?.shortBylineText?.runs || r?.longBylineText?.runs || [];
+        const artistName = bylineRuns
+          .filter((x) => x?.text && !/^(\s*•\s*|\s*,\s*|\s*&\s*|\d+\s*(views|plays)|[\d:]+)$/i.test(x.text.trim()))
+          .map((x) => x.text.trim())
+          .join(', ') || 'Various Artists';
+        const thumbs = r?.thumbnail?.thumbnails || [];
+        const rawThumb = thumbs[thumbs.length - 1]?.url || thumbs[0]?.url || '';
+        const thumbnail = getHighResThumbnail(rawThumb.startsWith('//') ? `https:${rawThumb}` : rawThumb, id);
+        const durationSec = parseDurSec(r?.lengthText?.simpleText || '');
+        const finalTitle = cleanHtmlEntities(rawTitle);
+        out.push({
+          id,
+          title: finalTitle,
+          artist: cleanHtmlEntities(artistName),
+          thumbnail,
+          cover: thumbnail,
+          duration: durationSec,
+          durationFormatted: formatDuration(durationSec),
+          audioUrl: `${baseUrl}/api/stream/${id}?title=${encodeURIComponent(finalTitle)}`,
+          source: 'youtube',
+          isNativeRelated: true
+        });
+      }
+      return out;
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const fetchSaavnReco = async () => {
+    const query = `${title} ${artist}`.trim();
+    if (!query) return [];
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const sResp = await fetch(
+        `https://www.jiosaavn.com/api.php?__call=search.getResults&q=${encodeURIComponent(query)}&_format=json&_marker=0&ctx=web6dot0`,
+        { signal: controller.signal, headers }
+      );
+      if (!sResp.ok) return [];
+      const pid = (await sResp.json())?.results?.[0]?.id;
+      if (!pid) return [];
+      const rResp = await fetch(
+        `https://www.jiosaavn.com/api.php?__call=reco.getreco&pid=${encodeURIComponent(pid)}&_format=json&_marker=0&ctx=web6dot0`,
+        { signal: controller.signal, headers }
+      );
+      if (!rResp.ok) return [];
+      const raw = await rResp.json();
+      const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.results) ? raw.results : []);
+      return list
+        .filter((item) => item?.id && item.id !== pid && (item.title || item.song))
+        .map((item) => {
+          const primaryArtists = item?.more_info?.artistMap?.primary_artists;
+          const artistName = Array.isArray(primaryArtists) && primaryArtists.length > 0
+            ? primaryArtists.map((a) => a.name).filter(Boolean).join(', ')
+            : (item.more_info?.music || item.subtitle || 'Various Artists');
+          const thumbnail = String(item.image || '').replace(/150x150|50x50/g, '500x500').replace(/^http:\/\//i, 'https://');
+          const durationSec = Number(item?.more_info?.duration || item?.duration || 210) || 210;
+          return {
+            id: String(item.id),
+            title: cleanHtmlEntities(item.title || item.song || ''),
+            artist: cleanHtmlEntities(artistName),
+            album: cleanHtmlEntities(item?.more_info?.album || item?.album || 'JioSaavn Radio'),
+            thumbnail,
+            cover: thumbnail,
+            duration: durationSec,
+            durationFormatted: formatDuration(durationSec),
+            language: item.language || item?.more_info?.language || '',
+            source: 'jiosaavn',
+            isNativeRelated: true
+          };
+        });
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const [ytRes, saavnRes] = await Promise.allSettled([fetchYtAutomix(), fetchSaavnReco()]);
+  const ytTracks = ytRes.status === 'fulfilled' ? ytRes.value : [];
+  const saavnTracks = saavnRes.status === 'fulfilled' ? saavnRes.value : [];
+
+  const seenIds = new Set(videoId ? [String(videoId)] : []);
+  const seenTitles = new Set();
+  const tracks = [];
+  const maxLen = Math.max(ytTracks.length, saavnTracks.length);
+  for (let i = 0; i < maxLen && tracks.length < 30; i++) {
+    for (const c of [ytTracks[i], saavnTracks[i]]) {
+      if (!c?.id || tracks.length >= 30 || seenIds.has(c.id)) continue;
+      const key = String(c.title || '').toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/[^a-z0-9\u0900-\u097f]+/g, ' ').trim();
+      if (key && seenTitles.has(key)) continue;
+      seenIds.add(c.id);
+      if (key) seenTitles.add(key);
+      tracks.push(c);
+    }
+  }
+
+  return res.json({ tracks, sources: { youtube: ytTracks.length, jiosaavn: saavnTracks.length } });
+});
+
 app.get('/api/radio/:videoId', async (req, res) => {
   const { videoId } = req.params;
   const { title = '', artist = '', exclude = '', excludeIds = '' } = req.query;
@@ -1827,8 +2006,13 @@ function cleanupExpiredRooms() {
 app.post('/api/rooms', (req, res) => {
   cleanupExpiredRooms();
   let code = String(Math.floor(1000 + Math.random() * 9000));
-  while (syncRooms.has(code)) {
+  let attempts = 0;
+  while (syncRooms.has(code) && attempts < 50) {
     code = String(Math.floor(1000 + Math.random() * 9000));
+    attempts += 1;
+  }
+  if (syncRooms.has(code)) {
+    return res.status(503).json({ error: 'Rooms full, try again shortly' });
   }
   const { track = null, isPlaying = false, currentTime = 0 } = req.body || {};
   const state = { track, isPlaying: Boolean(isPlaying), currentTime: Number(currentTime) || 0, updatedAt: Date.now() };
