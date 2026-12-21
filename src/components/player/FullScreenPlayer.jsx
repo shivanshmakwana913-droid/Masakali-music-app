@@ -328,7 +328,7 @@ export default function FullScreenPlayer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden select-none transition-colors duration-700 animate-in fade-in slide-in-from-bottom-8 bg-[var(--bg-main)] text-[var(--text-primary)]"
+      className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden select-none transition-colors duration-700 animate-sheet-up bg-[var(--bg-main)] text-[var(--text-primary)]"
       style={{ backgroundImage: 'var(--theme-glow)' }}
     >
 
@@ -863,7 +863,7 @@ export default function FullScreenPlayer({
 
           <button
             onClick={togglePlay}
-            className={`w-16 h-16 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-2xl ${
+            className={`w-16 h-16 rounded-full flex items-center justify-center hover:scale-105 tap-scale transition-transform duration-150 ease-out shadow-2xl ${
               isDark ? 'bg-white text-black' : 'bg-black text-white'
             }`}
             title={isBuffering && isPlaying ? 'Buffering...' : isPlaying ? 'Pause' : 'Play'}
@@ -871,9 +871,9 @@ export default function FullScreenPlayer({
             {isBuffering && isPlaying ? (
               <Loader2 className={`w-8 h-8 animate-spin ${isDark ? 'text-black' : 'text-white'}`} />
             ) : isPlaying ? (
-              <Pause className={`w-7 h-7 ${isDark ? 'fill-black' : 'fill-white'}`} />
+              <Pause key="fs-pause" className={`w-7 h-7 animate-icon-pop ${isDark ? 'fill-black' : 'fill-white'}`} />
             ) : (
-              <Play className={`w-7 h-7 translate-x-0.5 ${isDark ? 'fill-black' : 'fill-white'}`} />
+              <Play key="fs-play" className={`w-7 h-7 translate-x-0.5 animate-icon-pop ${isDark ? 'fill-black' : 'fill-white'}`} />
             )}
           </button>
 

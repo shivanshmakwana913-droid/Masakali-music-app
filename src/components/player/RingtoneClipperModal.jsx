@@ -125,13 +125,13 @@ export default function RingtoneClipperModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-backdrop-fade">
 
       {/* Tap backdrop to close */}
       <div className="absolute inset-0" onClick={onClose} />
 
       {/* Modal Dialog */}
-      <div className={`relative w-full max-w-lg border rounded-3xl p-5 sm:p-6 shadow-2xl z-10 space-y-5 transition-colors ${isDark ? 'bg-zinc-950 border-zinc-800 text-white' : 'bg-white border-zinc-200 text-zinc-950'
+      <div className={`relative w-full max-w-lg border rounded-3xl p-5 sm:p-6 shadow-2xl z-10 space-y-5 transition-colors animate-modal-pop ${isDark ? 'bg-zinc-950 border-zinc-800 text-white' : 'bg-white border-zinc-200 text-zinc-950'
         }`}>
 
         {/* Header */}

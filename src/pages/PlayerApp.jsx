@@ -1040,7 +1040,7 @@ export default function PlayerApp() {
               alt={track.title}
               referrerPolicy="no-referrer"
                             onError={handleCoverImageError}
-              className="w-full h-full object-cover"
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ease-out"
               loading="lazy"
             />
             {isCurrent && isPlaying && (
@@ -1130,13 +1130,14 @@ export default function PlayerApp() {
               e.stopPropagation();
               toggleLike(track.id);
             }}
-            className="p-1.5 rounded-full flex items-center justify-center transition-transform active:scale-110"
+            className="p-1.5 rounded-full flex items-center justify-center tap-scale"
             title="Like"
           >
             <Heart
+              key={isTrackLiked ? `liked-${track.id}` : `unliked-${track.id}`}
               className={`w-5 h-5 ${
                 isTrackLiked
-                  ? 'fill-[#1DB954] text-[#1DB954]'
+                  ? 'fill-[#1DB954] text-[#1DB954] animate-heart-pop'
                   : isDark ? 'text-[#B3B3B3] hover:text-white' : 'text-zinc-500 hover:text-black'
               }`}
             />
@@ -1258,7 +1259,7 @@ export default function PlayerApp() {
             const isSpotlightLoading = (personalizedFeed.loading || isLoadingTrending) && !spotTrack;
 
             return (
-              <div className="space-y-6 animate-in fade-in duration-300">
+              <div key="home" className="space-y-6 animate-tab-settle">
 
                 {/* 0. Original Time-Adaptive Masakali Hero Greeting */}
                 <HeroGreeting />
@@ -2046,7 +2047,7 @@ export default function PlayerApp() {
           {/* 2. DEDICATED SEARCH VIEW                                 */}
           {/* ========================================================= */}
           {currentTab === 'search' && (
-            <div className="space-y-6 animate-in fade-in duration-300">
+            <div key="search" className="space-y-6 animate-tab-settle">
 
               {/* Search Bar & Smart Suggestions */}
               <div className="space-y-2.5 max-w-2xl">
@@ -2392,7 +2393,7 @@ export default function PlayerApp() {
           {/* 3. DEDICATED LIBRARY VIEW                                */}
           {/* ========================================================= */}
           {currentTab === 'library' && (
-            <div className="space-y-6 animate-in fade-in duration-300">
+            <div key="library" className="space-y-6 animate-tab-settle">
 
               {/* Library Header */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

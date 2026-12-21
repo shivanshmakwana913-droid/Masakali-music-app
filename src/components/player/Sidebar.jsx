@@ -59,7 +59,7 @@ export default function Sidebar({
               <button
                 key={item.id}
                 onClick={() => setCurrentTab(item.id)}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all ${isActive
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold tap-scale transition-all ${isActive
                   ? isDark
                     ? 'bg-white text-black shadow-sm font-bold'
                     : 'bg-black text-white shadow-sm font-bold'

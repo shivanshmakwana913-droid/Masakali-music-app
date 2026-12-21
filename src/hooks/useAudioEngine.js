@@ -371,6 +371,7 @@ export function useAudioEngine(initialTracks = []) {
 
   const cancelCrossfade = useCallback(() => {
     if (crossfadeTimerRef.current) {
+      cancelAnimationFrame(crossfadeTimerRef.current);
       clearInterval(crossfadeTimerRef.current);
       crossfadeTimerRef.current = null;
     }
@@ -389,7 +390,7 @@ export function useAudioEngine(initialTracks = []) {
     }
     const targetVol = isMutedRef.current ? 0 : volumeRef.current;
     if (audioRef.current) {
-      audioRef.current.volume = targetVol;
+      audioRef.current.volume = isWebAudioInitializedRef.current ? 1.0 : targetVol;
     }
     if (masterGainRef.current && audioCtxRef.current) {
       try {
@@ -465,7 +466,11 @@ export function useAudioEngine(initialTracks = []) {
   // Refs for Web Audio API nodes & persistent global HTMLAudioElement
   const audioRef = useRef(getGlobalAudioElement());
   const audioCtxRef = useRef(null);
+  const mediaSourceRef = useRef(null);
   const sourceNodeRef = useRef(null);
+  const preEqGainRef = useRef(null);
+  const bypassGainRef = useRef(null);
+  const dspChainGainRef = useRef(null);
   const biquadFiltersRef = useRef([]);
   const masterGainRef = useRef(null);
   const pannerNodeRef = useRef(null);
@@ -475,6 +480,7 @@ export function useAudioEngine(initialTracks = []) {
   const karaokeVocalCutRef = useRef(null);
   const karaokeBassCompRef = useRef(null);
   const compressorRef = useRef(null);
+  const limiterRef = useRef(null);
   const animationFrame8DRef = useRef(null);
   const isWebAudioInitializedRef = useRef(false);
   const panAngleRef = useRef(0);
@@ -895,16 +901,36 @@ export function useAudioEngine(initialTracks = []) {
         }
       };
 
-      let source;
-      try {
-        source = ctx.createMediaElementSource(audioRef.current);
-        sourceNodeRef.current = source;
-      } catch (err) {
-        console.warn('MediaElementSource already connected or cross-origin restricted:', err);
-        return;
+      let source = mediaSourceRef.current || audioRef.current.__masakaliMediaSource || null;
+      if (!source) {
+        try {
+          source = ctx.createMediaElementSource(audioRef.current);
+          audioRef.current.__masakaliMediaSource = source;
+        } catch (err) {
+          console.warn('MediaElementSource already connected or cross-origin restricted:', err);
+          return;
+        }
       }
+      mediaSourceRef.current = source;
+      sourceNodeRef.current = source;
 
-      // 2. Build 10-Band BiquadFilter Equalizer Chain
+      // Pre-EQ headroom (0.85 when EQ/Bass Boost is active, 1.0 when flat) + clean bypass path
+      const eqActive = eqGains.some((g) => Math.abs(g) > 0.1);
+      const anyDspActive = eqActive || is8DActive || isKaraokeMode || isVolumeLeveler;
+
+      const preEqGain = ctx.createGain();
+      preEqGain.gain.value = eqActive ? 0.85 : 1.0;
+      preEqGainRef.current = preEqGain;
+
+      const bypassGain = ctx.createGain();
+      bypassGain.gain.value = anyDspActive ? 0.0 : 1.0;
+      bypassGainRef.current = bypassGain;
+
+      const dspChainGain = ctx.createGain();
+      dspChainGain.gain.value = anyDspActive ? 1.0 : 0.0;
+      dspChainGainRef.current = dspChainGain;
+
+      // 2. Build 10-Band BiquadFilter Equalizer Chain (clamped -12dB to +10dB)
       const filters = EQ_FREQUENCIES.map((freq, i) => {
         const filter = ctx.createBiquadFilter();
         if (i === 0) {
@@ -916,7 +942,7 @@ export function useAudioEngine(initialTracks = []) {
           filter.Q.value = 1.4;
         }
         filter.frequency.value = freq;
-        filter.gain.value = eqGains[i] || 0;
+        filter.gain.value = Math.max(-12, Math.min(10, Number(eqGains[i]) || 0));
         return filter;
       });
       biquadFiltersRef.current = filters;
@@ -989,7 +1015,13 @@ export function useAudioEngine(initialTracks = []) {
       karaokeBassCompRef.current = bassCompFilter;
 
       // Connect Web Audio Graph:
-      source.connect(filters[0]);
+      // Path A (Clean Bypass when all DSP effects are flat/off): source -> bypassGain -> masterGain
+      source.connect(bypassGain);
+      bypassGain.connect(masterGain);
+
+      // Path B (DSP Chain): source -> preEqGain -> filters[0..9] -> normal/karaoke -> panner -> compressor -> dspChainGain -> masterGain
+      source.connect(preEqGain);
+      preEqGain.connect(filters[0]);
       const lastFilter = filters[filters.length - 1];
 
       // Route 1: Normal unprocessed stereo path
@@ -1012,21 +1044,21 @@ export function useAudioEngine(initialTracks = []) {
       vocalCutFilter.connect(bassCompFilter);
       bassCompFilter.connect(karaokeGain);
 
-      // Connect both paths into spatial panner and delay effects -> Safety Limiter/Compressor -> MasterGain -> Analyser
+      // Connect both paths into spatial panner and delay effects -> Compressor (transparent bypass unless Volume Leveler is ON) -> MasterGain -> Analyser
       const compressor = ctx.createDynamicsCompressor();
       if (isVolumeLeveler) {
         compressor.threshold.value = -24;
         compressor.knee.value = 24;
         compressor.ratio.value = 6;
-        compressor.attack.value = 0.003;
+        compressor.attack.value = 0.005;
         compressor.release.value = 0.25;
       } else {
-        // Safety limiter prevents +10dB Bass Boost from clipping > 0dBFS or triggering hardware auto-mute
-        compressor.threshold.value = -3;
-        compressor.knee.value = 6;
-        compressor.ratio.value = 12;
-        compressor.attack.value = 0.002;
-        compressor.release.value = 0.15;
+        // Transparent bypass prevents intermodulation/grr distortion on loud mastered tracks
+        compressor.threshold.value = 0;
+        compressor.knee.value = 0;
+        compressor.ratio.value = 1;
+        compressor.attack.value = 0.01;
+        compressor.release.value = 0.25;
       }
       compressorRef.current = compressor;
 
@@ -1034,9 +1066,21 @@ export function useAudioEngine(initialTracks = []) {
       karaokeGain.connect(panner);
 
       panner.connect(compressor);
-      compressor.connect(masterGain);
+      compressor.connect(dspChainGain);
+      dspChainGain.connect(masterGain);
+
+      // Safety Anti-Clipping Limiter right before ctx.destination (prevents >0dBFS speaker buzz/crackling)
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -6;
+      limiter.knee.value = 6;
+      limiter.ratio.value = 12;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.15;
+      limiterRef.current = limiter;
+
       masterGain.connect(analyser);
-      analyser.connect(ctx.destination);
+      analyser.connect(limiter);
+      limiter.connect(ctx.destination);
 
       if (ctx.state === 'suspended') {
         ctx.resume().catch(() => {});
@@ -1437,19 +1481,16 @@ export function useAudioEngine(initialTracks = []) {
       audioRef.current.currentTime = resumeSec;
       audioRef.current.load();
 
-      // Smooth Dual-Stream Crossfade incoming volume ramp (starts at 0 when crossfading, normal volume otherwise)
+      // Smooth Dual-Stream Crossfade incoming volume ramp (preserves masterGain linearRamp scheduled by handleTimeUpdate)
       if (options?.isCrossfade && crossfadeActiveRef.current) {
-        audioRef.current.volume = isWebAudioInitializedRef.current ? (isMutedRef.current ? 0 : volumeRef.current) : 0;
-        if (masterGainRef.current && audioCtxRef.current) {
-          try {
-            const now = audioCtxRef.current.currentTime;
-            masterGainRef.current.gain.cancelScheduledValues(now);
-            masterGainRef.current.gain.setValueAtTime(0, now);
-          } catch (_) {}
+        if (isWebAudioInitializedRef.current) {
+          audioRef.current.volume = 1.0;
+        } else {
+          audioRef.current.volume = 0;
         }
       } else {
         const targetVol = isMutedRef.current ? 0 : volumeRef.current;
-        audioRef.current.volume = targetVol;
+        audioRef.current.volume = isWebAudioInitializedRef.current ? 1.0 : targetVol;
         if (masterGainRef.current && audioCtxRef.current) {
           masterGainRef.current.gain.setTargetAtTime(targetVol, audioCtxRef.current.currentTime, 0.02);
         }
@@ -1898,31 +1939,42 @@ export function useAudioEngine(initialTracks = []) {
               outAudio.playbackRate = audio.playbackRate || 1;
               outAudio.volume = isMutedRef.current ? 0 : volumeRef.current;
 
-              // Wait until outAudio has metadata & seeks to exact live position before handoff
-              // so it never starts from 0:00 or underruns/crackles.
+              // Wait until outAudio has buffered enough future frames at livePos (canplay / readyState >= 3)
+              // so it never starts with an empty decoder buffer (prevents gltrrr/grr underrun crackling).
               const readyForHandoff = await new Promise((resolve) => {
                 let done = false;
+                let seekCompleted = false;
                 const finish = (ok) => {
                   if (done) return;
                   done = true;
                   clearTimeout(timer);
                   resolve(ok);
                 };
-                const timer = setTimeout(() => finish(false), 350);
+                const timer = setTimeout(() => finish(false), 750);
                 outAudio.addEventListener('loadedmetadata', () => {
                   try {
                     const livePos = audio.currentTime || 0;
                     if (Number.isFinite(outAudio.duration) && livePos < outAudio.duration - 0.3) {
                       outAudio.currentTime = livePos;
+                    } else {
+                      finish(false);
                     }
-                  } catch (_) {}
+                  } catch (_) {
+                    finish(false);
+                  }
                 }, { once: true });
-                outAudio.addEventListener('seeked', () => finish(true), { once: true });
+                outAudio.addEventListener('seeked', () => {
+                  seekCompleted = true;
+                  if (outAudio.readyState >= 3) finish(true);
+                }, { once: true });
+                outAudio.addEventListener('canplay', () => {
+                  if (seekCompleted) finish(true);
+                }, { once: true });
                 outAudio.addEventListener('error', () => finish(false), { once: true });
                 outAudio.load();
               });
 
-              // Abort safely if track changed, paused, or secondary stream couldn't seek in time
+              // Abort safely if track changed, paused, or secondary stream couldn't buffer in time
               if (
                 !readyForHandoff ||
                 currentTrackRef.current?.id !== activeTrack.id ||
@@ -1948,7 +2000,7 @@ export function useAudioEngine(initialTracks = []) {
 
               // Pause primary element BEFORE starting outgoing element so two copies of Track A never overlap
               try {
-                audio.volume = 0;
+                audio.volume = isWebAudioInitializedRef.current ? 1.0 : 0;
                 audio.pause();
               } catch (_) {}
 
@@ -1956,8 +2008,11 @@ export function useAudioEngine(initialTracks = []) {
               outAudio.play().catch(() => {});
 
               crossfadeActiveRef.current = true;
-              const startedAt = Date.now();
-              if (crossfadeTimerRef.current) clearInterval(crossfadeTimerRef.current);
+              const startedAt = performance.now();
+              if (crossfadeTimerRef.current) {
+                cancelAnimationFrame(crossfadeTimerRef.current);
+                clearInterval(crossfadeTimerRef.current);
+              }
               if (crossfadeKillTimeoutRef.current) clearTimeout(crossfadeKillTimeoutRef.current);
 
               // Hard-stop safety timer ensures outgoing audio NEVER lingers
@@ -1966,7 +2021,6 @@ export function useAudioEngine(initialTracks = []) {
               }, fadeMs + 80);
 
               // If Web Audio DSP is active, schedule a single sample-accurate linearRampToValueAtTime
-              // instead of stepped setValueAtTime calls (eliminates zipper/crackling noise).
               if (masterGainRef.current && audioCtxRef.current && audioCtxRef.current.state === 'running') {
                 try {
                   const now = audioCtxRef.current.currentTime;
@@ -1977,11 +2031,12 @@ export function useAudioEngine(initialTracks = []) {
                 } catch (_) {}
               }
 
-              crossfadeTimerRef.current = setInterval(() => {
-                const elapsed = Date.now() - startedAt;
+              // Smooth 60fps requestAnimationFrame ramp eliminates 80ms zipper crackling
+              const stepCrossfade = (nowTs) => {
+                if (!crossfadeActiveRef.current) return;
+                const elapsed = nowTs - startedAt;
                 const p = Math.min(1, elapsed / fadeMs);
                 const master = isMutedRef.current ? 0 : volumeRef.current;
-                // Constant-gain linear sum (outFactor + inFactor === 1.0) prevents +3dB mixer clipping
                 const outFactor = 1 - p;
                 const inFactor = p;
 
@@ -1994,8 +2049,11 @@ export function useAudioEngine(initialTracks = []) {
 
                 if (p >= 1) {
                   cancelCrossfade();
+                } else {
+                  crossfadeTimerRef.current = requestAnimationFrame(stepCrossfade);
                 }
-              }, 80);
+              };
+              crossfadeTimerRef.current = requestAnimationFrame(stepCrossfade);
 
               if (fromQueue) {
                 setQueue((prev) => prev.slice(1));
@@ -2280,7 +2338,18 @@ export function useAudioEngine(initialTracks = []) {
     if (hasActiveDsp && !isWebAudioInitializedRef.current) {
       initWebAudio();
     }
-  }, [hasActiveDsp, initWebAudio]);
+    const ctx = audioCtxRef.current;
+    if (!ctx) return;
+    const eqActive = eqGains.some((g) => Math.abs(g) > 0.1);
+    const t = ctx.currentTime;
+    if (preEqGainRef.current) {
+      preEqGainRef.current.gain.setTargetAtTime(eqActive ? 0.85 : 1.0, t, 0.02);
+    }
+    if (bypassGainRef.current && dspChainGainRef.current) {
+      bypassGainRef.current.gain.setTargetAtTime(hasActiveDsp ? 0.0 : 1.0, t, 0.02);
+      dspChainGainRef.current.gain.setTargetAtTime(hasActiveDsp ? 1.0 : 0.0, t, 0.02);
+    }
+  }, [hasActiveDsp, eqGains, initWebAudio]);
 
   useEffect(() => {
     if (!isPlaying && currentTrack?.id) {
@@ -2321,7 +2390,11 @@ export function useAudioEngine(initialTracks = []) {
       }
 
       if (pannerNodeRef.current && pannerNodeRef.current.pan) {
-        pannerNodeRef.current.pan.value = panValue;
+        if (audioCtxRef.current) {
+          pannerNodeRef.current.pan.setTargetAtTime(panValue, audioCtxRef.current.currentTime, 0.025);
+        } else {
+          pannerNodeRef.current.pan.value = panValue;
+        }
       }
 
       animationFrame8DRef.current = requestAnimationFrame(animate8D);
@@ -2360,7 +2433,7 @@ export function useAudioEngine(initialTracks = []) {
     }
     if (crossfadeActiveRef.current) return;
     if (audioRef.current) {
-      audioRef.current.volume = targetVol;
+      audioRef.current.volume = isWebAudioInitializedRef.current ? 1.0 : targetVol;
     }
     if (masterGainRef.current && audioCtxRef.current) {
       masterGainRef.current.gain.setTargetAtTime(targetVol, audioCtxRef.current.currentTime, 0.02);
@@ -2408,6 +2481,13 @@ export function useAudioEngine(initialTracks = []) {
     } else {
       userPausedRef.current = false;
       shouldAutoPlayRef.current = true;
+      if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+        const now = Date.now();
+        if (now - lastCtxResumeAtRef.current > 300) {
+          lastCtxResumeAtRef.current = now;
+          audioCtxRef.current.resume().catch(() => {});
+        }
+      }
       audioRef.current.play()
         .then(() => setIsPlaying(true))
         .catch((err) => {
@@ -2812,9 +2892,9 @@ export function useAudioEngine(initialTracks = []) {
     };
   }, []);
 
-  // Equalizer Band Gain Change
+  // Equalizer Band Gain Change (clamped -12dB to +10dB to prevent clipping)
   const setEqBand = useCallback((bandIndex, gainDb) => {
-    const clampedGain = Math.max(-12, Math.min(12, gainDb));
+    const clampedGain = Math.max(-12, Math.min(10, Number(gainDb) || 0));
     setEqGains((prev) => {
       const next = [...prev];
       next[bandIndex] = clampedGain;
@@ -2834,18 +2914,18 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, []);
 
-  // Apply Preset
+  // Apply Preset (clamped -12dB to +10dB)
   const applyPreset = useCallback((presetName) => {
     const preset = EQ_PRESETS[presetName];
     if (!preset) return;
-    setEqGains(preset);
+    const clampedPreset = preset.map((g) => Math.max(-12, Math.min(10, Number(g) || 0)));
+    setEqGains(clampedPreset);
     setActivePreset(presetName);
 
     if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
       audioCtxRef.current.resume().catch(() => {});
     }
-    preset.forEach((gain, i) => {
-      const clamped = Math.max(-12, Math.min(12, Number(gain) || 0));
+    clampedPreset.forEach((clamped, i) => {
       if (biquadFiltersRef.current[i] && audioCtxRef.current) {
         biquadFiltersRef.current[i].gain.setTargetAtTime(
           clamped,

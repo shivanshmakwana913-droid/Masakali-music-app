@@ -149,9 +149,9 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm transition-opacity">
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm animate-backdrop-fade">
       {/* Sliding Drawer Container */}
-      <div className={`w-full sm:w-[500px] h-full border-l shadow-2xl flex flex-col p-5 sm:p-6 overflow-hidden select-none transition-colors ${isDark ? 'bg-zinc-950 border-zinc-800 text-white' : 'bg-white border-zinc-200 text-zinc-950'
+      <div className={`w-full sm:w-[500px] h-full border-l shadow-2xl flex flex-col p-5 sm:p-6 overflow-hidden select-none transition-colors animate-drawer-right ${isDark ? 'bg-zinc-950 border-zinc-800 text-white' : 'bg-white border-zinc-200 text-zinc-950'
         }`}>
 
         {/* Manual search bar */}

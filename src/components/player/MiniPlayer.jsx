@@ -251,7 +251,7 @@ export default function MiniPlayer({
 
           <button
             onClick={togglePlay}
-            className={`w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-transform ${
+            className={`w-10 h-10 rounded-full flex items-center justify-center tap-scale ${
               isDark ? 'text-white' : 'text-black'
             }`}
             title={isPlaying ? 'Pause' : 'Play'}
@@ -259,9 +259,9 @@ export default function MiniPlayer({
             {isBuffering && isPlaying ? (
               <Loader2 className="w-5 h-5 animate-spin" />
             ) : isPlaying ? (
-              <Pause className="w-6 h-6 fill-current" />
+              <Pause key="m-pause" className="w-6 h-6 fill-current animate-icon-pop" />
             ) : (
-              <Play className="w-6 h-6 fill-current translate-x-0.5" />
+              <Play key="m-play" className="w-6 h-6 fill-current translate-x-0.5 animate-icon-pop" />
             )}
           </button>
 
@@ -299,7 +299,7 @@ export default function MiniPlayer({
 
             <button
               onClick={togglePlay}
-              className={`w-9 h-9 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-md ${
+              className={`w-9 h-9 rounded-full flex items-center justify-center hover:scale-105 tap-scale shadow-md ${
                 isDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'
               }`}
               title={isBuffering && isPlaying ? 'Buffering...' : isPlaying ? 'Pause' : 'Play'}
@@ -307,9 +307,9 @@ export default function MiniPlayer({
               {isBuffering && isPlaying ? (
                 <Loader2 className={`w-4 h-4 animate-spin ${isDark ? 'text-black' : 'text-white'}`} />
               ) : isPlaying ? (
-                <Pause className={`w-4 h-4 ${isDark ? 'fill-black' : 'fill-white'}`} />
+                <Pause key="d-pause" className={`w-4 h-4 animate-icon-pop ${isDark ? 'fill-black' : 'fill-white'}`} />
               ) : (
-                <Play className={`w-4 h-4 translate-x-0.5 ${isDark ? 'fill-black' : 'fill-white'}`} />
+                <Play key="d-play" className={`w-4 h-4 translate-x-0.5 animate-icon-pop ${isDark ? 'fill-black' : 'fill-white'}`} />
               )}
             </button>
 
