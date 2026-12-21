@@ -2235,7 +2235,7 @@ app.get('/api/next-mix', async (req, res) => {
   }
 });
 
-// Fast-load format selector: prioritizes 128kbps Opus/M4A (or 48-96kbps in low-data mode)
+// Clean audio format selector: strictly prioritizes m4a/mp4 AAC (128kbps-256kbps) over webm/opus
 function pickFastAudioFormat(formats, quality = 'normal') {
   if (!formats || formats.length === 0) return null;
 
@@ -2243,34 +2243,35 @@ function pickFastAudioFormat(formats, quality = 'normal') {
   const audioOnly = formats.filter(f => f.has_audio && !f.has_video && f.url);
   if (audioOnly.length === 0) return formats[0];
 
-  const isLowData = quality === 'low';
-
-  // Scoring function: prioritize lightweight 128kbps M4A/Opus (or 48-96kbps Opus itag 249/250 in low-data mode)
+  // Scoring function: strictly prioritize clean m4a/mp4 AAC (itag 140/141) over webm/opus
   const scored = audioOnly.map(f => {
     let score = 0;
     const itag = Number(f.itag);
     const bitrate = Number(f.bitrate || f.average_bitrate || 0);
+    const mime = String(f.mime_type || f.mimeType || '').toLowerCase();
+    const isMp4 = /mp4|m4a|mp4a/i.test(mime) || itag === 140 || itag === 141 || itag === 139;
 
-    if (isLowData) {
-      if (itag === 249 || itag === 250) score += 110;
-      else if (bitrate >= 45000 && bitrate <= 98000) score += 100;
-      else if (itag === 140) score += 85;
-      else score += 40;
+    if (isMp4) score += 200;
+
+    if (quality === 'low') {
+      if (itag === 140) score += 110;
+      else if (itag === 139) score += 85;
+      else if (bitrate >= 96000 && bitrate <= 165000) score += 95;
+      else if (itag === 250 || itag === 251) score += 50;
+      else score += 30;
     } else {
-      // 1. Itag 140 (128kbps AAC M4A) & Itag 250 (Opus) start fastest on mobile networks
-      if (itag === 140) score += 100;
-      else if (itag === 250) score += 98;
-      else if (itag === 251) score += 92;
-      // 3. Bitrate sweet spot: 96kbps - 160kbps (starts instantly without stutter)
-      else if (bitrate >= 96000 && bitrate <= 165000) score += 80;
-      else if (bitrate > 0 && bitrate < 96000) score += 60;
-      else score += 40; // High bitrate files (>200kbps) get lower priority to prevent buffer stalls
+      if (itag === 140) score += 120;      // 128kbps AAC M4A (fastest & cleanest mobile decode)
+      else if (itag === 141) score += 115; // 256kbps AAC M4A
+      else if (bitrate >= 120000 && bitrate <= 260000) score += 100;
+      else if (itag === 251) score += 70;  // 160kbps Opus fallback
+      else if (itag === 250) score += 55;
+      else score += 35;
     }
 
     return { format: f, score, bitrate };
   });
 
-  scored.sort((a, b) => b.score - a.score);
+  scored.sort((a, b) => b.score - a.score || b.bitrate - a.bitrate);
   return scored[0].format;
 }
 
@@ -2432,9 +2433,14 @@ async function getStreamFormat(videoId, songTitle = '', skipInnertube = false, q
             });
             if (!pRes.ok) throw new Error('Piped non-ok');
             const pData = await pRes.json();
-            const audioStreams = (pData.audioStreams || []).filter((s) => s.url);
+            const audioStreams = (pData.audioStreams || []).filter((s) => s.url && !s.videoOnly);
             if (audioStreams.length === 0) throw new Error('No piped streams');
-            audioStreams.sort((a, b) => Math.abs((a.bitrate || 128000) - 128000) - Math.abs((b.bitrate || 128000) - 128000));
+            audioStreams.sort((a, b) => {
+              const aMp4 = /mp4|m4a/i.test(a.mimeType || a.format || '') ? 1 : 0;
+              const bMp4 = /mp4|m4a/i.test(b.mimeType || b.format || '') ? 1 : 0;
+              if (aMp4 !== bMp4) return bMp4 - aMp4;
+              return (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0);
+            });
             return audioStreams[0];
           })
         );
@@ -2694,7 +2700,11 @@ app.all('/api/stream/:videoId', async (req, res) => {
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('Cache-Control', 'public, max-age=7200, immutable');
-    res.setHeader('Content-Type', upstreamRes.headers.get('content-type') || streamFormat.mimeType);
+    const upstreamContentType = upstreamRes.headers.get('content-type');
+    const resolvedContentType = upstreamContentType && !/octet-stream/i.test(upstreamContentType)
+      ? upstreamContentType
+      : (streamFormat.mimeType || 'audio/mp4');
+    res.setHeader('Content-Type', resolvedContentType);
     if (upstreamRes.headers.get('content-range')) {
       res.setHeader('Content-Range', upstreamRes.headers.get('content-range'));
     }
