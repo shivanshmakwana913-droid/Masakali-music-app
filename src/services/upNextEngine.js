@@ -205,13 +205,21 @@ export function compose8020Mix(familiarTracks = [], discoveryTracks = [], limit 
  */
 async function generateMultiBucketCandidates(seedTrack, store, extraExcludes = []) {
   const features = extractMusicFeatures(seedTrack);
-  const topTasteTrack = store.likedTracks[store.likedTracks.length - 1]
-    || store.completedTracks[store.completedTracks.length - 1]
-    || null;
-  const tasteArtist = topTasteTrack ? extractArtists(topTasteTrack.artist)[0] : '';
+  const seedLangLabel = features.scene === 'retro_90s'
+    ? '90s hindi'
+    : (features.scene && features.scene !== 'unknown' ? features.scene : 'hindi');
 
-  const vibeQuery = `${features.scene !== 'hindi' ? features.scene + ' ' : ''}${features.tags[0] || ''} ${features.era !== 'modern' ? features.era : ''} hits`.trim();
-  const tasteQuery = tasteArtist ? `${tasteArtist} hits` : '';
+  // Only pick a taste-affinity track that matches the currently playing song's language scene
+  const sameSceneTaste = [...store.likedTracks, ...store.completedTracks]
+    .reverse()
+    .find((t) => {
+      const f = extractMusicFeatures(t);
+      return f.scene === features.scene || (features.scene === 'hindi' && f.scene === 'retro_90s');
+    });
+  const tasteArtist = sameSceneTaste ? extractArtists(sameSceneTaste.artist)[0] : '';
+
+  const vibeQuery = `${seedLangLabel} ${features.tags[0] || ''} ${features.era !== 'modern' && features.scene !== 'retro_90s' ? features.era : ''} songs`.replace(/\s+/g, ' ').trim();
+  const tasteQuery = tasteArtist ? `${tasteArtist} ${seedLangLabel} songs`.trim() : '';
 
   const [radioRes, tasteRes, vibeRes, trendingRes] = await Promise.all([
     // Bucket 1 (40%): Track Radio

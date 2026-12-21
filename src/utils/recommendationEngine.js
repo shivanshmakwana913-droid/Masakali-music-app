@@ -37,12 +37,19 @@ const FAST_TEMPO_REGEX = /\b(party|club|bass|dj|remix|dance|edm|trap|bhangra|wor
 const SLOW_TEMPO_REGEX = /\b(sad|dard|tanhai|heartbreak|broken|judai|acoustic|unplugged|guitar|piano|ghazal|chill|ambient|calm|peaceful|ballad|bhajan|aarti|sufi)\b/i;
 
 const REGIONAL_SCENES = {
-  punjabi: /\b(punjabi|karan aujla|aujla|diljit dosanjh|sidhu moose|moosewala|ap dhillon|shubh|guru randhawa|hardy sandhu|harrdy sandhu|b praak|jaani|parmish|gippy|babbu maan|talwiinder|sukha|cheema|ikky|arjan dhillon|garry sandhu|ammy virk|jass manak)\b/i,
+  punjabi: /\b(punjabi|karan aujla|aujla|diljit dosanjh|sidhu moose|moosewala|ap dhillon|shubh|guru randhawa|hardy sandhu|harrdy sandhu|b praak|jaani|parmish|gippy|babbu maan|talwiinder|sukha|cheema|ikky|arjan dhillon|garry sandhu|ammy virk|jass manak|satinder sartaj)\b/i,
   bhojpuri: /\b(bhojpuri|pawan singh|khesari lal|nirahua|ritesh pandey|shilpi raj|pramod premi|neelkamal)\b/i,
-  english: /\b(taylor swift|the weeknd|weeknd|drake|ed sheeran|justin bieber|dua lipa|billie eilish|ariana grande|coldplay|imagine dragons|eminem|bruno mars|post malone|charlie puth|english|billboard)\b/i,
+  english: /\b(taylor swift|the weeknd|weeknd|drake|ed sheeran|justin bieber|dua lipa|billie eilish|ariana grande|coldplay|imagine dragons|eminem|bruno mars|post malone|charlie puth|shawn mendes|maroon 5|selena gomez|camila cabello|harry styles|zayn|one direction|adele|alan walker|marshmello|chainsmokers|avicii|olivia rodrigo|sabrina carpenter|lana del rey|sza|kendrick lamar|travis scott|arctic monkeys|linkin park|katy perry|rihanna|beyonce|lady gaga|sia|shakira|calvin harris|david guetta|pitbull|akon|english|billboard|vevo)\b/i,
   retro_90s: /\b(90s|80s|retro|old hindi|evergreen|kumar sanu|udit narayan|alka yagnik|kishore kumar|lata mangeshkar|mohammed rafi|jagjit singh|anuradha paudwal)\b/i,
-  devotional: /\b(bhajan|aarti|chalisa|mantra|stotra|bhakti|hanuman|shiva|krishna|ram|ganesh|durga|kirtan|devotional)\b/i
+  devotional: /\b(bhajan|aarti|chalisa|mantra|stotra|bhakti|hanuman|shiva|krishna|ram|ganesh|durga|kirtan|devotional)\b/i,
+  tamil: /\b(tamil|kollywood|anirudh|yuvan|ilayaraja|sid sriram)\b/i,
+  telugu: /\b(telugu|tollywood|devi sri prasad|thaman)\b/i,
+  marathi: /\b(marathi|ajay-atul|swapnil bandodkar)\b/i
 };
+
+const HINDI_LEXICAL_MARKERS = /\b(hindi|bollywood|filmi|t-series|zee music|sony music india|saregama|yrf|tips|arijit|shreya ghoshal|atif aslam|pritam|mithoon|rahat fateh|armaan malik|jubin nautiyal|darshan raval|mohit chauhan|vishal mishra|sonu nigam|kk|a\.?\s*r\.?\s*rahman|amit trivedi|vishal-shekhar|shankar-ehsaan-loy|neha kakkar|sunidhi chauhan|shaan|himesh|badshah|honey singh|raftaar|divine|anuv jain|prateek kuhad|aditya rikhari|jasleen royal|steven|stebin ben|ishq|pyar|pyaar|mohabbat|zindagi|dil|jaan|tum|mere|tere|tera|mera|sanam|yaar|saath|bewafa|judai|dard|aashiqui|khuda|rabba|sajna|mahiya|channa|kesariya|hawayein|raataan|ghazal|sufi|qawwali|hum|kya|nahi|hai|ho|se|mein|ke|ki|ka)\b/i;
+const DEVANAGARI_REGEX = /[\u0900-\u097F]/;
+const ENGLISH_LEXICAL_MARKERS = /\b(the|and|you|your|my|with|without|tonight|forever|lonely|broken|baby|girl|boy|love|heart|night|dream|falling|stay|away|never|again|feel|eyes|mind|fire|rain|dancing|shine|light|dark|stars|sky|song|official\s+music\s+video)\b/i;
 
 const HINDI_ROMANTIC_REJECTION = /\b(arijit singh|shreya ghoshal|udit narayan|alka yagnik|kumar sanu|kishore kumar|lata mangeshkar|mohammed rafi|sonu nigam|jubin nautiyal|atif aslam|darshan raval|armaan malik|vishal mishra|mohit chauhan|jagjit singh|anuradha paudwal|jugraafiya|samjhawan)\b/i;
 
@@ -135,15 +142,47 @@ export function extractTrackTags(track) {
 /**
  * Detect language/regional scene for strict isolation.
  */
+/**
+ * Detect language/regional scene using metadata, lyrics, script, and artist cues.
+ * Returns 'unknown' when metadata is missing/ambiguous instead of blindly guessing.
+ */
 export function detectLanguageScene(track) {
-  if (!track) return 'hindi';
-  const text = `${track.title || ''} ${track.artist || ''} ${track.genre || ''} ${(track.tags || []).join(' ')}`.toLowerCase();
+  if (!track) return 'unknown';
+
+  // 1. Explicit reliable language/genre metadata (e.g., from JioSaavn)
+  const explicitLang = String(track.language || '').trim().toLowerCase();
+  if (explicitLang) {
+    if (explicitLang === 'hindi') return REGIONAL_SCENES.retro_90s.test(`${track.title || ''} ${track.artist || ''}`) ? 'retro_90s' : 'hindi';
+    if (['english', 'punjabi', 'bhojpuri', 'tamil', 'telugu', 'marathi'].includes(explicitLang)) return explicitLang;
+  }
+
+  const lyricsText = Array.isArray(track.lyrics)
+    ? track.lyrics.map((l) => l?.text || '').slice(0, 8).join(' ')
+    : String(track.lyrics || track.matchedLyricLine || '');
+  const text = `${track.title || ''} ${track.artist || ''} ${track.album || ''} ${track.genre || ''} ${(track.tags || []).join(' ')} ${lyricsText}`.toLowerCase();
+
   if (REGIONAL_SCENES.devotional.test(text)) return 'devotional';
   if (REGIONAL_SCENES.bhojpuri.test(text)) return 'bhojpuri';
   if (REGIONAL_SCENES.punjabi.test(text)) return 'punjabi';
+  if (REGIONAL_SCENES.tamil.test(text)) return 'tamil';
+  if (REGIONAL_SCENES.telugu.test(text)) return 'telugu';
+  if (REGIONAL_SCENES.marathi.test(text)) return 'marathi';
   if (REGIONAL_SCENES.retro_90s.test(text)) return 'retro_90s';
-  if (REGIONAL_SCENES.english.test(text)) return 'english';
-  return 'hindi';
+
+  const hasDevanagari = DEVANAGARI_REGEX.test(text);
+  const hasHindiCue = hasDevanagari || HINDI_LEXICAL_MARKERS.test(text);
+  const hasEnglishArtistOrLabel = REGIONAL_SCENES.english.test(text);
+
+  if (hasHindiCue && !hasEnglishArtistOrLabel) return 'hindi';
+  if (hasEnglishArtistOrLabel && !hasHindiCue) return 'english';
+
+  // Check English lexical markers only when zero Hindi/Indian cues are present
+  if (!hasHindiCue) {
+    const englishHits = (text.match(new RegExp(ENGLISH_LEXICAL_MARKERS.source, 'gi')) || []).length;
+    if (englishHits >= 2) return 'english';
+  }
+
+  return hasHindiCue ? 'hindi' : 'unknown';
 }
 
 export function isJunkOrShortCandidate(track) {
@@ -167,10 +206,22 @@ function isSceneCompatible(seedScene, candScene, candTrack, seedTags = null, can
     if (candScene !== 'english') return false;
   } else if (seedScene === 'devotional') {
     if (candScene !== 'devotional') return false;
+  } else if (seedScene === 'tamil' || seedScene === 'telugu' || seedScene === 'marathi') {
+    if (candScene !== seedScene) return false;
   } else if (seedScene === 'retro_90s') {
     if (candScene !== 'retro_90s' && candScene !== 'hindi') return false;
   } else if (seedScene === 'hindi') {
-    if (candScene !== 'hindi' && candScene !== 'retro_90s') return false;
+    // Hindi seeds strictly allow Hindi & Hindi-Retro (never English; unknown only if native-related with zero English markers)
+    if (candScene === 'english') return false;
+    if (candScene === 'unknown') {
+      const hasEnglishCue = ENGLISH_LEXICAL_MARKERS.test(text) || REGIONAL_SCENES.english.test(text);
+      if (!candTrack.isNativeRelated || hasEnglishCue) return false;
+    } else if (candScene !== 'hindi' && candScene !== 'retro_90s') {
+      return false;
+    }
+  } else if (seedScene === 'unknown') {
+    // Avoid mixing English into unknown Indian seeds or vice-versa unless native related
+    if (!candTrack.isNativeRelated && candScene !== 'unknown') return false;
   }
 
   // Strict genre/vibe compatibility: never jump from romantic/sad/acoustic/90s into rap/hip-hop/EDM party
