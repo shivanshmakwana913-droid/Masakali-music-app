@@ -2602,6 +2602,16 @@ app.get('/api/stream-url/:videoId', async (req, res) => {
   }
 });
 
+// Vercel-compatible JioSaavn 320kbps AAC/MP4 Search & 206-Range Stream Proxy
+app.all('/api/audio/stream', async (req, res) => {
+  const { default: handler } = await import('../api/audio/stream.js');
+  return handler(req, res);
+});
+app.get('/api/search/songs', async (req, res) => {
+  const { default: handler } = await import('../api/search/songs.js');
+  return handler(req, res);
+});
+
 // 6. High-Speed Streaming Endpoint (/api/stream/:videoId) with 302 CDN Redirect + 206 Partial Range Support
 app.all('/api/stream/:videoId', async (req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') {

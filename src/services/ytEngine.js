@@ -266,6 +266,20 @@ async function raceInvidiousSearch(query) {
 }
 
 async function raceSaavnSearch(query, limit = 25) {
+  if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+    try {
+      const resp = await fetch(`/api/search/songs?q=${encodeURIComponent(query)}&limit=${limit}`, {
+        signal: AbortSignal.timeout(3000)
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data?.tracks) && data.tracks.length > 0) {
+          return data.tracks;
+        }
+      }
+    } catch {}
+  }
+
   return Promise.any(
     getActiveMirrors(JIOSAAVN_MIRRORS).map(async (mirror) => {
       try {
@@ -462,8 +476,14 @@ export async function searchYouTubeDirect(query, limit = 30) {
       );
       if (aRes.ok) {
         const aJson = await aRes.json();
+        const wantsVariant = /\b(slowed|reverb|8d|lofi|lo-fi|karaoke|ringtone|cover|remix|mashup)\b/i.test(cleanQ);
+        const garbageRegex = /\b(slowed|reverb|8d|lofi|lo-fi|karaoke|ringtone|cover|remix|mashup)\b/i;
         const aTracks = (aJson?.data || [])
-          .filter((a) => a?.id && a?.title && (!a.duration || a.duration >= 75))
+          .filter((a) => {
+            if (!a?.id || !a?.title || (a.duration && a.duration < 75)) return false;
+            if (!wantsVariant && garbageRegex.test(a.title)) return false;
+            return true;
+          })
           .map((a) => ({
             id: `audius_${a.id}`,
             title: a.title,

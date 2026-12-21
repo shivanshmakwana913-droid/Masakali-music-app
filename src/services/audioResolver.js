@@ -57,7 +57,34 @@ export function invalidateCachedAudio(trackId) {
  * Fetches high-bitrate (320kbps/160kbps) direct AAC/MP4 audio stream URL,
  * clean metadata, and high-res (500x500) artwork.
  */
-async function resolveFromJioSaavn(query, timeoutMs = 2600) {
+async function resolveFromJioSaavn(query, timeoutMs = 3000, track = null) {
+  if (!query && !track?.id) return null;
+
+  // 1. Primary: Official JioSaavn 320kbps AAC/MP4 via serverless/backend proxy (/api/audio/stream?probe=1)
+  if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+    try {
+      const params = new URLSearchParams({ probe: '1' });
+      if (track?.id && String(track.id).startsWith('saavn_')) params.set('id', String(track.id));
+      if (track?.title) params.set('title', String(track.title));
+      else if (query) params.set('title', String(query));
+      if (track?.artist) params.set('artist', String(track.artist));
+
+      const res = await fetch(`/api/audio/stream?${params.toString()}`, {
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.ok && json?.streamUrl) {
+          return {
+            url: json.streamUrl,
+            source: 'jiosaavn',
+            metadata: json.metadata || {}
+          };
+        }
+      }
+    } catch {}
+  }
+
   if (!query) return null;
 
   const wantsVariant = /\b(slowed|reverb|8d|lofi|lo-fi|karaoke|ringtone|cover|remix|mashup)\b/i.test(query);
@@ -158,8 +185,25 @@ async function resolveFromSecondaryFallback(track, query, timeoutMs = 2800) {
           return res.json();
         })
         .then((json) => {
-          const first = (json?.data || []).find((t) => t?.id && (!t.duration || t.duration >= 75));
-          if (!first?.id) throw new Error('No Audius match');
+          const wantsVariant = /\b(slowed|reverb|8d|lofi|lo-fi|karaoke|ringtone|cover|remix|mashup)\b/i.test(query);
+          const garbageRegex = /\b(slowed|reverb|8d|lofi|lo-fi|karaoke|ringtone|cover|remix|mashup)\b/i;
+          const titleTokens = String(track?.title || query)
+            .toLowerCase()
+            .replace(/[^a-z0-9\s]/g, ' ')
+            .split(/\s+/)
+            .filter((w) => w.length >= 3);
+
+          const first = (json?.data || []).find((t) => {
+            if (!t?.id || (t.duration && t.duration < 75)) return false;
+            const tTitle = String(t.title || '');
+            if (!wantsVariant && garbageRegex.test(tTitle)) return false;
+            if (titleTokens.length > 0) {
+              const lower = tTitle.toLowerCase();
+              return titleTokens.some((tok) => lower.includes(tok));
+            }
+            return true;
+          });
+          if (!first?.id) throw new Error('No clean Audius match');
           return {
             url: `https://discoveryprovider.audius.co/v1/tracks/${first.id}/stream?app_name=Masakali`,
             source: 'audius'
@@ -206,8 +250,8 @@ export async function resolvePlayableAudio(track, options = {}) {
   const task = (async () => {
     try {
       // 1. Primary Source: JioSaavn high-bitrate direct AAC/MP4 (unless explicitly forcing secondary fallback)
-      if (!forceFallback && query) {
-        const primary = await resolveFromJioSaavn(query, options?.timeoutMs || 2600);
+      if (!forceFallback && (query || track?.id)) {
+        const primary = await resolveFromJioSaavn(query, options?.timeoutMs || 3200, track);
         if (primary?.url) {
           setCachedStream(trackId, primary);
           return primary;
