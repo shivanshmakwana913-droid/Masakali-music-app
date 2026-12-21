@@ -116,7 +116,7 @@ export default function SupportDevModal({ isOpen, onClose, showToast }) {
             isDark ? 'bg-zinc-900/60 border-zinc-800 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-700'
           }`}
         >
-          Built solo in India with ₹0 ad revenue so you can enjoy ad-free music, 8D Audio, and Ringtone Cutting forever. Keeping fast servers alive 24/7 takes real monthly server costs—if Masakali made your day better, fuel the next update!
+          Built solo in India with ₹0 ad revenue so you can enjoy ad-free music, Audio Studio, and Ringtone Cutting forever. Keeping fast servers alive 24/7 takes real monthly server costs—if Masakali made your day better, fuel the next update!
         </div>
 
         {/* Amount Selector Chips + Custom Input */}

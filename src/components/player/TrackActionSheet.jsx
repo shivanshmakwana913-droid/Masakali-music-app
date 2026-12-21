@@ -356,27 +356,7 @@ export default function TrackActionSheet({
                   }`}
               >
                 <Sliders className="w-5 h-5 text-zinc-400" />
-                <span>Audio Studio (10-Band EQ & 8D)</span>
-              </button>
-            )}
-
-            {/* 8b. 1-Tap Commute Mode */}
-            {typeof engine.toggleCommuteMode === 'function' && (
-              <button
-                onClick={() => {
-                  engine.toggleCommuteMode();
-                  onClose();
-                }}
-                className={`w-full flex items-center justify-between px-3 py-3 rounded-2xl text-sm font-medium transition-colors ${isDark ? 'hover:bg-zinc-900 text-zinc-200' : 'hover:bg-zinc-100 text-zinc-800'
-                  }`}
-              >
-                <span className="flex items-center gap-3.5">
-                  <span className="w-5 h-5 flex items-center justify-center text-base">🚆</span>
-                  <span>Commute Mode (Traffic Vocal EQ)</span>
-                </span>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${engine.isCommuteMode ? 'bg-[#1DB954] text-black' : 'text-zinc-400'}`}>
-                  {engine.isCommuteMode ? 'ON' : 'OFF'}
-                </span>
+                <span>Audio Studio</span>
               </button>
             )}
 

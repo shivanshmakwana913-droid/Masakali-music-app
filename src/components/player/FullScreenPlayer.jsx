@@ -2,10 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   ChevronDown, Heart, Play, Pause, SkipBack, SkipForward,
   Shuffle, Repeat, Repeat1, Volume2, VolumeX, Mic2, Sliders,
-  Waves, Radio, FastForward, MoreVertical, Scissors, Camera,
+  FastForward, MoreVertical, Scissors, Camera,
   Search, Loader2, ListMusic, Disc3, Trash2
 } from 'lucide-react';
-import { EQ_FREQUENCIES, EQ_PRESETS } from '../../hooks/useAudioEngine';
 import { fetchLyrics, getHighResThumbnail, handleCoverImageError } from '../../services/musicApi';
 import { useTheme } from '../../context/ThemeContext';
 import { useSwipeGestures } from '../../hooks/useSwipeGestures';
@@ -47,16 +46,8 @@ export default function FullScreenPlayer({
     formatTime,
     playbackSpeed,
     setPlaybackSpeed,
-    is8DActive,
-    toggle8D,
     isKaraokeMode,
     toggleKaraoke,
-    isVolumeLeveler,
-    toggleVolumeLeveler,
-    eqGains,
-    setEqBand,
-    activePreset,
-    applyPreset,
     analyserNode,
     queue = [],
     playTrack,
@@ -585,87 +576,17 @@ export default function FullScreenPlayer({
               />
             </div>
 
-            {/* EQ Card with Preset Chips right above the 10-Band Sliders */}
-            <div className={`p-4 rounded-2xl border backdrop-blur-md space-y-3.5 ${
-              isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
-            }`}>
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                {[
-                  { label: 'Flat', preset: 'Flat' },
-                  { label: 'Bass Boost', preset: 'Bass Boost' },
-                  { label: 'Vocal', preset: 'Vocal' },
-                  { label: 'Pop / Party', preset: 'Pop' },
-                  { label: 'Rock', preset: 'Rock' }
-                ].map(({ label, preset }) => {
-                  const isActive = activePreset === preset;
-                  return (
-                    <button
-                      key={label}
-                      onClick={() => applyPreset(preset)}
-                      className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-                        isActive
-                          ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-                          : isDark ? 'bg-white/10 text-white/75 border-white/10 hover:text-white' : 'bg-black/5 text-zinc-700 border-black/10 hover:text-black'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="grid grid-cols-10 gap-1 sm:gap-2 items-center">
-                {EQ_FREQUENCIES.map((freq, idx) => {
-                  const gain = eqGains[idx] || 0;
-                  const label = freq >= 1000 ? `${freq / 1000}k` : `${freq}`;
-                  return (
-                    <div key={freq} className="flex flex-col items-center gap-1.5">
-                      <span className={`text-[9px] font-mono tabular-nums ${isDark ? 'text-white/60' : 'text-zinc-600'}`}>
-                        {gain > 0 ? `+${gain}` : gain}
-                      </span>
-                      <div className="h-24 flex items-center justify-center">
-                        <input
-                          type="range"
-                          min="-12"
-                          max="12"
-                          step="1"
-                          value={gain}
-                          onChange={(e) => setEqBand(idx, parseFloat(e.target.value))}
-                          className={`w-20 -rotate-90 cursor-pointer ${isDark ? 'accent-white' : 'accent-black'}`}
-                        />
-                      </div>
-                      <span className={`text-[9px] font-mono font-medium ${isDark ? 'text-white/60' : 'text-zinc-600'}`}>{label}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={toggleKaraoke}
-                className={`p-3 rounded-2xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 text-center transition-all ${
-                  isKaraokeMode
-                    ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-                    : isDark ? 'bg-white/10 text-white/80 border-white/10 hover:bg-white/15' : 'bg-black/5 text-zinc-700 border-black/10'
-                }`}
-              >
-                <Mic2 className="w-4 h-4" />
-                <span>Karaoke</span>
-              </button>
-
-              <button
-                onClick={toggle8D}
-                className={`p-3 rounded-2xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 text-center transition-all ${
-                  is8DActive
-                    ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-                    : isDark ? 'bg-white/10 text-white/80 border-white/10 hover:bg-white/15' : 'bg-black/5 text-zinc-700 border-black/10'
-                }`}
-              >
-                <Radio className="w-4 h-4" />
-                <span>8D Spatial</span>
-              </button>
-            </div>
+            <button
+              onClick={toggleKaraoke}
+              className={`w-full p-3 rounded-2xl border text-xs font-semibold flex items-center justify-center gap-2 text-center tap-scale transition-all ${
+                isKaraokeMode
+                  ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
+                  : isDark ? 'bg-white/10 text-white/80 border-white/10 hover:bg-white/15' : 'bg-black/5 text-zinc-700 border-black/10'
+              }`}
+            >
+              <Mic2 className="w-4 h-4" />
+              <span>{isKaraokeMode ? 'Live Karaoke ON (Vocals Muted)' : 'Live Karaoke (Vocal Remover)'}</span>
+            </button>
 
             <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-4 text-xs backdrop-blur-md ${
               isDark ? 'bg-white/5 border-white/10 text-white/85' : 'bg-black/5 border-black/10 text-zinc-800'
@@ -685,30 +606,16 @@ export default function FullScreenPlayer({
               <span className="font-mono font-bold tabular-nums">{playbackSpeed.toFixed(2)}x</span>
             </div>
 
-            {/* Auto-Leveler */}
-            {toggleVolumeLeveler && (
-              <button
-                onClick={toggleVolumeLeveler}
-                className={`w-full p-2.5 rounded-2xl border text-xs font-bold transition-all ${
-                  isVolumeLeveler
-                    ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                    : isDark ? 'bg-white/10 text-white/80 border-white/10' : 'bg-black/5 text-zinc-700 border-black/10'
-                }`}
-              >
-                🎚️ Auto-Leveler: {isVolumeLeveler ? 'ON' : 'OFF'}
-              </button>
-            )}
-
             {onOpenClipper && (
               <button
                 onClick={() => onOpenClipper(currentTrack)}
-                className={`w-full p-4 rounded-2xl border font-bold text-xs flex items-center justify-between hover:scale-[1.01] active:scale-95 transition-all shadow-md ${
+                className={`w-full p-4 rounded-2xl border font-bold text-xs flex items-center justify-between hover:scale-[1.01] tap-scale transition-all shadow-md ${
                   isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
                 }`}
               >
                 <div className="flex items-center gap-2.5">
                   <Scissors className="w-4 h-4" />
-                  <span>✂️ Cut 30s Ringtone (With Active FX)</span>
+                  <span>✂️ Cut 30s Ringtone</span>
                 </div>
                 <span className={`text-[10px] font-mono px-2.5 py-0.5 rounded-full font-bold ${
                   isDark ? 'bg-black text-white' : 'bg-white text-black'

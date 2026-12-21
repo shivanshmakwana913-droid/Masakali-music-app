@@ -1,7 +1,7 @@
 // AS Music - Native OfflineAudioContext Ringtone & Status Clipper
 // Renders selected audio segments with user EQ, speed & reverb into standard WAV files (0 external dependencies)
 
-import { EQ_FREQUENCIES } from '../hooks/useAudioEngine';
+// Audio Clipper & OfflineAudioContext WAV Renderer (Pure Sound + Speed)
 
 /**
  * Encode an AudioBuffer into standard 16-bit stereo PCM WAV blob
@@ -80,7 +80,6 @@ export async function renderClippedAudio({
   audioUrl,
   startTime = 0,
   duration = 30,
-  eqGains = [],
   playbackSpeed = 1.0
 }) {
   // 1. Fetch raw audio bytes
@@ -116,32 +115,7 @@ export async function renderClippedAudio({
   const source = offlineCtx.createBufferSource();
   source.buffer = decodedBuffer;
   source.playbackRate.value = playbackSpeed;
-
-  let lastNode = source;
-
-  // Apply 10-Band EQ if gains provided
-  if (Array.isArray(eqGains) && eqGains.length === EQ_FREQUENCIES.length) {
-    const filters = EQ_FREQUENCIES.map((freq, i) => {
-      const filter = offlineCtx.createBiquadFilter();
-      if (i === 0) filter.type = 'lowshelf';
-      else if (i === EQ_FREQUENCIES.length - 1) filter.type = 'highshelf';
-      else {
-        filter.type = 'peaking';
-        filter.Q.value = 1.4;
-      }
-      filter.frequency.value = freq;
-      filter.gain.value = eqGains[i] || 0;
-      return filter;
-    });
-
-    lastNode.connect(filters[0]);
-    for (let i = 0; i < filters.length - 1; i++) {
-      filters[i].connect(filters[i + 1]);
-    }
-    lastNode = filters[filters.length - 1];
-  }
-
-  lastNode.connect(offlineCtx.destination);
+  source.connect(offlineCtx.destination);
 
   // Start rendering slice
   source.start(0, safeStart, targetDuration);

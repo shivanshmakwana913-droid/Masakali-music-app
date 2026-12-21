@@ -67,7 +67,6 @@ const VIBE_CATEGORIES = [
   { id: 'cat-bollywood', name: 'Bollywood', query: 'bollywood latest hits songs', color: 'from-rose-500/20 to-pink-500/10' },
   { id: 'cat-chill', name: 'Chill Vibes', query: 'chill acoustic hindi songs', color: 'from-violet-500/20 to-purple-500/10' },
   { id: 'cat-party', name: 'Party & Dance', query: 'party dance club remix', color: 'from-cyan-500/20 to-blue-500/10' },
-  { id: 'cat-bass', name: 'Bass Boosted', query: 'bass boosted edm car music', color: 'from-emerald-500/20 to-teal-500/10' },
   { id: 'cat-acoustic', name: 'Acoustic Calm', query: 'acoustic guitar chill songs', color: 'from-yellow-500/20 to-amber-500/10' }
 ];
 
@@ -422,9 +421,6 @@ export default function PlayerApp() {
     try {
       const res = await generateMoodMix(prompt);
       if (res.tracks && res.tracks.length > 0) {
-        if (res.suggestedPreset === '8D' && !engine.is8DActive) engine.toggle8D();
-        else if (res.suggestedPreset !== '8D') engine.applyPreset(res.suggestedPreset);
-
         playTrack(res.tracks[0], null, { isAutoAdvance: true });
         if (engine.setQueue && res.tracks.length > 1) {
           engine.setQueue(res.tracks.slice(1, 15));
@@ -795,7 +791,7 @@ export default function PlayerApp() {
   const handleShareApp = async () => {
     const shareData = {
       title: 'Masakali 🕊️',
-      text: '🕊️ Free Your Music. Fly Without Ads. Listen to music & edit audio live with Masakali — 10-Band EQ, 8D Spatial Audio, Live Karaoke & Synced Lyrics! Zero ads, <1MB app:',
+      text: '🕊️ Free Your Music. Fly Without Ads. Listen to music & edit audio live with Masakali — Audio Studio, Live Karaoke & Synced Lyrics! Zero ads, <1MB app:',
       url: window.location.origin || window.location.href
     };
 
@@ -817,26 +813,16 @@ export default function PlayerApp() {
     }
   };
 
-  // Tactile Mood Chips configuration (refreshes feed + applies matching DSP preset)
+  // Tactile Mood Chips configuration
   const MOOD_CHIPS = [
-    { id: 'trending', label: '🔥 Trending', query: null, preset: 'Flat' },
-    { id: 'acoustic', label: '🌙 Acoustic Chill', query: 'acoustic unplugged chill hindi', preset: 'Vocal' },
-    { id: 'romantic', label: '❤️ Romantic', query: 'romantic bollywood hits', preset: 'Vocal' },
-    { id: '8d', label: '🎧 8D Spatial', query: '8d spatial audio songs', preset: '8D' },
-    { id: 'bass', label: '⚡ Bass Boost', query: 'bass boosted party hits', preset: 'Bass Boost' }
+    { id: 'trending', label: '🔥 Trending', query: null },
+    { id: 'acoustic', label: '🌙 Acoustic Chill', query: 'acoustic unplugged chill hindi' },
+    { id: 'romantic', label: '❤️ Romantic', query: 'romantic bollywood hits' },
+    { id: 'party', label: '⚡ Party Hits', query: 'bollywood party dance hits' }
   ];
 
   const handleMoodChipClick = async (chip) => {
     setActiveMood(chip.id);
-
-    // Apply matching Audio Studio preset cleanly
-    if (chip.preset === '8D') {
-      if (!engine.is8DActive) engine.toggle8D();
-      engine.applyPreset('Flat');
-    } else {
-      if (engine.is8DActive) engine.toggle8D();
-      engine.applyPreset(chip.preset);
-    }
 
     if (!chip.query) {
       setMoodTracks([]);
@@ -859,15 +845,6 @@ export default function PlayerApp() {
 
   // Handle Quick Playlist / Mood click - dynamically fetches real matching songs & queues them
   const handlePlaylistClick = async (playlist) => {
-    // 1. Configure matching Audio Studio DSP Preset
-    if (playlist.vibe.toLowerCase().includes('8d')) {
-      if (!engine.is8DActive) engine.toggle8D();
-    } else if (playlist.vibe.toLowerCase().includes('bass')) {
-      engine.applyPreset('Bass Boost');
-    } else {
-      engine.applyPreset('Flat');
-    }
-
     if (engine.showToast) {
       engine.showToast(`Loading "${playlist.title}" mix...`);
     }
@@ -1775,17 +1752,6 @@ export default function PlayerApp() {
                         <h3 className={`text-base sm:text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-zinc-950'}`}>
                           {commuteTitle}
                         </h3>
-                        <button
-                          type="button"
-                          onClick={() => engine.toggleCommuteMode?.()}
-                          className={`text-[11px] font-bold px-2.5 py-1 rounded-full border transition-all ${
-                            engine.isCommuteMode
-                              ? 'bg-[#1DB954] text-black border-[#1DB954]'
-                              : isDark ? 'bg-zinc-900 border-white/10 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-zinc-700'
-                          }`}
-                        >
-                          {engine.isCommuteMode ? '🚆 Commute EQ ON' : '🚆 Commute EQ'}
-                        </button>
                       </div>
                       <div className="flex items-center gap-3 overflow-x-auto pb-1 scrollbar-none snap-x">
                         {commutePool.map((track, idx) => (
@@ -2619,7 +2585,7 @@ export default function PlayerApp() {
                         {localTracks.length} Local Audio Files
                       </h3>
                       <p className={`text-xs ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}>
-                        Plays directly from your device with 10-Band EQ & 8D Spatial
+                        Plays directly from your device with Audio Studio &amp; Synced Lyrics
                       </p>
                     </div>
 

@@ -44,7 +44,7 @@ export default function MiniPlayer({
     repeatMode,
     cycleRepeat,
     formatTime,
-    is8DActive,
+    playbackSpeed,
     queue,
     autoPlayRadio,
     toggleAutoPlayRadio
@@ -197,13 +197,6 @@ export default function MiniPlayer({
               <h4 className={`text-xs sm:text-sm font-bold truncate ${isDark ? 'text-white' : 'text-zinc-950'}`}>
                 {displayTrack.title}
               </h4>
-              {is8DActive && (
-                <span className={`hidden lg:inline text-[9px] font-semibold px-1.5 py-0.2 rounded border ${
-                  isDark ? 'bg-white/10 border-white/15 text-zinc-200' : 'bg-zinc-200 border-zinc-300 text-zinc-700'
-                }`}>
-                  8D
-                </span>
-              )}
             </div>
             <p className={`text-[11px] sm:text-xs truncate mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
               {displayTrack.artist}

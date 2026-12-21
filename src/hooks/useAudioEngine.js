@@ -65,18 +65,6 @@ function getGlobalAudioElement() {
   return globalAudioSingleton;
 }
 
-// 10-Band EQ Frequencies in Hertz
-export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-
-// Standard EQ Presets (in dB, safe headroom to prevent mobile clipping/crackling)
-export const EQ_PRESETS = {
-  Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-  'Bass Boost': [5, 4, 3, 1, 0, 0, 0, 0, 0, 0],
-  Vocal: [-2, -1, 0, 2, 4, 4, 3, 1, 0, -1],
-  Pop: [-1, 2, 4, 5, 3, -1, 1, 2, 3, 2],
-  Rock: [5, 4, 2, -1, -2, 0, 2, 4, 5, 5]
-};
-
 const SESSION_STORAGE_KEY = 'masakali_session';
 const SESSION_MAX_AGE_MS = 3600000; // 1 hour
 
@@ -340,14 +328,9 @@ export function useAudioEngine(initialTracks = []) {
   const repeatModeRef = useRef(repeatMode);
   repeatModeRef.current = repeatMode;
   
-  // Audio Studio DSP Controls
-  const [eqGains, setEqGains] = useState(EQ_PRESETS.Flat);
-  const [activePreset, setActivePreset] = useState('Flat');
+  // Audio Controls (Pure Playback + Speed + Live Karaoke)
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0); // 0.5x to 2.0x
-  const [is8DActive, setIs8DActive] = useState(false);
   const [isKaraokeMode, setIsKaraokeMode] = useState(false);
-  const [isVolumeLeveler, setIsVolumeLeveler] = useState(false);
-  const [isCommuteMode, setIsCommuteMode] = useState(false);
   const dataSaver = true;
   const oledBatterySaver = true;
   const isSlowNetwork = (() => {
@@ -399,7 +382,6 @@ export function useAudioEngine(initialTracks = []) {
       } catch (_) {}
     }
   }, []);
-  const [panPosition, setPanPosition] = useState(0); // -1 (L) to +1 (R) for 8D UI
 
   // Smart Queue & Auto-Radio (persisted in localStorage via queueManager)
   const [queue, setQueue] = useState(() => {
@@ -468,22 +450,16 @@ export function useAudioEngine(initialTracks = []) {
   const audioCtxRef = useRef(null);
   const mediaSourceRef = useRef(null);
   const sourceNodeRef = useRef(null);
-  const preEqGainRef = useRef(null);
   const bypassGainRef = useRef(null);
   const dspChainGainRef = useRef(null);
-  const biquadFiltersRef = useRef([]);
   const masterGainRef = useRef(null);
-  const pannerNodeRef = useRef(null);
   const analyserRef = useRef(null);
   const normalGainRef = useRef(null);
   const karaokeGainRef = useRef(null);
   const karaokeVocalCutRef = useRef(null);
   const karaokeBassCompRef = useRef(null);
-  const compressorRef = useRef(null);
   const limiterRef = useRef(null);
-  const animationFrame8DRef = useRef(null);
   const isWebAudioInitializedRef = useRef(false);
-  const panAngleRef = useRef(0);
   const isPlayingRef = useRef(false);
   const shouldAutoPlayRef = useRef(false);
   const stallWatchdogRef = useRef(null);
@@ -914,54 +890,15 @@ export function useAudioEngine(initialTracks = []) {
       mediaSourceRef.current = source;
       sourceNodeRef.current = source;
 
-      // Pre-EQ headroom (0.85 when EQ/Bass Boost is active, 1.0 when flat) + clean bypass path
-      const eqActive = eqGains.some((g) => Math.abs(g) > 0.1);
-      const anyDspActive = eqActive || is8DActive || isKaraokeMode || isVolumeLeveler;
-
-      const preEqGain = ctx.createGain();
-      preEqGain.gain.value = eqActive ? 0.85 : 1.0;
-      preEqGainRef.current = preEqGain;
-
       const bypassGain = ctx.createGain();
-      bypassGain.gain.value = anyDspActive ? 0.0 : 1.0;
+      bypassGain.gain.value = isKaraokeMode ? 0.0 : 1.0;
       bypassGainRef.current = bypassGain;
 
       const dspChainGain = ctx.createGain();
-      dspChainGain.gain.value = anyDspActive ? 1.0 : 0.0;
+      dspChainGain.gain.value = isKaraokeMode ? 1.0 : 0.0;
       dspChainGainRef.current = dspChainGain;
 
-      // 2. Build 10-Band BiquadFilter Equalizer Chain (clamped -12dB to +10dB)
-      const filters = EQ_FREQUENCIES.map((freq, i) => {
-        const filter = ctx.createBiquadFilter();
-        if (i === 0) {
-          filter.type = 'lowshelf';
-        } else if (i === EQ_FREQUENCIES.length - 1) {
-          filter.type = 'highshelf';
-        } else {
-          filter.type = 'peaking';
-          filter.Q.value = 1.4;
-        }
-        filter.frequency.value = freq;
-        filter.gain.value = Math.max(-12, Math.min(10, Number(eqGains[i]) || 0));
-        return filter;
-      });
-      biquadFiltersRef.current = filters;
-
-      for (let i = 0; i < filters.length - 1; i++) {
-        filters[i].connect(filters[i + 1]);
-      }
-
-      // 3. Create 8D Stereo Panner Node
-      let panner;
-      if (ctx.createStereoPanner) {
-        panner = ctx.createStereoPanner();
-      } else {
-        panner = ctx.createPanner();
-        panner.panningModel = 'equalpower';
-      }
-      pannerNodeRef.current = panner;
-
-      // 4. Analyser Node for Visualizer
+      // 2. Analyser Node for Visualizer
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 64;
       analyser.smoothingTimeConstant = 0.8;
@@ -1015,21 +952,14 @@ export function useAudioEngine(initialTracks = []) {
       karaokeBassCompRef.current = bassCompFilter;
 
       // Connect Web Audio Graph:
-      // Path A (Clean Bypass when all DSP effects are flat/off): source -> bypassGain -> masterGain
+      // Path A (Clean Bypass when Karaoke is OFF): source -> bypassGain -> masterGain
       source.connect(bypassGain);
       bypassGain.connect(masterGain);
 
-      // Path B (DSP Chain): source -> preEqGain -> filters[0..9] -> normal/karaoke -> panner -> compressor -> dspChainGain -> masterGain
-      source.connect(preEqGain);
-      preEqGain.connect(filters[0]);
-      const lastFilter = filters[filters.length - 1];
-
-      // Route 1: Normal unprocessed stereo path
-      lastFilter.connect(normalGain);
-
-      // Route 2: Karaoke Differential vocal cancellation path + Duet Suppression Chain
-      lastFilter.connect(splitter);
-      lastFilter.connect(bassFilter);
+      // Path B (Karaoke Chain): source -> normalGain / karaoke differential -> dspChainGain -> masterGain
+      source.connect(normalGain);
+      source.connect(splitter);
+      source.connect(bassFilter);
 
       splitter.connect(diffGain, 0); // L -> diff
       splitter.connect(inverter, 1); // R -> inverter
@@ -1044,29 +974,8 @@ export function useAudioEngine(initialTracks = []) {
       vocalCutFilter.connect(bassCompFilter);
       bassCompFilter.connect(karaokeGain);
 
-      // Connect both paths into spatial panner and delay effects -> Compressor (transparent bypass unless Volume Leveler is ON) -> MasterGain -> Analyser
-      const compressor = ctx.createDynamicsCompressor();
-      if (isVolumeLeveler) {
-        compressor.threshold.value = -24;
-        compressor.knee.value = 24;
-        compressor.ratio.value = 6;
-        compressor.attack.value = 0.005;
-        compressor.release.value = 0.25;
-      } else {
-        // Transparent bypass prevents intermodulation/grr distortion on loud mastered tracks
-        compressor.threshold.value = 0;
-        compressor.knee.value = 0;
-        compressor.ratio.value = 1;
-        compressor.attack.value = 0.01;
-        compressor.release.value = 0.25;
-      }
-      compressorRef.current = compressor;
-
-      normalGain.connect(panner);
-      karaokeGain.connect(panner);
-
-      panner.connect(compressor);
-      compressor.connect(dspChainGain);
+      normalGain.connect(dspChainGain);
+      karaokeGain.connect(dspChainGain);
       dspChainGain.connect(masterGain);
 
       // Safety Anti-Clipping Limiter right before ctx.destination (prevents >0dBFS speaker buzz/crackling)
@@ -1089,25 +998,7 @@ export function useAudioEngine(initialTracks = []) {
     } catch (error) {
       console.warn('Web Audio initialization fallback:', error);
     }
-  }, [eqGains, volume, isKaraokeMode, isVolumeLeveler]);
-
-  // Synchronize Studio Auto-Volume Leveler (DynamicsCompressorNode)
-  useEffect(() => {
-    const comp = compressorRef.current;
-    const ctx = audioCtxRef.current;
-    if (!comp || !ctx) return;
-    const t = ctx.currentTime;
-    if (isVolumeLeveler) {
-      comp.threshold.setTargetAtTime(-24, t, 0.05);
-      comp.knee.setTargetAtTime(24, t, 0.05);
-      comp.ratio.setTargetAtTime(6, t, 0.05);
-      comp.attack.setTargetAtTime(0.003, t, 0.05);
-      comp.release.setTargetAtTime(0.25, t, 0.05);
-    } else {
-      comp.threshold.setTargetAtTime(0, t, 0.05);
-      comp.ratio.setTargetAtTime(1, t, 0.05);
-    }
-  }, [isVolumeLeveler]);
+  }, [volume, isKaraokeMode]);
 
   // Synchronize Live Karaoke Toggle (Smooth crossfade & adaptive filter modulation)
   useEffect(() => {
@@ -1331,10 +1222,7 @@ export function useAudioEngine(initialTracks = []) {
 
     // Record into Listening History and update User Analytics (SimpMusic Style)
     try {
-      const activeVibe = isKaraokeMode ? 'Karaoke Mode'
-        : is8DActive ? '8D Spatial Audio'
-        : activePreset && activePreset !== 'Flat' ? `${activePreset} EQ`
-        : 'Studio Clean';
+      const activeVibe = isKaraokeMode ? 'Karaoke Mode' : 'Studio Clean';
       recordTrackPlay(track, activeVibe);
     } catch (e) {}
 
@@ -2327,12 +2215,8 @@ export function useAudioEngine(initialTracks = []) {
     return () => clearInterval(interval);
   }, [isPlaying, currentTrack?.id, saveSessionSnapshot]);
 
-  // Lazy Web Audio Graph Attachment: connect AudioContext ONLY when user enables a DSP effect
-  const hasActiveDsp =
-    eqGains.some((g) => Math.abs(g) > 0.1) ||
-    is8DActive ||
-    isKaraokeMode ||
-    isVolumeLeveler;
+  // Lazy Web Audio Graph Attachment: connect AudioContext ONLY when Karaoke is enabled
+  const hasActiveDsp = isKaraokeMode;
 
   useEffect(() => {
     if (hasActiveDsp && !isWebAudioInitializedRef.current) {
@@ -2340,90 +2224,18 @@ export function useAudioEngine(initialTracks = []) {
     }
     const ctx = audioCtxRef.current;
     if (!ctx) return;
-    const eqActive = eqGains.some((g) => Math.abs(g) > 0.1);
     const t = ctx.currentTime;
-    if (preEqGainRef.current) {
-      preEqGainRef.current.gain.setTargetAtTime(eqActive ? 0.85 : 1.0, t, 0.02);
-    }
     if (bypassGainRef.current && dspChainGainRef.current) {
       bypassGainRef.current.gain.setTargetAtTime(hasActiveDsp ? 0.0 : 1.0, t, 0.02);
       dspChainGainRef.current.gain.setTargetAtTime(hasActiveDsp ? 1.0 : 0.0, t, 0.02);
     }
-  }, [hasActiveDsp, eqGains, initWebAudio]);
+  }, [hasActiveDsp, initWebAudio]);
 
   useEffect(() => {
     if (!isPlaying && currentTrack?.id) {
       saveSessionSnapshot();
     }
   }, [isPlaying, currentTrack?.id, saveSessionSnapshot]);
-
-  // 8D Audio Continuous Panning LFO Animation
-  useEffect(() => {
-    if (!is8DActive) {
-      if (animationFrame8DRef.current) {
-        cancelAnimationFrame(animationFrame8DRef.current);
-      }
-      if (pannerNodeRef.current && pannerNodeRef.current.pan) {
-        pannerNodeRef.current.pan.value = 0;
-      }
-      setPanPosition(0);
-      return;
-    }
-
-    let lastTime = performance.now();
-    let lastPanUiAt = 0;
-    const orbitSpeed = 0.8;
-
-    const animate8D = (now) => {
-      if (document.hidden) {
-        animationFrame8DRef.current = null;
-        return;
-      }
-      const dt = (now - lastTime) / 1000;
-      lastTime = now;
-      panAngleRef.current += orbitSpeed * dt;
-
-      const panValue = Math.sin(panAngleRef.current);
-      if (now - lastPanUiAt >= 120) {
-        lastPanUiAt = now;
-        setPanPosition(panValue);
-      }
-
-      if (pannerNodeRef.current && pannerNodeRef.current.pan) {
-        if (audioCtxRef.current) {
-          pannerNodeRef.current.pan.setTargetAtTime(panValue, audioCtxRef.current.currentTime, 0.025);
-        } else {
-          pannerNodeRef.current.pan.value = panValue;
-        }
-      }
-
-      animationFrame8DRef.current = requestAnimationFrame(animate8D);
-    };
-
-    const handle8DVisibility = () => {
-      if (document.hidden) {
-        if (animationFrame8DRef.current) {
-          cancelAnimationFrame(animationFrame8DRef.current);
-          animationFrame8DRef.current = null;
-        }
-      } else if (!animationFrame8DRef.current) {
-        lastTime = performance.now();
-        animationFrame8DRef.current = requestAnimationFrame(animate8D);
-      }
-    };
-
-    if (!document.hidden) {
-      animationFrame8DRef.current = requestAnimationFrame(animate8D);
-    }
-    document.addEventListener('visibilitychange', handle8DVisibility);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handle8DVisibility);
-      if (animationFrame8DRef.current) {
-        cancelAnimationFrame(animationFrame8DRef.current);
-      }
-    };
-  }, [is8DActive]);
 
   // Synchronize Master Volume and Mute (respects active crossfade ramp)
   useEffect(() => {
@@ -2892,50 +2704,6 @@ export function useAudioEngine(initialTracks = []) {
     };
   }, []);
 
-  // Equalizer Band Gain Change (clamped -12dB to +10dB to prevent clipping)
-  const setEqBand = useCallback((bandIndex, gainDb) => {
-    const clampedGain = Math.max(-12, Math.min(10, Number(gainDb) || 0));
-    setEqGains((prev) => {
-      const next = [...prev];
-      next[bandIndex] = clampedGain;
-      return next;
-    });
-    setActivePreset('Custom');
-
-    if (biquadFiltersRef.current[bandIndex] && audioCtxRef.current) {
-      if (audioCtxRef.current.state === 'suspended') {
-        audioCtxRef.current.resume().catch(() => {});
-      }
-      biquadFiltersRef.current[bandIndex].gain.setTargetAtTime(
-        clampedGain,
-        audioCtxRef.current.currentTime,
-        0.01
-      );
-    }
-  }, []);
-
-  // Apply Preset (clamped -12dB to +10dB)
-  const applyPreset = useCallback((presetName) => {
-    const preset = EQ_PRESETS[presetName];
-    if (!preset) return;
-    const clampedPreset = preset.map((g) => Math.max(-12, Math.min(10, Number(g) || 0)));
-    setEqGains(clampedPreset);
-    setActivePreset(presetName);
-
-    if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
-      audioCtxRef.current.resume().catch(() => {});
-    }
-    clampedPreset.forEach((clamped, i) => {
-      if (biquadFiltersRef.current[i] && audioCtxRef.current) {
-        biquadFiltersRef.current[i].gain.setTargetAtTime(
-          clamped,
-          audioCtxRef.current.currentTime,
-          0.02
-        );
-      }
-    });
-  }, []);
-
   // Offline Caching Handlers
   const handleSaveOffline = async (track) => {
     const success = await saveTrackOffline(track);
@@ -2977,19 +2745,13 @@ export function useAudioEngine(initialTracks = []) {
     isMuted,
     isShuffle,
     repeatMode,
-    // Studio State
-    eqGains,
-    activePreset,
+    // Audio Controls State
     playbackSpeed,
-    is8DActive,
     isKaraokeMode,
-    isVolumeLeveler,
-    isCommuteMode,
     dataSaver,
     isSlowNetwork,
     oledBatterySaver,
     crossfadeDuration,
-    panPosition,
     analyserNode: analyserRef.current,
     // Smart Queue & Auto-Radio
     queue,
@@ -3026,30 +2788,8 @@ export function useAudioEngine(initialTracks = []) {
     cycleRepeat: () => {
       setRepeatMode((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'));
     },
-    setEqBand,
-    applyPreset,
     setPlaybackSpeed,
-    toggle8D: () => setIs8DActive((prev) => !prev),
     toggleKaraoke: () => setIsKaraokeMode((prev) => !prev),
-    toggleVolumeLeveler: () => setIsVolumeLeveler((prev) => !prev),
-    toggleCommuteMode: () => {
-      setIsCommuteMode((prev) => {
-        const next = !prev;
-        if (next) {
-          setIsVolumeLeveler(true);
-          // Traffic Vocal Clarity EQ: +2.5dB warm bass, +4dB at 1kHz-4kHz
-          setEqGains([2.5, 2.5, 1.5, 0, 1, 3.5, 4, 3.5, 2, 1]);
-          setActivePreset('Commute');
-          showToast('🚆 Commute Mode ON (Vocal Clarity + Auto-Leveler)');
-        } else {
-          setIsVolumeLeveler(false);
-          setEqGains([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-          setActivePreset('Flat');
-          showToast('Commute Mode OFF');
-        }
-        return next;
-      });
-    },
     notifyTrackLiked: (likedTrack) => {
       if (!likedTrack) return;
       recordSessionReward(likedTrack);

@@ -20,8 +20,6 @@ export default function RingtoneClipperModal({
     currentTime,
     duration,
     formatTime,
-    eqGains,
-    activePreset,
     playbackSpeed,
     showToast
   } = engine;
@@ -97,7 +95,6 @@ export default function RingtoneClipperModal({
         audioUrl: resolvedUrl,
         startTime,
         duration: clipDuration,
-        eqGains,
         playbackSpeed
       });
 
@@ -166,24 +163,20 @@ export default function RingtoneClipperModal({
         </div>
 
         {/* Live Studio Effects Baked-In Notification */}
-        <div className={`p-3 rounded-2xl border flex items-center justify-between text-xs ${isDark ? 'bg-zinc-900/60 border-zinc-800' : 'bg-zinc-100 border-zinc-200'
-          }`}>
-          <div className="flex items-center gap-2">
-            <span className="font-semibold">Effects included:</span>
-          </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {playbackSpeed !== 1.0 && (
+        {playbackSpeed !== 1.0 && (
+          <div className={`p-3 rounded-2xl border flex items-center justify-between text-xs ${isDark ? 'bg-zinc-900/60 border-zinc-800' : 'bg-zinc-100 border-zinc-200'
+            }`}>
+            <div className="flex items-center gap-2">
+              <span className="font-semibold">Playback speed:</span>
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${isDark ? 'bg-zinc-800 border-zinc-700 text-white' : 'bg-zinc-200 border-zinc-300 text-black'
                 }`}>
                 {playbackSpeed}x
               </span>
-            )}
-            <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${isDark ? 'bg-zinc-800 border-zinc-700 text-zinc-300' : 'bg-zinc-200 border-zinc-300 text-zinc-700'
-              }`}>
-              EQ: {activePreset}
-            </span>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Visual Timeline Selection Bar */}
         <div className="space-y-2">

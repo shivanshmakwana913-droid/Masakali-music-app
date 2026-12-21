@@ -1,30 +1,17 @@
 import React, { useEffect, useRef } from 'react';
 import {
-  X, Sliders, Waves, Radio, RotateCcw, Activity, Gauge,
-  FastForward, Mic2, Scissors
+  X, Sliders, FastForward, Mic2, Scissors
 } from 'lucide-react';
-import { EQ_FREQUENCIES, EQ_PRESETS } from '../../hooks/useAudioEngine';
 import { useTheme } from '../../context/ThemeContext';
 
 export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipper }) {
   const { isDark } = useTheme();
 
   const {
-    eqGains,
-    setEqBand,
-    activePreset,
-    applyPreset,
     playbackSpeed,
     setPlaybackSpeed,
-    is8DActive,
-    toggle8D,
     isKaraokeMode,
     toggleKaraoke,
-    isVolumeLeveler,
-    toggleVolumeLeveler,
-    isCommuteMode,
-    toggleCommuteMode,
-    panPosition,
     analyserNode,
     isPlaying
   } = engine;
@@ -157,30 +144,10 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
             isDark ? 'bg-zinc-900/60 border-zinc-800' : 'bg-zinc-100 border-zinc-200'
           }`}>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider opacity-75">Quick Audio Modes</span>
-              {is8DActive && (
-                <span className="text-[10px] font-mono opacity-75">
-                  L {panPosition < 0 ? '◀' : '•'} {panPosition > 0 ? '▶' : '•'} R
-                </span>
-              )}
+              <span className="text-xs font-bold uppercase tracking-wider opacity-75">Audio Controls</span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={toggle8D}
-                className={`p-3 rounded-xl border text-left transition-all ${
-                  is8DActive
-                    ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-                    : isDark ? 'bg-zinc-950/60 border-zinc-800 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-700'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-bold">
-                  <Radio className="w-3.5 h-3.5 shrink-0" />
-                  <span>8D Spatial Audio</span>
-                </div>
-                <div className="text-[10px] opacity-65 mt-0.5">{is8DActive ? '360° Orbit ON' : 'Off'}</div>
-              </button>
-
+            <div className="grid grid-cols-1 gap-2">
               <button
                 onClick={toggleKaraoke}
                 className={`p-3 rounded-xl border text-left transition-all ${
@@ -195,39 +162,6 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
                 </div>
                 <div className="text-[10px] opacity-65 mt-0.5">{isKaraokeMode ? 'Vocals Muted' : 'Vocal Remover'}</div>
               </button>
-
-              {toggleVolumeLeveler && (
-                <button
-                  onClick={toggleVolumeLeveler}
-                  className={`p-3 rounded-xl border text-left transition-all ${
-                    isVolumeLeveler
-                      ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-                      : isDark ? 'bg-zinc-950/60 border-zinc-800 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-700'
-                  }`}
-                >
-                  <div className="text-xs font-bold">🎚️ Auto-Leveler</div>
-                  <div className="text-[10px] opacity-65 mt-0.5">{isVolumeLeveler ? 'Balanced Output' : 'Off'}</div>
-                </button>
-              )}
-
-              {toggleCommuteMode && (
-                <button
-                  onClick={toggleCommuteMode}
-                  className={`col-span-2 p-3 rounded-xl border text-left transition-all flex items-center justify-between ${
-                    isCommuteMode
-                      ? 'bg-[#1DB954] text-black border-[#1DB954] font-bold'
-                      : isDark ? 'bg-zinc-950/60 border-zinc-800 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-700'
-                  }`}
-                >
-                  <div>
-                    <div className="text-xs font-bold">🚆 Commute Mode</div>
-                    <div className="text-[10px] opacity-75 mt-0.5">
-                      {isCommuteMode ? 'Traffic Vocal Clarity + Auto-Leveler ON' : 'Boost vocals (+4dB) over bus/train noise'}
-                    </div>
-                  </div>
-                  <span className="font-mono text-[10px] font-bold">{isCommuteMode ? 'ON' : 'OFF'}</span>
-                </button>
-              )}
             </div>
 
             {/* Compact Speed Slider */}
@@ -250,76 +184,16 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
             </div>
           </section>
 
-          {/* 2. 10-Band Equalizer & Presets */}
+          {/* 2. Live Audio Visualizer */}
           <section className={`p-4 rounded-2xl border space-y-3 ${
             isDark ? 'bg-zinc-900/60 border-zinc-800' : 'bg-zinc-100 border-zinc-200'
           }`}>
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold flex items-center gap-1.5 uppercase tracking-wider opacity-75">
-                <Activity className="w-3.5 h-3.5" /> 10-Band EQ & Presets
-              </span>
-              <button
-                onClick={() => applyPreset('Flat')}
-                className={`text-[11px] flex items-center gap-1 ${
-                  isDark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-black'
-                }`}
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Reset</span>
-              </button>
-            </div>
-
-            {/* Compact Horizontal Preset Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-              {Object.keys(EQ_PRESETS).map((presetName) => (
-                <button
-                  key={presetName}
-                  onClick={() => applyPreset(presetName)}
-                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
-                    activePreset === presetName
-                      ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-                      : isDark ? 'bg-zinc-950/60 text-zinc-400 border-zinc-800 hover:text-white' : 'bg-white text-zinc-600 border-zinc-200 hover:text-black'
-                  }`}
-                >
-                  {presetName}
-                </button>
-              ))}
-            </div>
-
             <canvas
               ref={canvasRef}
               width={400}
               height={52}
               className={`w-full h-[52px] rounded-xl ${isDark ? 'bg-black' : 'bg-white'}`}
             />
-
-            <div className="grid grid-cols-10 gap-1 sm:gap-2 items-center pt-1">
-              {EQ_FREQUENCIES.map((freq, idx) => {
-                const gain = eqGains[idx] || 0;
-                const label = freq >= 1000 ? `${freq / 1000}k` : `${freq}`;
-                return (
-                  <div key={freq} className="flex flex-col items-center gap-1.5">
-                    <span className={`text-[9px] font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                      {gain > 0 ? `+${gain}` : gain}
-                    </span>
-                    <div className="h-24 flex items-center justify-center">
-                      <input
-                        type="range"
-                        min="-12"
-                        max="12"
-                        step="1"
-                        value={gain}
-                        onChange={(e) => setEqBand(idx, parseFloat(e.target.value))}
-                        className={`w-20 -rotate-90 cursor-pointer ${isDark ? 'accent-white' : 'accent-black'}`}
-                      />
-                    </div>
-                    <span className={`text-[9px] font-mono font-medium ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                      {label}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
           </section>
 
           {/* 3. 1-Tap 30s Ringtone Cutter */}
@@ -342,7 +216,7 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
                 <div className="text-left">
                   <span className="text-xs font-bold block">Cut Ringtone / 30s Status Clip</span>
                   <span className={`text-[11px] font-normal ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                    Export 30s with active EQ, Reverb & Ambience
+                    Export 30s clip at current playback speed
                   </span>
                 </div>
               </div>

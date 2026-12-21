@@ -410,9 +410,9 @@ export default function SettingsDrawer({
       + sessionRLWeights + random(0..10);`}</pre>
 
                   <div className="space-y-1">
-                    <p className="font-bold">3. Built-In Web Audio DSP Studio</p>
+                    <p className="font-bold">3. Built-In Audio Studio</p>
                     <p className="opacity-85">
-                      Inside the player, a full Web Audio pipeline powers a <strong>10-Band Equalizer</strong> with presets, <strong>Slowed + Reverb</strong>, <strong>8D Spatial Audio</strong>, <strong>Live Karaoke Vocal Remover</strong>, <strong>Auto-Volume Leveler</strong>, <strong>Rain &amp; Vinyl Ambience</strong>, and <strong>Bass Haptics</strong>.
+                      Inside the player, Audio Studio powers <strong>Live Karaoke Vocal Remover</strong>, <strong>Playback Speed Control</strong>, and a real-time <strong>Audio Visualizer</strong> with clean, distortion-free playback.
                     </p>
                   </div>
 
