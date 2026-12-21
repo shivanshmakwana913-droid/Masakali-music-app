@@ -1056,11 +1056,18 @@ export function useAudioEngine(initialTracks = []) {
             if (ytPlayerRef.current && typeof ytPlayerRef.current.stopVideo === 'function') {
               try { ytPlayerRef.current.stopVideo(); } catch (_) {}
             }
+            try { audioRef.current.pause(); } catch (_) {}
             audioRef.current.removeAttribute('crossorigin');
             audioRef.current.preload = 'auto';
+            audioRef.current.volume = isMutedRef.current ? 0 : volumeRef.current;
+            audioRef.current.preservesPitch = true;
             audioRef.current.src = directUrl;
-            audioRef.current.currentTime = resumeSec;
             audioRef.current.load();
+            if (resumeSec > 0) {
+              audioRef.current.addEventListener('loadedmetadata', () => {
+                try { audioRef.current.currentTime = resumeSec; } catch (_) {}
+              }, { once: true });
+            }
             audioRef.current.play()
               .then(() => {
                 setIsPlaying(true);
@@ -1110,11 +1117,11 @@ export function useAudioEngine(initialTracks = []) {
       // Direct hardware HTML5 <audio> path (never attach crossOrigin or Web Audio nodes)
       audioRef.current.removeAttribute('crossorigin');
       audioRef.current.preload = 'auto';
+      audioRef.current.preservesPitch = true;
 
       const targetAudioUrl = instantDirectUrl || track.audioUrl || track.directAudioUrl || '';
 
       audioRef.current.src = targetAudioUrl;
-      audioRef.current.currentTime = resumeSec;
       audioRef.current.load();
 
       const targetVol = isMutedRef.current ? 0 : volumeRef.current;
@@ -1502,24 +1509,7 @@ export function useAudioEngine(initialTracks = []) {
         }
       }
 
-      // Smooth single-element fade-out before natural track end (no second <audio> decoder)
-      const cfDur = CROSSFADE_DURATION_SEC;
-      if (
-        effDur > cfDur + 6 &&
-        repeatModeRef.current !== 'one' &&
-        sleepTimerSettingRef.current !== 'end_of_track' &&
-        activeEngineModeRef.current === 'html5' &&
-        shouldAutoPlayRef.current &&
-        !userPausedRef.current &&
-        activeTrack?.id &&
-        !isMutedRef.current
-      ) {
-        const remaining = effDur - audio.currentTime;
-        if (remaining <= 2.5 && remaining > 0.1) {
-          const master = volumeRef.current;
-          audio.volume = Math.max(0.05, Math.min(1, master * (remaining / 2.5)));
-        }
-      }
+      // Keep volume steady on native hardware <audio> (no timeupdate volume stepping)
     };
 
     const startStallRecovery = () => {

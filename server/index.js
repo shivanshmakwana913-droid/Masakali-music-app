@@ -2493,7 +2493,7 @@ async function getStreamFormat(videoId, songTitle = '', skipInnertube = false, q
         const candidate = sJson.results?.[0];
         const encUrl = candidate?.more_info?.encrypted_media_url;
         if (encUrl) {
-          const tokenUrl = `https://www.jiosaavn.com/api.php?bitrate=160&api_version=4&_format=json&ctx=web6dot0&_marker=0&__call=song.generateAuthToken&url=${encodeURIComponent(encUrl)}`;
+          const tokenUrl = `https://www.jiosaavn.com/api.php?bitrate=320&api_version=4&_format=json&ctx=web6dot0&_marker=0&__call=song.generateAuthToken&url=${encodeURIComponent(encUrl)}`;
           const tokenRes = await fetch(tokenUrl, {
             headers: { 'User-Agent': 'Mozilla/5.0' },
             signal: AbortSignal.timeout(3500)

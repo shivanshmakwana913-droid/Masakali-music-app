@@ -60,15 +60,19 @@ export function invalidateCachedAudio(trackId) {
 async function resolveFromJioSaavn(query, timeoutMs = 2600) {
   if (!query) return null;
 
+  const wantsVariant = /\b(slowed|reverb|8d|lofi|lo-fi|karaoke|ringtone|cover|remix|mashup)\b/i.test(query);
+  const garbageRegex = /\b(slowed|reverb|8d|lofi|lo-fi|karaoke|ringtone|cover|remix|mashup)\b/i;
+
   const parseSaavnResponse = (json) => {
-    const item = json?.data?.results?.[0] || json?.results?.[0];
+    const list = json?.data?.results || json?.results || [];
+    const item = (wantsVariant
+      ? list[0]
+      : list.find((r) => !garbageRegex.test(String(r?.name || r?.title || '')))) || list[0];
     if (!item) throw new Error('No JioSaavn match');
 
-    const dl = Array.isArray(item.downloadUrl) ? item.downloadUrl : [];
-    const pick =
-      dl.find((d) => d.quality === '320kbps') ||
-      dl.find((d) => d.quality === '160kbps') ||
-      dl[dl.length - 1];
+    const dl = Array.isArray(item.downloadUrl) ? [...item.downloadUrl] : [];
+    dl.sort((a, b) => (parseInt(b?.quality, 10) || 0) - (parseInt(a?.quality, 10) || 0));
+    const pick = dl[0];
     const rawUrl = pick?.link || pick?.url;
     if (!rawUrl) throw new Error('No JioSaavn stream URL');
 

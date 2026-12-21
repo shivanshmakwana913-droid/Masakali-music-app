@@ -148,8 +148,9 @@ function normalizeSaavnItem(item) {
   const duration = Number(item.duration || 0);
   if (duration > 0 && duration < 75) return null;
 
-  const dl = Array.isArray(item.downloadUrl) ? item.downloadUrl : [];
-  const bestDl = dl.find((d) => d.quality === '160kbps') || dl.find((d) => d.quality === '320kbps') || dl[dl.length - 1];
+  const dl = Array.isArray(item.downloadUrl) ? [...item.downloadUrl] : [];
+  dl.sort((a, b) => (parseInt(b?.quality, 10) || 0) - (parseInt(a?.quality, 10) || 0));
+  const bestDl = dl[0];
   const dlLink = bestDl?.link || bestDl?.url;
   const imgList = Array.isArray(item.image) ? item.image : [];
   const bestImg = imgList[imgList.length - 1]?.link || imgList[imgList.length - 1]?.url || imgList[0]?.link || imgList[0]?.url || '/logo.png';
@@ -300,7 +301,7 @@ export async function fetchYouTubeAudioStream(videoId) {
           const data = await res.json();
           const streams = Array.isArray(data?.audioStreams) ? data.audioStreams : [];
           const sorted = [...streams]
-            .filter((s) => s?.url && !s.videoOnly)
+            .filter((s) => s?.url && !s.videoOnly && (Number(s.bitrate) || 128000) >= 64000)
             .sort((a, b) => {
               const aMp4 = /mp4|m4a/i.test(a.mimeType || a.format || '') ? 1 : 0;
               const bMp4 = /mp4|m4a/i.test(b.mimeType || b.format || '') ? 1 : 0;
@@ -321,7 +322,7 @@ export async function fetchYouTubeAudioStream(videoId) {
           const data = await res.json();
           const formats = Array.isArray(data?.adaptiveFormats) ? data.adaptiveFormats : [];
           const audioOnly = formats
-            .filter((f) => f?.url && /^audio\//i.test(f.type || ''))
+            .filter((f) => f?.url && /^audio\//i.test(f.type || '') && (Number(f.bitrate) || 128000) >= 64000)
             .sort((a, b) => {
               const aMp4 = /mp4|m4a/i.test(a.type || '') ? 1 : 0;
               const bMp4 = /mp4|m4a/i.test(b.type || '') ? 1 : 0;
