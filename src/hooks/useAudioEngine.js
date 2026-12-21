@@ -450,14 +450,10 @@ export function useAudioEngine(initialTracks = []) {
   const audioCtxRef = useRef(null);
   const mediaSourceRef = useRef(null);
   const sourceNodeRef = useRef(null);
-  const bypassGainRef = useRef(null);
-  const dspChainGainRef = useRef(null);
+  const preGainRef = useRef(null);
   const masterGainRef = useRef(null);
   const analyserRef = useRef(null);
-  const normalGainRef = useRef(null);
-  const karaokeGainRef = useRef(null);
-  const karaokeVocalCutRef = useRef(null);
-  const karaokeBassCompRef = useRef(null);
+  const karaokeNodesRef = useRef(null);
   const limiterRef = useRef(null);
   const isWebAudioInitializedRef = useRef(false);
   const isPlayingRef = useRef(false);
@@ -792,11 +788,41 @@ export function useAudioEngine(initialTracks = []) {
     }).catch(() => {});
   }, []);
 
-  // Initialize Web Audio Context safely on first user gesture
+  // Strict Exclusive Web Audio Routing (zero parallel paths, zero phase cluttering)
+  const routeWebAudioGraph = useCallback((karaokeEnabled) => {
+    const ctx = audioCtxRef.current;
+    const source = mediaSourceRef.current;
+    const preGain = preGainRef.current;
+    const masterGain = masterGainRef.current;
+    const k = karaokeNodesRef.current;
+    if (!ctx || !source || !preGain || !masterGain) return;
+
+    try { source.disconnect(); } catch (_) {}
+    try { preGain.disconnect(); } catch (_) {}
+    if (k) {
+      try { k.bassCompFilter.disconnect(); } catch (_) {}
+    }
+
+    const now = ctx.currentTime;
+    if (karaokeEnabled && k) {
+      preGain.gain.setValueAtTime(0.85, now);
+      source.connect(preGain);
+      preGain.connect(k.splitter);
+      preGain.connect(k.bassFilter);
+      k.bassCompFilter.connect(masterGain);
+    } else {
+      // Pure serial bypass: source -> preGain (1.0) -> masterGain -> analyser -> limiter -> destination
+      preGain.gain.setValueAtTime(1.0, now);
+      source.connect(preGain);
+      preGain.connect(masterGain);
+    }
+  }, []);
+
+  // Initialize Web Audio Context safely on explicit DSP effect activation (lazy — never on boot)
   const initWebAudio = useCallback(() => {
     if (isWebAudioInitializedRef.current && audioCtxRef.current) {
       if (audioCtxRef.current.state === 'suspended') {
-        audioCtxRef.current.resume();
+        audioCtxRef.current.resume().catch(() => {});
       }
       return;
     }
@@ -813,7 +839,14 @@ export function useAudioEngine(initialTracks = []) {
       }
       audioCtxRef.current = ctx;
 
-      // 1. Create Source from existing <audio> element
+      if (typeof document !== 'undefined') {
+        const domAudioCount = document.querySelectorAll('audio').length;
+        if (domAudioCount > 1) {
+          console.warn(`[AudioEngine] Detected ${domAudioCount} <audio> elements in DOM; expected <= 1 singleton.`);
+        }
+      }
+
+      // 1. Ensure persistent <audio> element & safe CORS before createMediaElementSource
       if (!audioRef.current) {
         audioRef.current = new Audio();
         audioRef.current.playsInline = true;
@@ -890,93 +923,60 @@ export function useAudioEngine(initialTracks = []) {
       mediaSourceRef.current = source;
       sourceNodeRef.current = source;
 
-      const bypassGain = ctx.createGain();
-      bypassGain.gain.value = isKaraokeMode ? 0.0 : 1.0;
-      bypassGainRef.current = bypassGain;
+      const preGain = ctx.createGain();
+      preGain.gain.value = isKaraokeMode ? 0.85 : 1.0;
+      preGainRef.current = preGain;
 
-      const dspChainGain = ctx.createGain();
-      dspChainGain.gain.value = isKaraokeMode ? 1.0 : 0.0;
-      dspChainGainRef.current = dspChainGain;
-
-      // 2. Analyser Node for Visualizer
+      // Analyser Node for Visualizer
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 64;
       analyser.smoothingTimeConstant = 0.8;
       analyserRef.current = analyser;
 
-      // 6. Master Gain Node
+      // Master Gain Node
       const masterGain = ctx.createGain();
-      masterGain.gain.value = volume;
+      masterGain.gain.value = isMutedRef.current ? 0 : volume;
       masterGainRef.current = masterGain;
 
-      // 7. Live Karaoke (Center-Channel Vocal Remover Subgraph + Multi-Singer Duet Suppression)
-      const normalGain = ctx.createGain();
-      normalGain.gain.value = isKaraokeMode ? 0.0 : 1.0;
-      normalGainRef.current = normalGain;
-
-      const karaokeGain = ctx.createGain();
-      karaokeGain.gain.value = isKaraokeMode ? 1.0 : 0.0;
-      karaokeGainRef.current = karaokeGain;
-
-      // Stereo Channel Splitter and Inverter for Phase Cancellation (Left - Right)
+      // Live Karaoke Subgraph (wired exclusively ONLY when isKaraokeMode === true)
       const splitter = ctx.createChannelSplitter(2);
       const inverter = ctx.createGain();
-      inverter.gain.value = -1.0; // Invert Right channel to cancel center vocal
-
+      inverter.gain.value = -1.0;
       const diffGain = ctx.createGain();
       diffGain.gain.value = 1.0;
 
-      // Bass preservation filter (keeps kick & sub-bass solid under 130Hz)
       const bassFilter = ctx.createBiquadFilter();
       bassFilter.type = 'lowpass';
       bassFilter.frequency.value = 130;
 
       const diffMerger = ctx.createChannelMerger(2);
 
-      // Targeted Mid-Range Vocal Band-Stop (Peaking cut around 900Hz–2400Hz, -18dB)
-      // Suppresses off-center, panned duet vocals, and vocal reverb spill
       const vocalCutFilter = ctx.createBiquadFilter();
       vocalCutFilter.type = 'peaking';
       vocalCutFilter.frequency.value = 1500;
       vocalCutFilter.Q.value = 0.95;
-      vocalCutFilter.gain.value = isKaraokeMode ? -18.0 : 0.0;
-      karaokeVocalCutRef.current = vocalCutFilter;
+      vocalCutFilter.gain.value = -18.0;
 
-      // Subtle Low-End Bass Compensation (+4dB at 100Hz)
-      // Keeps the beat and bass punchy and energetic while vocals are removed
       const bassCompFilter = ctx.createBiquadFilter();
       bassCompFilter.type = 'peaking';
       bassCompFilter.frequency.value = 100;
       bassCompFilter.Q.value = 1.0;
-      bassCompFilter.gain.value = isKaraokeMode ? 4.0 : 0.0;
-      karaokeBassCompRef.current = bassCompFilter;
+      bassCompFilter.gain.value = 4.0;
 
-      // Connect Web Audio Graph:
-      // Path A (Clean Bypass when Karaoke is OFF): source -> bypassGain -> masterGain
-      source.connect(bypassGain);
-      bypassGain.connect(masterGain);
-
-      // Path B (Karaoke Chain): source -> normalGain / karaoke differential -> dspChainGain -> masterGain
-      source.connect(normalGain);
-      source.connect(splitter);
-      source.connect(bassFilter);
-
-      splitter.connect(diffGain, 0); // L -> diff
-      splitter.connect(inverter, 1); // R -> inverter
-      inverter.connect(diffGain);    // -R -> diff
-      bassFilter.connect(diffGain);  // Add preserved bass
-
-      diffGain.connect(diffMerger, 0, 0); // L
-      diffGain.connect(diffMerger, 0, 1); // R
-
-      // Pass differential stereo signal through mid-range vocal band-stop and bass punch compensation
+      splitter.connect(diffGain, 0);
+      splitter.connect(inverter, 1);
+      inverter.connect(diffGain);
+      bassFilter.connect(diffGain);
+      diffGain.connect(diffMerger, 0, 0);
+      diffGain.connect(diffMerger, 0, 1);
       diffMerger.connect(vocalCutFilter);
       vocalCutFilter.connect(bassCompFilter);
-      bassCompFilter.connect(karaokeGain);
 
-      normalGain.connect(dspChainGain);
-      karaokeGain.connect(dspChainGain);
-      dspChainGain.connect(masterGain);
+      karaokeNodesRef.current = {
+        splitter,
+        bassFilter,
+        bassCompFilter
+      };
 
       // Safety Anti-Clipping Limiter right before ctx.destination (prevents >0dBFS speaker buzz/crackling)
       const limiter = ctx.createDynamicsCompressor();
@@ -991,6 +991,9 @@ export function useAudioEngine(initialTracks = []) {
       analyser.connect(limiter);
       limiter.connect(ctx.destination);
 
+      // Build strict exclusive serial chain (zero parallel paths)
+      routeWebAudioGraph(isKaraokeMode);
+
       if (ctx.state === 'suspended') {
         ctx.resume().catch(() => {});
       }
@@ -998,25 +1001,16 @@ export function useAudioEngine(initialTracks = []) {
     } catch (error) {
       console.warn('Web Audio initialization fallback:', error);
     }
-  }, [volume, isKaraokeMode]);
+  }, [volume, isKaraokeMode, cancelCrossfade, routeWebAudioGraph]);
 
-  // Synchronize Live Karaoke Toggle (Smooth crossfade & adaptive filter modulation)
+  // Synchronize Live Karaoke Toggle via strict exclusive routing
   useEffect(() => {
-    if (!audioCtxRef.current) return;
-    const t = audioCtxRef.current.currentTime;
+    if (!isWebAudioInitializedRef.current || !audioCtxRef.current) return;
+    routeWebAudioGraph(isKaraokeMode);
     if (isKaraokeMode) {
-      if (normalGainRef.current) normalGainRef.current.gain.setTargetAtTime(0, t, 0.03);
-      if (karaokeGainRef.current) karaokeGainRef.current.gain.setTargetAtTime(1, t, 0.03);
-      if (karaokeVocalCutRef.current) karaokeVocalCutRef.current.gain.setTargetAtTime(-18, t, 0.03);
-      if (karaokeBassCompRef.current) karaokeBassCompRef.current.gain.setTargetAtTime(4, t, 0.03);
       showToast('Karaoke Mode ON (Vocal Remover & Duet Suppression Active)');
-    } else {
-      if (normalGainRef.current) normalGainRef.current.gain.setTargetAtTime(1, t, 0.03);
-      if (karaokeGainRef.current) karaokeGainRef.current.gain.setTargetAtTime(0, t, 0.03);
-      if (karaokeVocalCutRef.current) karaokeVocalCutRef.current.gain.setTargetAtTime(0, t, 0.03);
-      if (karaokeBassCompRef.current) karaokeBassCompRef.current.gain.setTargetAtTime(0, t, 0.03);
     }
-  }, [isKaraokeMode, showToast]);
+  }, [isKaraokeMode, routeWebAudioGraph, showToast]);
 
   // Queue Operations (manually queued songs retain exact order & priority, no duplicates)
   const addToQueue = useCallback((track) => {
@@ -2221,13 +2215,6 @@ export function useAudioEngine(initialTracks = []) {
   useEffect(() => {
     if (hasActiveDsp && !isWebAudioInitializedRef.current) {
       initWebAudio();
-    }
-    const ctx = audioCtxRef.current;
-    if (!ctx) return;
-    const t = ctx.currentTime;
-    if (bypassGainRef.current && dspChainGainRef.current) {
-      bypassGainRef.current.gain.setTargetAtTime(hasActiveDsp ? 0.0 : 1.0, t, 0.02);
-      dspChainGainRef.current.gain.setTargetAtTime(hasActiveDsp ? 1.0 : 0.0, t, 0.02);
     }
   }, [hasActiveDsp, initWebAudio]);
 
