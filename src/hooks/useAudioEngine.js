@@ -869,8 +869,8 @@ export function useAudioEngine(initialTracks = []) {
           return null;
         }
 
-        if (prev <= 8 && masterGainRef.current && audioCtxRef.current) {
-          masterGainRef.current.gain.setTargetAtTime(0, audioCtxRef.current.currentTime, 1.5);
+        if (prev <= 8 && audioRef.current && !isMutedRef.current) {
+          audioRef.current.volume = Math.max(0.02, volumeRef.current * ((prev - 1) / 8));
         }
 
         return prev - 1;
@@ -1968,9 +1968,6 @@ export function useAudioEngine(initialTracks = []) {
         audioRef.current &&
         !audioRef.current.paused
       ) {
-        if (isWebAudioInitializedRef.current && audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
-          audioCtxRef.current.resume().catch(() => {});
-        }
         if (document.hidden && 'mediaSession' in navigator) {
           try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
         }
@@ -2163,9 +2160,6 @@ export function useAudioEngine(initialTracks = []) {
           return;
         }
         if (audioRef.current && audioRef.current.paused) {
-          if (audioCtxRef.current?.state === 'suspended') {
-            audioCtxRef.current.resume().catch(() => {});
-          }
           audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
         }
       }],
@@ -2330,7 +2324,6 @@ export function useAudioEngine(initialTracks = []) {
         handleSaveOffline(likedTrack);
       }
     },
-    formatTime,
-    initWebAudio
+    formatTime
   };
 }
