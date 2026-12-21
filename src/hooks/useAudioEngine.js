@@ -358,6 +358,7 @@ export function useAudioEngine(initialTracks = []) {
   const crossfadedTrackIdRef = useRef(null);
   const outgoingAudioRef = useRef(null);
   const crossfadeTimerRef = useRef(null);
+  const crossfadeKillTimeoutRef = useRef(null);
   const crossfadeActiveRef = useRef(false);
   const ytFadeIntervalRef = useRef(null);
   const handleTrackEndedRef = useRef(null);
@@ -366,6 +367,10 @@ export function useAudioEngine(initialTracks = []) {
     if (crossfadeTimerRef.current) {
       clearInterval(crossfadeTimerRef.current);
       crossfadeTimerRef.current = null;
+    }
+    if (crossfadeKillTimeoutRef.current) {
+      clearTimeout(crossfadeKillTimeoutRef.current);
+      crossfadeKillTimeoutRef.current = null;
     }
     crossfadeActiveRef.current = false;
     if (outgoingAudioRef.current) {
@@ -660,16 +665,12 @@ export function useAudioEngine(initialTracks = []) {
                     try { player.setVolume(targetVolPct); } catch (_) {}
                   }
                 } else if (state === 2) {
-                  // YT.PlayerState.PAUSED
-                  if (document.hidden && shouldAutoPlayRef.current && !userPausedRef.current) {
-                    setTimeout(() => {
-                      if (activeEngineModeRef.current === 'youtube' && shouldAutoPlayRef.current && !userPausedRef.current) {
-                        try { player.playVideo(); } catch (_) {}
-                      }
-                    }, 220);
-                  } else {
-                    setIsPlaying(false);
-                    setIsBuffering(false);
+                  // YT.PlayerState.PAUSED — yield cleanly to user or OS audio-focus interruptions
+                  shouldAutoPlayRef.current = false;
+                  setIsPlaying(false);
+                  setIsBuffering(false);
+                  if ('mediaSession' in navigator) {
+                    try { navigator.mediaSession.playbackState = 'paused'; } catch (_) {}
                   }
                 } else if (state === 3) {
                   // YT.PlayerState.BUFFERING
@@ -858,10 +859,26 @@ export function useAudioEngine(initialTracks = []) {
         }
       }
 
-      // AudioContext state keeper: resume with 500ms cooldown so OS background suspension never spins CPU
+      // AudioContext state keeper: only resume if <audio> is actively playing (never fight OS call/app interruptions)
       ctx.onstatechange = () => {
         const now = Date.now();
-        if (ctx.state === 'suspended' && isPlayingRef.current && !userPausedRef.current && now - lastCtxResumeAtRef.current > 500) {
+        if (ctx.state === 'interrupted') {
+          cancelCrossfade();
+          shouldAutoPlayRef.current = false;
+          if (audioRef.current && !audioRef.current.paused) {
+            try { audioRef.current.pause(); } catch (_) {}
+          }
+          setIsPlaying(false);
+          return;
+        }
+        if (
+          ctx.state === 'suspended' &&
+          isPlayingRef.current &&
+          !userPausedRef.current &&
+          audioRef.current &&
+          !audioRef.current.paused &&
+          now - lastCtxResumeAtRef.current > 500
+        ) {
           lastCtxResumeAtRef.current = now;
           ctx.resume().catch(() => {});
         }
@@ -1638,6 +1655,7 @@ export function useAudioEngine(initialTracks = []) {
 
   // Handle Track Completion with Smart Related Auto-Play & Full-Listen Affinity (+5)
   const handleTrackEnded = useCallback(async () => {
+    cancelCrossfade();
     // Keep AudioContext awake across track transitions when mobile screen is locked
     if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
       audioCtxRef.current.resume().catch(() => {});
@@ -1737,7 +1755,7 @@ export function useAudioEngine(initialTracks = []) {
     const audio = audioRef.current;
     audio.preload = 'auto';
 
-    const handleTimeUpdate = () => {
+    const handleTimeUpdate = async () => {
       if (isPrimingSilentRef.current || audio.src.startsWith('data:audio/wav')) return;
       const nowMs = Date.now();
       if (!document.hidden && nowMs - lastBgTimeUpdateRef.current >= 250) {
@@ -1844,67 +1862,99 @@ export function useAudioEngine(initialTracks = []) {
               crossfadedTrackIdRef.current = currentTrack.id;
 
               const outgoingSrc = audio.currentSrc || audio.src;
-              const outgoingPos = audio.currentTime || 0;
-              const outgoingRate = audio.playbackRate || 1;
+              if (!outgoingSrc || outgoingSrc.startsWith('data:audio/wav')) return;
+
               const fadeMs = Math.min(4000, Math.max(1200, Math.round(remaining * 1000)));
+              const outAudio = new Audio();
+              outAudio.preload = 'auto';
+              outAudio.src = outgoingSrc;
+              outAudio.playbackRate = audio.playbackRate || 1;
+              outAudio.volume = isMutedRef.current ? 0 : volumeRef.current;
+
+              // Wait until outAudio has metadata & seeks to exact live position before handoff
+              // so it never starts from 0:00 or underruns/crackles.
+              const readyForHandoff = await new Promise((resolve) => {
+                let done = false;
+                const finish = (ok) => {
+                  if (done) return;
+                  done = true;
+                  clearTimeout(timer);
+                  resolve(ok);
+                };
+                const timer = setTimeout(() => finish(false), 350);
+                outAudio.addEventListener('loadedmetadata', () => {
+                  try {
+                    const livePos = audio.currentTime || 0;
+                    if (Number.isFinite(outAudio.duration) && livePos < outAudio.duration - 0.3) {
+                      outAudio.currentTime = livePos;
+                    }
+                  } catch (_) {}
+                }, { once: true });
+                outAudio.addEventListener('seeked', () => finish(true), { once: true });
+                outAudio.addEventListener('error', () => finish(false), { once: true });
+                outAudio.load();
+              });
+
+              // Abort safely if track changed, paused, or secondary stream couldn't seek in time
+              if (
+                !readyForHandoff ||
+                currentTrackRef.current?.id !== currentTrack.id ||
+                userPausedRef.current ||
+                !shouldAutoPlayRef.current
+              ) {
+                try {
+                  outAudio.pause();
+                  outAudio.removeAttribute('src');
+                  outAudio.load();
+                } catch (_) {}
+                return;
+              }
 
               // Record full-listen stats for outgoing track
               recordFullListen(currentTrack);
               if (!rewarded75RecordedRef.current.has(currentTrack.id)) {
                 rewarded75RecordedRef.current.add(currentTrack.id);
                 recordSessionReward(currentTrack);
-                recordHighListen(currentTrack);
+                recordQueueCompletedSignal(currentTrack, 1);
               }
               uninterruptedSongsRef.current += 1;
 
-              // Hand off outgoing track to secondary <audio> element (from browser cache)
-              if (outgoingSrc && !outgoingSrc.startsWith('data:audio/wav')) {
-                const outAudio = new Audio();
-                outAudio.preload = 'auto';
-                outAudio.src = outgoingSrc;
-                outAudio.playbackRate = outgoingRate;
-                outAudio.volume = isMutedRef.current ? 0 : volumeRef.current;
-                try { outAudio.currentTime = outgoingPos; } catch (_) {}
-                outgoingAudioRef.current = outAudio;
-                outAudio.play().catch(() => {});
-              }
+              outgoingAudioRef.current = outAudio;
+              outAudio.play().catch(() => {});
 
               crossfadeActiveRef.current = true;
               const startedAt = Date.now();
               if (crossfadeTimerRef.current) clearInterval(crossfadeTimerRef.current);
+              if (crossfadeKillTimeoutRef.current) clearTimeout(crossfadeKillTimeoutRef.current);
+
+              // Hard-stop safety timer ensures outgoing audio NEVER lingers if backgrounded
+              crossfadeKillTimeoutRef.current = setTimeout(() => {
+                cancelCrossfade();
+              }, fadeMs + 80);
 
               crossfadeTimerRef.current = setInterval(() => {
                 const elapsed = Date.now() - startedAt;
                 const p = Math.min(1, elapsed / fadeMs);
                 const master = isMutedRef.current ? 0 : volumeRef.current;
-                const outFactor = Math.cos(p * Math.PI * 0.5);
-                const inFactor = Math.sin(p * Math.PI * 0.5);
+                // Constant-gain linear sum (outFactor + inFactor === 1.0) prevents +3dB mixer clipping
+                const outFactor = 1 - p;
+                const inFactor = p;
 
                 if (outgoingAudioRef.current) {
                   outgoingAudioRef.current.volume = Math.max(0, Math.min(1, master * outFactor));
                 }
-                if (masterGainRef.current && audioCtxRef.current) {
+                if (masterGainRef.current && audioCtxRef.current && audioCtxRef.current.state === 'running') {
                   try {
-                    masterGainRef.current.gain.setTargetAtTime(master * inFactor, audioCtxRef.current.currentTime, 0.015);
+                    masterGainRef.current.gain.setValueAtTime(master * inFactor, audioCtxRef.current.currentTime);
                   } catch (_) {}
                 } else if (audioRef.current) {
                   audioRef.current.volume = Math.max(0, Math.min(1, master * inFactor));
                 }
 
                 if (p >= 1) {
-                  clearInterval(crossfadeTimerRef.current);
-                  crossfadeTimerRef.current = null;
-                  crossfadeActiveRef.current = false;
-                  if (outgoingAudioRef.current) {
-                    try {
-                      outgoingAudioRef.current.pause();
-                      outgoingAudioRef.current.removeAttribute('src');
-                      outgoingAudioRef.current.load();
-                    } catch (_) {}
-                    outgoingAudioRef.current = null;
-                  }
+                  cancelCrossfade();
                 }
-              }, 60);
+              }, 50);
 
               if (fromQueue) {
                 setQueue((prev) => prev.slice(1));
@@ -2004,30 +2054,20 @@ export function useAudioEngine(initialTracks = []) {
     const handleCanPlay = forceAutoPlayOnReady;
     const handleLoadedData = forceAutoPlayOnReady;
     const handlePause = () => {
+      if (isPrimingSilentRef.current || audio.src.startsWith('data:audio/wav')) return;
       setIsBuffering(false);
       clearStallRecovery();
       if (activeEngineModeRef.current !== 'html5') return;
+      // Ignore pause fired right at natural track end (handleTrackEnded handles transition)
+      if (audio.ended) return;
 
-      // If browser/OS transiently paused background audio (e.g. opening Chrome), auto-resume once
-      if (!userPausedRef.current && shouldAutoPlayRef.current && document.hidden) {
-        if (bgResumeTimerRef.current) clearTimeout(bgResumeTimerRef.current);
-        bgResumeTimerRef.current = setTimeout(() => {
-          if (!userPausedRef.current && shouldAutoPlayRef.current && audio.paused && activeEngineModeRef.current === 'html5') {
-            if (audioCtxRef.current?.state === 'suspended') {
-              audioCtxRef.current.resume().catch(() => {});
-            }
-            audio.play().catch(() => {
-              shouldAutoPlayRef.current = false;
-              setIsPlaying(false);
-            });
-          }
-        }, 180);
-        return;
-      }
-
-      if (isPlayingRef.current) {
-        shouldAutoPlayRef.current = false;
-        setIsPlaying(false);
+      // Yield immediately to OS audio-focus interruptions (phone calls, Reels, YouTube, other media apps)
+      // and cancel any active crossfade while preserving current track & playback position.
+      cancelCrossfade();
+      shouldAutoPlayRef.current = false;
+      setIsPlaying(false);
+      if ('mediaSession' in navigator) {
+        try { navigator.mediaSession.playbackState = 'paused'; } catch (_) {}
       }
     };
 
@@ -2438,7 +2478,7 @@ export function useAudioEngine(initialTracks = []) {
     }
   }, [queue, currentTrack?.id]);
 
-  // Background Audio Stabilization (no aggressive AudioContext polling; sync time on foreground return)
+  // Background Audio Stabilization: sync UI time on foreground return; never force-resume over OS interruptions
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (!document.hidden) {
@@ -2448,19 +2488,15 @@ export function useAudioEngine(initialTracks = []) {
           setCurrentTime(audioRef.current.currentTime || 0);
         }
       }
-      if ((isPlayingRef.current || shouldAutoPlayRef.current) && !userPausedRef.current) {
-        if (activeEngineModeRef.current === 'youtube' && ytPlayerRef.current) {
-          try {
-            const st = ytPlayerRef.current.getPlayerState?.();
-            if (st === 2) ytPlayerRef.current.playVideo();
-          } catch (_) {}
-          return;
-        }
+      if (
+        isPlayingRef.current &&
+        !userPausedRef.current &&
+        activeEngineModeRef.current === 'html5' &&
+        audioRef.current &&
+        !audioRef.current.paused
+      ) {
         if (isWebAudioInitializedRef.current && audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
           audioCtxRef.current.resume().catch(() => {});
-        }
-        if (audioRef.current && audioRef.current.paused && !isPrimingSilentRef.current) {
-          audioRef.current.play().catch(() => {});
         }
         if (document.hidden && 'mediaSession' in navigator) {
           try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
