@@ -3,24 +3,69 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
+  :root,
+  [data-masakali-theme="night"] {
     color-scheme: dark;
-    --bg-main: #0A0A0A;
-    --bg-surface: #121212;
-    --bg-card: #181818;
-    --border-subtle: #262626;
+    --bg-main: #000000;
+    --bg-surface: #0A0A0D;
+    --bg-card: #121216;
+    --bg-elevated: #18181E;
+    --border-subtle: rgba(255, 255, 255, 0.08);
     --text-primary: #FFFFFF;
     --text-muted: #A1A1AA;
+    --accent-primary: #1DB954;
+    --accent-secondary: #22D3EE;
+    --theme-glow: radial-gradient(circle at 50% 0%, rgba(29, 185, 84, 0.07) 0%, rgba(34, 211, 238, 0.04) 35%, transparent 70%);
+    --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+    --scrollbar-thumb-hover: rgba(29, 185, 84, 0.45);
   }
 
-  html.light {
-    color-scheme: light;
-    --bg-main: #FFFFFF;
-    --bg-surface: #FAFAFA;
-    --bg-card: #F4F4F5;
-    --border-subtle: #E4E4E7;
-    --text-primary: #09090B;
-    --text-muted: #71717A;
+  [data-masakali-theme="morning"] {
+    color-scheme: dark;
+    --bg-main: #14100A;
+    --bg-surface: #1C160E;
+    --bg-card: #241C12;
+    --bg-elevated: #2C2317;
+    --border-subtle: rgba(251, 191, 36, 0.14);
+    --text-primary: #FFFBF5;
+    --text-muted: #D6C7B2;
+    --accent-primary: #FBBF24;
+    --accent-secondary: #F97316;
+    --theme-glow: radial-gradient(ellipse 85% 55% at 50% -10%, rgba(251, 191, 36, 0.16) 0%, rgba(249, 115, 22, 0.09) 42%, transparent 75%);
+    --scrollbar-thumb: rgba(251, 191, 36, 0.24);
+    --scrollbar-thumb-hover: rgba(251, 191, 36, 0.48);
+  }
+
+  [data-masakali-theme="afternoon"] {
+    color-scheme: dark;
+    --bg-main: #0B1216;
+    --bg-surface: #111B22;
+    --bg-card: #16232C;
+    --bg-elevated: #1C2C37;
+    --border-subtle: rgba(34, 211, 238, 0.14);
+    --text-primary: #F4FAFC;
+    --text-muted: #9CB6C4;
+    --accent-primary: #22D3EE;
+    --accent-secondary: #1DB954;
+    --theme-glow: radial-gradient(ellipse 85% 55% at 50% -10%, rgba(34, 211, 238, 0.15) 0%, rgba(29, 185, 84, 0.08) 45%, transparent 75%);
+    --scrollbar-thumb: rgba(34, 211, 238, 0.24);
+    --scrollbar-thumb-hover: rgba(34, 211, 238, 0.48);
+  }
+
+  [data-masakali-theme="evening"] {
+    color-scheme: dark;
+    --bg-main: #120B16;
+    --bg-surface: #1A1021;
+    --bg-card: #22162B;
+    --bg-elevated: #2A1B35;
+    --border-subtle: rgba(251, 146, 60, 0.15);
+    --text-primary: #FDF8FF;
+    --text-muted: #CBB7D8;
+    --accent-primary: #FB923C;
+    --accent-secondary: #C084FC;
+    --theme-glow: radial-gradient(ellipse 90% 60% at 30% -10%, rgba(249, 115, 22, 0.16) 0%, rgba(168, 85, 247, 0.14) 45%, transparent 78%);
+    --scrollbar-thumb: rgba(192, 132, 252, 0.25);
+    --scrollbar-thumb-hover: rgba(251, 146, 60, 0.5);
   }
 
   html,
@@ -31,9 +76,11 @@
 
   body {
     background-color: var(--bg-main);
+    background-image: var(--theme-glow);
+    background-attachment: fixed;
     color: var(--text-primary);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    transition: background-color 0.2s ease, color 0.2s ease;
+    transition: background-color 0.7s ease, color 0.4s ease, border-color 0.4s ease;
   }
 
   /* Clean Minimalist Custom Scrollbar */
@@ -47,12 +94,12 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: rgba(150, 150, 150, 0.2);
+    background: var(--scrollbar-thumb);
     border-radius: 9999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(150, 150, 150, 0.4);
+    background: var(--scrollbar-thumb-hover);
   }
 }
 

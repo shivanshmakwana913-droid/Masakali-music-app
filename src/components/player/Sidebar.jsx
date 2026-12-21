@@ -33,8 +33,7 @@ export default function Sidebar({
   ];
 
   return (
-    <aside className={`hidden md:flex flex-col w-64 border-r p-4 select-none shrink-0 justify-between h-[calc(100vh-80px)] overflow-y-auto transition-colors duration-200 ${isDark ? 'bg-[#0A0A0A] border-zinc-800/80 text-white' : 'bg-[#FAFAFA] border-zinc-200 text-zinc-950'
-      }`}>
+    <aside className="hidden md:flex flex-col w-64 border-r p-4 select-none shrink-0 justify-between h-[calc(100vh-80px)] overflow-y-auto transition-colors duration-700 bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-primary)]">
       {/* Top Branding & Main Navigation */}
       <div className="space-y-5">
 

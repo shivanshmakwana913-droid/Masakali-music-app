@@ -1154,7 +1154,7 @@ export default function PlayerApp() {
   };
 
   return (
-    <div className={`relative min-h-screen ${isDark ? 'bg-[#000000] text-white' : 'bg-white text-zinc-950'} flex flex-col overflow-x-hidden transition-colors duration-200`}>
+    <div className="relative min-h-screen bg-transparent text-[var(--text-primary)] flex flex-col overflow-x-hidden transition-colors duration-700">
 
       {/* Toast Notification Banner */}
       {toastMessage && (
@@ -1196,9 +1196,7 @@ export default function PlayerApp() {
         <main className="flex-1 overflow-y-auto pb-40 md:pb-28 px-5 sm:px-7 lg:px-9 pt-2 sm:pt-4 space-y-6">
 
           {/* Minimal Sticky Top Header: Logo + Search + Settings */}
-          <div className={`sticky top-0 z-30 -mx-5 sm:-mx-7 lg:-mx-9 px-5 sm:px-7 lg:px-9 py-2 backdrop-blur-2xl border-b transition-colors ${
-            isDark ? 'bg-[#0A0A0A]/90 border-white/5' : 'bg-white/90 border-zinc-200/80'
-          }`}>
+          <div className="sticky top-0 z-30 -mx-5 sm:-mx-7 lg:-mx-9 px-5 sm:px-7 lg:px-9 py-2 backdrop-blur-2xl border-b transition-colors duration-700 bg-[var(--bg-surface)]/85 border-[var(--border-subtle)]">
             <div className="flex items-center justify-between gap-3">
               <div className="flex-1">
                 <MasakaliHeader

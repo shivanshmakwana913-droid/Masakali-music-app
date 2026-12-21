@@ -13,8 +13,7 @@ export default function MobileTabBar({
   if (isHidden) return null;
 
   return (
-    <nav className={`md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 backdrop-blur-2xl border-t px-4 pb-1 flex items-center justify-around transition-colors duration-200 ${isDark ? 'bg-[#0B0B0F]/95 border-white/5 text-white' : 'bg-white/95 border-zinc-200 text-zinc-950'
-      }`}>
+    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 backdrop-blur-2xl border-t px-4 pb-1 flex items-center justify-around transition-colors duration-700 bg-[var(--bg-surface)]/92 border-[var(--border-subtle)] text-[var(--text-primary)]">
       <button
         onClick={() => setCurrentTab('home')}
         className={`flex flex-col items-center gap-0.5 text-[11px] font-semibold transition-colors px-3 py-1 ${currentTab === 'home'

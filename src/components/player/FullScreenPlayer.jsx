@@ -330,7 +330,8 @@ export default function FullScreenPlayer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden select-none transition-colors duration-300 animate-in fade-in slide-in-from-bottom-8 bg-[#000000] text-white"
+      className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden select-none transition-colors duration-700 animate-in fade-in slide-in-from-bottom-8 bg-[var(--bg-main)] text-[var(--text-primary)]"
+      style={{ backgroundImage: 'var(--theme-glow)' }}
     >
 
       {/* 1. Top Header Bar (Swipe Down to minimize, 44px+ touch targets) */}

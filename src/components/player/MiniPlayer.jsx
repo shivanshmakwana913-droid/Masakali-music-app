@@ -135,11 +135,7 @@ export default function MiniPlayer({
     <>
       <footer
         {...capsuleSwipeHandlers}
-        className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[60px] md:h-[66px] backdrop-blur-2xl rounded-2xl border px-3 sm:px-4 items-center justify-between select-none shadow-2xl overflow-hidden transition-all duration-200 ${
-          isDark
-            ? 'bg-black/45 border-white/15 text-white shadow-black/70'
-            : 'bg-white/65 border-black/10 text-zinc-950 shadow-zinc-300/60'
-        }`}
+        className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[60px] md:h-[66px] backdrop-blur-2xl rounded-2xl border px-3 sm:px-4 items-center justify-between select-none shadow-2xl overflow-hidden transition-all duration-700 bg-[var(--bg-surface)]/80 border-[var(--border-subtle)] text-[var(--text-primary)] shadow-black/70`}
       >
         {/* Thin 2px Progress Bar flush along bottom edge */}
         <div className="md:hidden absolute bottom-0 left-0 right-0 h-[2px] bg-white/15 pointer-events-none">
