@@ -454,9 +454,9 @@ export function useAudioEngine(initialTracks = []) {
   const currentTimeRef = useRef(0);
   currentTimeRef.current = currentTime;
 
-  // 44-byte silent WAV used to synchronously unlock <audio> during a mobile user tap
-  // before async stream resolution finishes, preventing NotAllowedError & YouTube IFrame fallback.
-  const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+  // 44.1kHz 16-bit stereo silent WAV used to synchronously unlock <audio> during a mobile user tap
+  // (matches standard 44.1kHz music streams so Android AudioTrack never enters 8kHz mode).
+  const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAIARKwAAIhYAQACABAAZGF0YQQAAAAAAA==';
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;

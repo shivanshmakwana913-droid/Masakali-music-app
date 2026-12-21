@@ -2633,7 +2633,7 @@ app.all('/api/stream/:videoId', async (req, res) => {
       res.status(200);
       res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Connection', 'keep-alive');
-      res.setHeader('Cache-Control', 'public, max-age=7200, immutable');
+      res.setHeader('Cache-Control', 'public, max-age=7200, immutable, no-transform');
       res.setHeader('Content-Type', streamFormat.mimeType);
       res.setHeader('Content-Length', streamFormat.contentLength);
       res.setHeader('Access-Control-Allow-Origin', '*');
@@ -2653,8 +2653,8 @@ app.all('/api/stream/:videoId', async (req, res) => {
     const rangeHeader = req.headers.range;
     const abortController = new AbortController();
 
-    req.on('close', () => {
-      abortController.abort();
+    res.on('close', () => {
+      if (!res.writableEnded) abortController.abort();
     });
 
     const upstreamHeaders = streamFormat.isSaavn
@@ -2709,7 +2709,7 @@ app.all('/api/stream/:videoId', async (req, res) => {
     res.status(upstreamRes.status);
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Connection', 'keep-alive');
-    res.setHeader('Cache-Control', 'public, max-age=7200, immutable');
+    res.setHeader('Cache-Control', 'public, max-age=7200, immutable, no-transform');
     const upstreamContentType = upstreamRes.headers.get('content-type');
     const resolvedContentType = upstreamContentType && !/octet-stream/i.test(upstreamContentType)
       ? upstreamContentType

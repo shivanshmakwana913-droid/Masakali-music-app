@@ -150,7 +150,9 @@ export default async function handler(req, res) {
     }
 
     const controller = new AbortController();
-    req.on('close', () => controller.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
 
     const upstreamRes = await fetch(resolved.cdnUrl, {
       method: req.method === 'HEAD' ? 'HEAD' : 'GET',
@@ -164,7 +166,7 @@ export default async function handler(req, res) {
 
     res.status(upstreamRes.status);
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Cache-Control', 'public, max-age=3600, no-transform');
     const ct = upstreamRes.headers.get('content-type');
     res.setHeader('Content-Type', ct && !/octet-stream/i.test(ct) ? ct : 'audio/mp4');
     if (upstreamRes.headers.get('content-range')) {

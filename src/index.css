@@ -92,6 +92,12 @@
     transition: background-color 0.7s ease, color 0.4s ease, border-color 0.4s ease;
   }
 
+  @media (max-width: 768px) {
+    body {
+      background-attachment: scroll;
+    }
+  }
+
   /* Clean Minimalist Custom Scrollbar */
   ::-webkit-scrollbar {
     width: 5px;
