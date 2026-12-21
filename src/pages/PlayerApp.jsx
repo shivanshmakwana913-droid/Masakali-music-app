@@ -57,6 +57,7 @@ import TasteOnboardingModal from '../components/player/TasteOnboardingModal';
 import SettingsDrawer from '../components/player/SettingsDrawer';
 import MasakaliLogo from '../components/common/MasakaliLogo';
 import MasakaliHeader from '../components/common/MasakaliHeader';
+import HeroGreeting from '../components/common/HeroGreeting';
 import { MasakaliInlineLoader } from '../components/common/SplashLoader';
 import { useInstallPrompt } from '../hooks/useInstallPrompt';
 import { useTheme } from '../context/ThemeContext';
@@ -1247,6 +1248,9 @@ export default function PlayerApp() {
 
             return (
               <div className="space-y-6 animate-in fade-in duration-300">
+
+                {/* 0. Original Time-Adaptive Masakali Hero Greeting */}
+                <HeroGreeting />
 
                 {/* 1. Dynamic Personalized "Vibe Spotlight" Hero Card (Compact & Horizontal on Desktop) */}
                 {isSpotlightLoading ? (
