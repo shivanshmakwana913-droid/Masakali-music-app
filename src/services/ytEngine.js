@@ -269,7 +269,7 @@ async function raceSaavnSearch(query, limit = 25) {
   if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
     try {
       const resp = await fetch(`/api/search/songs?q=${encodeURIComponent(query)}&limit=${limit}`, {
-        signal: AbortSignal.timeout(3000)
+        signal: AbortSignal.timeout(2200)
       });
       if (resp.ok) {
         const data = await resp.json();
@@ -433,8 +433,8 @@ export async function searchYouTubeDirect(query, limit = 30) {
     }
   };
 
-  // Soft-race: as soon as the first fast provider returns results, wait at most 750ms
-  // for slower mirrors instead of blocking 3+ seconds on dead/rate-limited instances.
+  // Ultra-fast soft-race: finish immediately (80-180ms grace) once primary results arrive
+  // instead of blocking 750ms+ on slow or dead mirrors.
   const tasks = [
     raceSaavnSearch(cleanQ, Math.min(25, limit)).then((list) => { pushAll(list); return list; }),
     racePipedSearch(cleanQ).then((list) => { pushAll(list); return list; }),
@@ -453,10 +453,11 @@ export async function searchYouTubeDirect(query, limit = 30) {
       resolve();
     };
 
-    tasks.forEach((p) => {
+    tasks.forEach((p, idx) => {
       p.then((list) => {
         if (Array.isArray(list) && list.length > 0 && !graceTimer) {
-          graceTimer = setTimeout(finish, 750);
+          const graceMs = idx === 0 && list.length >= 8 ? 80 : 180;
+          graceTimer = setTimeout(finish, graceMs);
         }
       })
         .catch(() => {})

@@ -135,21 +135,32 @@ export default function MiniPlayer({
     <>
       <footer
         {...capsuleSwipeHandlers}
-        className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[60px] md:h-[66px] backdrop-blur-2xl rounded-2xl border px-3 sm:px-4 items-center justify-between select-none shadow-2xl overflow-hidden transition-all duration-700 bg-[var(--bg-surface)]/80 border-[var(--border-subtle)] text-[var(--text-primary)] shadow-black/70`}
+        className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[62px] md:h-[68px] backdrop-blur-2xl rounded-2xl border px-3 sm:px-4 items-center justify-between select-none overflow-hidden transition-all duration-500 bg-[var(--bg-surface)]/88 border-white/12 text-[var(--text-primary)] shadow-[0_14px_40px_-8px_rgba(0,0,0,0.85)]`}
       >
-        {/* Thin 2px Progress Bar flush along bottom edge */}
-        <div className="md:hidden absolute bottom-0 left-0 right-0 h-[2px] bg-white/15 pointer-events-none">
+        {/* Subtle Dynamic Artwork Ambient Tint */}
+        {!isDefaultLogo && (
+          <img
+            src={getHighResThumbnail(displayTrack.cover, displayTrack.id)}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover blur-2xl scale-150 opacity-20 pointer-events-none select-none"
+          />
+        )}
+
+        {/* Thin Accent Progress Bar flush along bottom edge */}
+        <div className="md:hidden absolute bottom-0 left-0 right-0 h-[2.5px] bg-white/10 pointer-events-none z-10">
           <div
-            className={`h-full transition-all duration-150 ${isDark ? 'bg-white' : 'bg-black'}`}
+            className="h-full transition-all duration-150 bg-gradient-to-r from-[var(--accent-primary)] to-[var(--accent-secondary)]"
             style={{ width: `${displayPercent}%` }}
           />
         </div>
 
-        {/* 1. Left: 40x40 Track Cover + Info */}
-        <div className="flex items-center gap-2.5 flex-1 md:flex-none md:w-1/4 min-w-0 md:min-w-[220px]">
+        {/* 1. Left: 44x44 Track Cover + Info */}
+        <div className="relative z-10 flex items-center gap-3 flex-1 md:flex-none md:w-1/4 min-w-0 md:min-w-[220px]">
           <div
             onClick={onOpenFullScreen}
-            className={`relative w-10 h-10 rounded-[6px] overflow-hidden shrink-0 cursor-pointer group flex items-center justify-center shadow-sm ${
+            className={`relative w-11 h-11 rounded-xl overflow-hidden shrink-0 cursor-pointer group flex items-center justify-center shadow-md ring-1 ring-white/15 ${
               isDark ? 'bg-black' : 'bg-zinc-100'
             }`}
             title="Open Full-Screen Player"

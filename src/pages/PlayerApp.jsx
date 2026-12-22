@@ -695,16 +695,16 @@ export default function PlayerApp() {
       return;
     }
 
-    // Fetch search suggestions quickly (200ms debounce)
+    // Fetch search suggestions quickly (120ms debounce)
     if (suggestionDebounceRef.current) clearTimeout(suggestionDebounceRef.current);
     suggestionDebounceRef.current = setTimeout(async () => {
       if (searchQuery.trim().length >= 2) {
         const sugs = await fetchSearchSuggestions(searchQuery.trim());
         setSearchSuggestions(sugs);
       }
-    }, 200);
+    }, 120);
 
-    // Debounce full music search (220ms) with sequence guard against stale responses
+    // Fast music search (140ms debounce) with sequence guard against stale responses
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     const seq = ++searchSeqRef.current;
     searchDebounceRef.current = setTimeout(async () => {
@@ -723,7 +723,7 @@ export default function PlayerApp() {
       setCorrectedSearchQuery(res.correctedQuery || null);
       setLyricMatchInfo(res.matchedFromLyrics && res.lyricMatchInfo ? res.lyricMatchInfo : null);
       setIsSearching(false);
-    }, 250);
+    }, 140);
 
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);

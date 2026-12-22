@@ -314,10 +314,17 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
   const runSearch = (async () => {
     const effectiveQ = safePage === 1 ? cleanQ : `${cleanQ} ${safePage === 2 ? 'lofi unplugged remix' : 'hits'}`;
   const useExactLyricFinder = safePage === 1 && isLyricPhraseQuery(cleanQ);
+  const withCap = (promise, ms, fallbackVal) =>
+    Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(fallbackVal), ms))]);
+
   const [catalogTracks, lyricFinderRes, liveLyricMatches] = await Promise.all([
     searchYouTubeDirect(effectiveQ, limit),
-    useExactLyricFinder ? findSongByLyrics(cleanQ).catch(() => null) : Promise.resolve(null),
-    safePage === 1 && !useExactLyricFinder ? fetchLiveLyricMatches(cleanQ) : Promise.resolve([])
+    useExactLyricFinder
+      ? withCap(findSongByLyrics(cleanQ).catch(() => null), 1500, null)
+      : Promise.resolve(null),
+    safePage === 1 && !useExactLyricFinder
+      ? withCap(fetchLiveLyricMatches(cleanQ), 850, [])
+      : Promise.resolve([])
   ]);
 
   let tracks = Array.isArray(catalogTracks) ? [...catalogTracks] : [];
@@ -372,7 +379,7 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
         Promise.all(
           missingTargets.map((m) => searchYouTubeDirect(m.resolvedQuery, 8).catch(() => []))
         ),
-        new Promise((resolve) => setTimeout(() => resolve([]), 1800))
+        new Promise((resolve) => setTimeout(() => resolve([]), 850))
       ]);
       const existingIds = new Set(tracks.map((t) => t.id));
       const freshTracks = [];

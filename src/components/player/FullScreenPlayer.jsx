@@ -322,6 +322,20 @@ export default function FullScreenPlayer({
       className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden select-none transition-colors duration-700 animate-sheet-up bg-[var(--bg-main)] text-[var(--text-primary)]"
       style={{ backgroundImage: 'var(--theme-glow)' }}
     >
+      {/* Subtle Atmospheric Blurred Album Art Backdrop */}
+      <img
+        key={`fs-bg-${currentTrack?.id || 'none'}`}
+        src={coverUrl}
+        alt=""
+        aria-hidden="true"
+        referrerPolicy="no-referrer"
+        onError={(e) => handleCoverImageError(e, currentTrack?.id)}
+        className="absolute inset-0 w-full h-full object-cover blur-3xl scale-125 opacity-22 pointer-events-none select-none transition-opacity duration-700"
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/45 to-black/85 pointer-events-none"
+      />
 
       {/* 1. Top Header Bar (Swipe Down to minimize, 44px+ touch targets) */}
       <header {...minimizeSwipeHandlers} className="px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between shrink-0 z-10">
@@ -403,10 +417,10 @@ export default function FullScreenPlayer({
                 }}
               />
               <div
-                className={`relative w-64 h-64 sm:w-80 sm:h-80 rounded-2xl overflow-hidden transition-transform duration-700 ease-out ${
+                className={`relative w-64 h-64 sm:w-80 sm:h-80 rounded-3xl overflow-hidden transition-transform duration-500 ease-out ${
                   isPlaying
-                    ? 'scale-105 shadow-[0_28px_70px_-12px_rgba(0,0,0,0.85)]'
-                    : 'scale-95 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.55)]'
+                    ? 'scale-100 shadow-[0_32px_80px_-14px_rgba(0,0,0,0.9)]'
+                    : 'scale-[0.94] shadow-[0_18px_45px_-12px_rgba(0,0,0,0.65)]'
                 }`}
               >
                 <img
@@ -417,7 +431,7 @@ export default function FullScreenPlayer({
                   onError={(e) => handleCoverImageError(e, currentTrack?.id)}
                   className="w-full h-full object-cover"
                 />
-                <div className="absolute inset-0 ring-1 ring-inset ring-white/15 rounded-2xl pointer-events-none" />
+                <div className="absolute inset-0 ring-1 ring-inset ring-white/20 rounded-3xl pointer-events-none" />
               </div>
             </div>
 
