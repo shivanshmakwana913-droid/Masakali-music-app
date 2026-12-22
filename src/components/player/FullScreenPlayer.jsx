@@ -380,7 +380,7 @@ export default function FullScreenPlayer({
         {/* TAB 1: Hero Player View */}
         {activeTab === 'cover' && (
           <div className="w-full max-w-sm sm:max-w-md flex flex-col items-center my-auto space-y-7">
-            {/* Hero Rotating Vinyl Record with Current Track Centre Artwork & Swipe Left/Right to Skip */}
+            {/* Hero Album Artwork with Beat-Reactive Aura & Swipe Left/Right to Skip */}
             <div
               {...artSwipeHandlers}
               {...minimizeSwipeHandlers}
@@ -390,71 +390,36 @@ export default function FullScreenPlayer({
                 transition: artSwipeOffset.x ? 'none' : 'transform 220ms ease-out'
               }}
             >
-              {/* Soft Ambient Artwork Glow */}
               <div
                 aria-hidden="true"
-                className="absolute inset-0 rounded-full pointer-events-none transition-all duration-700"
+                className="absolute inset-0 rounded-3xl pointer-events-none transition-transform duration-75 will-change-transform"
                 style={{
-                  transform: `scale(${isPlaying ? 1.06 + bassEnergy * 0.08 : 0.94})`,
-                  opacity: isPlaying ? 0.35 + bassEnergy * 0.4 : 0.14,
+                  transform: `scale(${isPlaying ? 1.03 + bassEnergy * 0.09 : 0.96})`,
+                  opacity: isPlaying ? 0.35 + bassEnergy * 0.45 : 0,
                   background: isDark
-                    ? 'radial-gradient(circle, rgba(255,255,255,0.22) 0%, transparent 70%)'
-                    : 'radial-gradient(circle, rgba(0,0,0,0.14) 0%, transparent 70%)',
-                  filter: 'blur(22px)'
+                    ? 'radial-gradient(circle, rgba(255,255,255,0.28) 0%, transparent 72%)'
+                    : 'radial-gradient(circle, rgba(0,0,0,0.16) 0%, transparent 72%)',
+                  filter: 'blur(20px)'
                 }}
               />
-
-              {/* Outer Vinyl Scale Wrapper (smooth scale on play/pause without resetting rotation) */}
               <div
-                className={`relative w-64 h-64 sm:w-80 sm:h-80 rounded-full transition-transform duration-500 ease-out ${
+                className={`relative w-64 h-64 sm:w-80 sm:h-80 rounded-2xl overflow-hidden transition-transform duration-700 ease-out ${
                   isPlaying
-                    ? 'scale-100 shadow-[0_28px_70px_-10px_rgba(0,0,0,0.95)]'
-                    : 'scale-[0.96] shadow-[0_16px_42px_-12px_rgba(0,0,0,0.7)]'
+                    ? 'scale-105 shadow-[0_28px_70px_-12px_rgba(0,0,0,0.85)]'
+                    : 'scale-95 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.55)]'
                 }`}
               >
-                {/* Rotating Vinyl Disc + Visible Concentric Grooves + Centre Artwork */}
-                <div
-                  className="w-full h-full rounded-full relative flex items-center justify-center border-2 border-white/25"
-                  style={{
-                    animation: 'vinylSpin 8s linear infinite',
-                    animationPlayState: isPlaying ? 'running' : 'paused',
-                    willChange: 'transform',
-                    backgroundColor: '#141418',
-                    backgroundImage: `
-                      conic-gradient(from 25deg, transparent 0deg, rgba(255,255,255,0.16) 22deg, transparent 52deg, transparent 180deg, rgba(255,255,255,0.13) 202deg, transparent 234deg),
-                      repeating-radial-gradient(
-                        circle at center,
-                        rgba(255,255,255,0.11) 0px,
-                        rgba(255,255,255,0.11) 1px,
-                        rgba(10,10,14,0.88) 1px,
-                        rgba(10,10,14,0.88) 4px
-                      )
-                    `,
-                    boxShadow: 'inset 0 0 24px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.12)'
-                  }}
-                >
-                  {/* Visible Inner Groove Divider Ring */}
-                  <div
-                    aria-hidden="true"
-                    className="absolute w-[38%] h-[38%] rounded-full border border-white/15 pointer-events-none"
-                  />
-
-                  {/* Small Neutral Circular Centre Label (No Album Artwork) */}
-                  <div
-                    aria-hidden="true"
-                    className="relative w-[30%] h-[30%] rounded-full flex items-center justify-center shadow-[0_0_20px_rgba(0,0,0,0.9)] ring-1 ring-white/20"
-                    style={{
-                      background: 'radial-gradient(circle at 35% 30%, #2e2e36 0%, #1c1c22 65%, #141418 100%)'
-                    }}
-                  >
-                    <div className="w-[76%] h-[76%] rounded-full border border-white/10 flex items-center justify-center">
-                      {/* Tiny Central Spindle Hole */}
-                      <div className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-black border border-white/30 shadow-inner" />
-                    </div>
-                  </div>
-                </div>
+                <img
+                  key={`art-${currentTrack?.id || 'none'}`}
+                  src={coverUrl}
+                  alt={currentTrack.title}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => handleCoverImageError(e, currentTrack?.id)}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 ring-1 ring-inset ring-white/15 rounded-2xl pointer-events-none" />
               </div>
-          </div>
+            </div>
 
             {/* Editorial Typography & Quick Like */}
         <div className="w-full flex items-center justify-between gap-3 pt-1">
