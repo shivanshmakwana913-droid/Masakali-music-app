@@ -145,8 +145,24 @@ export default async function handler(req, res) {
     }
 
     const upstreamHeaders = { ...SAAVN_HEADERS };
-    if (req.headers.range) {
-      upstreamHeaders.Range = req.headers.range;
+    // Cap open-ended or missing Range requests to 1.5MB chunks so serverless proxies
+    // never hit Vercel's 4.5MB response limit or stall mobile MediaPlayer buffers.
+    const MAX_CHUNK_BYTES = 1536 * 1024;
+    const rawRange = String(req.headers.range || '').trim();
+    if (req.method === 'GET') {
+      const m = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
+      if (m) {
+        const start = Number(m[1]);
+        const end = m[2] ? Number(m[2]) : (start + MAX_CHUNK_BYTES - 1);
+        const cappedEnd = Math.min(end, start + MAX_CHUNK_BYTES - 1);
+        upstreamHeaders.Range = `bytes=${start}-${cappedEnd}`;
+      } else if (rawRange) {
+        upstreamHeaders.Range = rawRange;
+      } else {
+        upstreamHeaders.Range = `bytes=0-${MAX_CHUNK_BYTES - 1}`;
+      }
+    } else if (rawRange) {
+      upstreamHeaders.Range = rawRange;
     }
 
     const controller = new AbortController();
