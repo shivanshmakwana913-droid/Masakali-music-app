@@ -406,74 +406,64 @@ export default function FullScreenPlayer({
 
               {/* Outer Vinyl Scale Wrapper (smooth scale on play/pause without resetting rotation) */}
               <div
-                        ? 'scale-100 shadow-[0_28px_70px_-14px_rgba(0,0,0,0.9)]'
-                        : 'scale-[0.96] shadow-[0_16px_42px_-12px_rgba(0,0,0,0.65)]'
-                    }`}
+                className={`relative w-64 h-64 sm:w-80 sm:h-80 rounded-full transition-transform duration-500 ease-out ${
+                  isPlaying
+                    ? 'scale-100 shadow-[0_28px_70px_-10px_rgba(0,0,0,0.95)]'
+                    : 'scale-[0.96] shadow-[0_16px_42px_-12px_rgba(0,0,0,0.7)]'
+                }`}
               >
-                {/* Rotating Vinyl Disc + Concentric Grooves + Centre Label */}
+                {/* Rotating Vinyl Disc + Visible Concentric Grooves + Centre Artwork */}
                 <div
-                  className="w-full h-full rounded-full relative flex items-center justify-center animate-vinyl-spin"
+                  className="w-full h-full rounded-full relative flex items-center justify-center border-2 border-white/25"
                   style={{
+                    animation: 'vinylSpin 8s linear infinite',
                     animationPlayState: isPlaying ? 'running' : 'paused',
-                    backgroundColor: '#0A0A0D',
+                    willChange: 'transform',
+                    backgroundColor: '#141418',
                     backgroundImage: `
-                      radial-gradient(circle at center, rgba(255,255,255,0.06) 0%, transparent 46%),
+                      conic-gradient(from 25deg, transparent 0deg, rgba(255,255,255,0.16) 22deg, transparent 52deg, transparent 180deg, rgba(255,255,255,0.13) 202deg, transparent 234deg),
                       repeating-radial-gradient(
                         circle at center,
-                        rgba(255,255,255,0.035) 0px,
-                        rgba(255,255,255,0.035) 1px,
-                        rgba(0,0,0,0.35) 1px,
-                        rgba(0,0,0,0.35) 3.5px
+                        rgba(255,255,255,0.11) 0px,
+                        rgba(255,255,255,0.11) 1px,
+                        rgba(10,10,14,0.88) 1px,
+                        rgba(10,10,14,0.88) 4px
                       )
                     `,
-                  boxShadow: 'inset 0 0 0 2px rgba(255,255,255,0.1), inset 0 0 28px rgba(0,0,0,0.9)'
-                }}
-              >
-                {/* Subtle Inner Groove Border Ring */}
-                <div
-                  aria-hidden="true"
-                  className="absolute w-[53%] h-[53%] rounded-full border border-white/10 pointer-events-none"
-                />
-
-                {/* Circular Centre Album Artwork Label */}
-                <div className="relative w-[46%] h-[46%] rounded-full overflow-hidden shadow-[0_0_24px_rgba(0,0,0,0.85)] ring-2 ring-black/80 bg-zinc-900">
-                  <img
-                    key={`art-${currentTrack?.id || 'none'}`}
-                    src={coverUrl}
-                    alt={currentTrack.title}
-                    referrerPolicy="no-referrer"
-                    onError={(e) => handleCoverImageError(e, currentTrack?.id)}
-                    className="w-full h-full object-cover rounded-full transition-opacity duration-300"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 rounded-full ring-1 ring-inset ring-white/20 pointer-events-none"
-                  />
-                </div>
-
-                {/* Central Metallic Spindle */}
-                <div
-                  aria-hidden="true"
-                  className="absolute w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center pointer-events-none shadow-md"
-                  style={{
-                    background: 'radial-gradient(circle at 35% 35%, #52525b, #18181b 70%)',
-                    boxShadow: '0 0 0 2px rgba(255,255,255,0.18), inset 0 1px 2px rgba(255,255,255,0.3)'
+                    boxShadow: 'inset 0 0 24px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.12)'
                   }}
                 >
-                  <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-black border border-white/20 shadow-inner" />
+                  {/* Visible Inner Groove Divider Ring */}
+                  <div
+                    aria-hidden="true"
+                    className="absolute w-[55%] h-[55%] rounded-full border border-white/20 pointer-events-none"
+                  />
+
+                  {/* Circular Centre Album Artwork Label */}
+                  <div className="relative w-[48%] h-[48%] rounded-full overflow-hidden shadow-[0_0_24px_rgba(0,0,0,0.9)] ring-2 ring-white/25 bg-zinc-900">
+                    <img
+                      key={`art-${currentTrack?.id || 'none'}`}
+                      src={coverUrl}
+                      alt={currentTrack.title}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => handleCoverImageError(e, currentTrack?.id)}
+                      className="w-full h-full object-cover rounded-full transition-opacity duration-300"
+                    />
+                  </div>
+
+                  {/* Central Metallic Spindle */}
+                  <div
+                    aria-hidden="true"
+                    className="absolute w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center pointer-events-none shadow-md"
+                    style={{
+                      background: 'radial-gradient(circle at 35% 35%, #71717a, #18181b 70%)',
+                      boxShadow: '0 0 0 2px rgba(255,255,255,0.28), inset 0 1px 2px rgba(255,255,255,0.4)'
+                    }}
+                  >
+                    <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-black border border-white/30 shadow-inner" />
+                  </div>
                 </div>
               </div>
-
-              {/* Static Overhead Anisotropic Light Reflection Overlay */}
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 rounded-full pointer-events-none"
-                style={{
-                  background:
-                    'conic-gradient(from 35deg, transparent 0deg, rgba(255,255,255,0.08) 28deg, transparent 62deg, transparent 180deg, rgba(255,255,255,0.06) 208deg, transparent 245deg)'
-                }}
-              />
-            </div>
           </div>
 
             {/* Editorial Typography & Quick Like */}
