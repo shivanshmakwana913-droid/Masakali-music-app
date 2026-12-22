@@ -1,16 +1,32 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  X, Moon, Sun, Check, User, Video, Smartphone, 
-  Heart, RotateCcw, ExternalLink, ShieldCheck, Sparkles, 
+import {
+  X, Moon, Sun, Check, User, Video, Smartphone,
+  Heart, RotateCcw, ExternalLink, ShieldCheck, Sparkles,
   LogOut, Edit3, Save, ChevronRight, Github, AlertTriangle,
-  Share2, BarChart2, Download, Users, Copy, QrCode
+  Share2, BarChart2, Download, Users, Copy, QrCode,
+  Feather, Headphones, Music, Zap, Disc3, Coffee, Crown
 } from 'lucide-react';
 import { UPI_ID } from './SupportDevModal';
 import { useTheme } from '../../context/ThemeContext';
 import { clearOfflineDatabase } from '../../utils/offlineStorage';
 import MasakaliLogo from '../common/MasakaliLogo';
 
-const AVATAR_OPTIONS = ['🕊️', '🎧', '🎵', '⚡', '🌟', '👤', '☕', '💎'];
+const AVATAR_OPTIONS = [
+  { id: 'feather', label: 'Feather', Icon: Feather },
+  { id: 'headphones', label: 'Headphones', Icon: Headphones },
+  { id: 'music', label: 'Music', Icon: Music },
+  { id: 'zap', label: 'Energy', Icon: Zap },
+  { id: 'sparkles', label: 'Sparkles', Icon: Sparkles },
+  { id: 'user', label: 'Listener', Icon: User },
+  { id: 'disc', label: 'Vinyl', Icon: Disc3 },
+  { id: 'heart', label: 'Heart', Icon: Heart }
+];
+
+function renderAvatarIcon(avatarId, className = 'w-5 h-5') {
+  const found = AVATAR_OPTIONS.find((a) => a.id === avatarId);
+  const IconComp = found ? found.Icon : Feather;
+  return <IconComp className={className} />;
+}
 
 export default function SettingsDrawer({
   isOpen,
@@ -43,7 +59,7 @@ export default function SettingsDrawer({
     } catch {}
     return {
       name: 'Local Listener',
-      avatar: '🕊️',
+      avatar: 'feather',
       isLoggedIn: true
     };
   });
@@ -102,18 +118,18 @@ export default function SettingsDrawer({
     if (profile.isLoggedIn) {
       setProfile({
         name: 'Guest Listener',
-        avatar: '👤',
+        avatar: 'user',
         isLoggedIn: false
       });
       if (showToast) showToast('Signed out of local profile');
     } else {
       setProfile({
         name: 'Local Listener',
-        avatar: '🕊️',
+        avatar: 'feather',
         isLoggedIn: true
       });
       setNameInput('Local Listener');
-      setSelectedAvatar('🕊️');
+      setSelectedAvatar('feather');
       if (showToast) showToast('Signed in to local profile');
     }
   };
@@ -161,12 +177,12 @@ export default function SettingsDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm animate-backdrop-fade">
       {/* Tap backdrop to close */}
       <div className="absolute inset-0" onClick={onClose} />
 
       {/* Drawer Body */}
-      <div className={`relative w-full max-w-md h-full flex flex-col z-10 shadow-2xl transition-colors duration-200 ${
+      <div className={`relative w-full max-w-md h-full flex flex-col z-10 shadow-2xl transition-colors duration-200 animate-drawer-right ${
         isDark ? 'bg-[#0A0A0A] text-white border-l border-zinc-800' : 'bg-white text-zinc-950 border-l border-zinc-200'
       }`}>
         
@@ -204,10 +220,10 @@ export default function SettingsDrawer({
           } space-y-3.5`}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className={`w-11 h-11 rounded-2xl flex items-center justify-center text-xl shrink-0 border ${
-                  isDark ? 'bg-black border-zinc-700' : 'bg-white border-zinc-200'
+                <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border ${
+                  isDark ? 'bg-black border-zinc-700 text-white' : 'bg-white border-zinc-200 text-zinc-900'
                 }`}>
-                  {profile.avatar}
+                  {renderAvatarIcon(profile.avatar, 'w-5 h-5')}
                 </div>
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -216,10 +232,11 @@ export default function SettingsDrawer({
                       <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Active Local Profile" />
                     )}
                     {isSupporter && (
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${
                         isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
                       }`}>
-                        Supporter ❤️
+                        <span>Supporter</span>
+                        <Heart className="w-2.5 h-2.5 fill-current" />
                       </span>
                     )}
                   </div>
@@ -279,19 +296,24 @@ export default function SettingsDrawer({
                     Choose Avatar Emblem
                   </label>
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    {AVATAR_OPTIONS.map((av) => (
-                      <button
-                        key={av}
-                        onClick={() => setSelectedAvatar(av)}
-                        className={`w-8 h-8 rounded-lg text-sm flex items-center justify-center border transition-all ${
-                          selectedAvatar === av
-                            ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                            : isDark ? 'bg-black border-zinc-800 hover:border-zinc-700' : 'bg-white border-zinc-200 hover:border-zinc-300'
-                        }`}
-                      >
-                        {av}
-                      </button>
-                    ))}
+                    {AVATAR_OPTIONS.map((av) => {
+                      const AvIcon = av.Icon;
+                      return (
+                        <button
+                          key={av.id}
+                          onClick={() => setSelectedAvatar(av.id)}
+                          title={av.label}
+                          aria-label={av.label}
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center border tap-scale transition-all ${
+                            selectedAvatar === av.id
+                              ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+                              : isDark ? 'bg-black border-zinc-800 text-zinc-300 hover:border-zinc-700' : 'bg-white border-zinc-200 text-zinc-700 hover:border-zinc-300'
+                          }`}
+                        >
+                          <AvIcon className="w-4 h-4" />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -362,7 +384,7 @@ export default function SettingsDrawer({
                     </span>
                   </div>
                   <p className="text-[11px] leading-relaxed opacity-85">
-                    Full-stack developer building <strong>Masakali 🕊️</strong> solo with ₹0 ad revenue—delivering ad-free streaming, 10-Band EQ, 8D Spatial Audio, Live Karaoke, and 30s Ringtone Cutting in an ultra-light &lt;1MB app.
+                    Full-stack developer building <strong>Masakali</strong> solo with ₹0 ad revenue—delivering ad-free streaming, Audio Studio, Live Karaoke, and 30s Ringtone Cutting in an ultra-light &lt;1MB app.
                   </p>
                 </div>
 
@@ -453,10 +475,10 @@ export default function SettingsDrawer({
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm border ${
-                    isDark ? 'bg-black border-zinc-700' : 'bg-white border-zinc-200'
+                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center border ${
+                    isDark ? 'bg-black border-zinc-700 text-white' : 'bg-white border-zinc-200 text-zinc-900'
                   }`}>
-                    🕊️
+                    <Feather className="w-4 h-4" />
                   </div>
                   <div>
                     <div className="text-xs font-bold tracking-tight flex items-center gap-1.5">
@@ -468,7 +490,7 @@ export default function SettingsDrawer({
                       </span>
                     </div>
                     <p className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                      Ultra-light &lt;1MB ad-free audio studio with 10-Band EQ
+                      Ultra-light &lt;1MB ad-free music player &amp; Audio Studio
                     </p>
                   </div>
                 </div>
@@ -660,7 +682,7 @@ export default function SettingsDrawer({
             }`}>
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="text-xs sm:text-sm font-bold tracking-tight">Keep Masakali Flying Free 🕊️</h4>
+                  <h4 className="text-xs sm:text-sm font-bold tracking-tight">Keep Masakali Flying Free</h4>
                   <p className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                     Built solo in India with ₹0 ad revenue
                   </p>
@@ -678,22 +700,26 @@ export default function SettingsDrawer({
 
               <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  { v: '20', l: '☕ ₹20' },
-                  { v: '50', l: '⚡ ₹50' },
-                  { v: '100', l: '👑 ₹100' }
-                ].map((amt) => (
-                  <button
-                    key={amt.v}
-                    onClick={() => setQuickSupportAmount(amt.v)}
-                    className={`py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                      quickSupportAmount === amt.v
-                        ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-                        : isDark ? 'bg-black/40 border-zinc-800 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-700'
-                    }`}
-                  >
-                    {amt.l}
-                  </button>
-                ))}
+                  { v: '20', l: '₹20', Icon: Coffee },
+                  { v: '50', l: '₹50', Icon: Zap },
+                  { v: '100', l: '₹100', Icon: Crown }
+                ].map((amt) => {
+                  const AmtIcon = amt.Icon;
+                  return (
+                    <button
+                      key={amt.v}
+                      onClick={() => setQuickSupportAmount(amt.v)}
+                      className={`py-1.5 rounded-xl text-xs font-bold border tap-scale transition-all inline-flex items-center justify-center gap-1.5 ${
+                        quickSupportAmount === amt.v
+                          ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
+                          : isDark ? 'bg-black/40 border-zinc-800 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-700'
+                      }`}
+                    >
+                      <AmtIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{amt.l}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="flex items-center gap-2">
@@ -787,7 +813,7 @@ export default function SettingsDrawer({
 
           {/* Version Info & Disclaimer */}
           <div className={`text-center pt-2 pb-4 ${isDark ? 'text-zinc-600' : 'text-zinc-400'} text-[11px] space-y-1.5`}>
-            <div>Masakali 🕊️ v1.0 • Engineered by Shivansh Makwana</div>
+            <div>Masakali v1.0 • Engineered by Shivansh Makwana</div>
             <p className="text-[10px] leading-relaxed max-w-xs mx-auto text-zinc-500">
               Masakali is an educational open-source audio player interface. All media belongs to respective owners.
             </p>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Heart, Copy, Check, ShieldCheck, Smartphone, Award } from 'lucide-react';
+import { X, Heart, Copy, Check, ShieldCheck, Smartphone, Award, Coffee, Zap, Crown } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import MasakaliLogo from '../common/MasakaliLogo';
 
@@ -15,14 +15,14 @@ export function maybeTriggerSupportToast(showToast) {
     const lastAt = Number(localStorage.getItem(SUPPORT_TOAST_AT_KEY) || 0);
     if (lastAt > 0 && Date.now() - lastAt < SEVEN_DAYS_MS) return;
     localStorage.setItem(SUPPORT_TOAST_AT_KEY, String(Date.now()));
-    showToast('Enjoying ad-free music? Support solo dev Shivansh ❤️');
+    showToast('Enjoying ad-free music? Support solo dev Shivansh');
   } catch (_) {}
 }
 
 const PRESET_AMOUNTS = [
-  { value: '20', label: '☕ ₹20', sub: 'Chai' },
-  { value: '50', label: '⚡ ₹50', sub: 'Server Boost' },
-  { value: '100', label: '👑 ₹100', sub: 'Patron' }
+  { value: '20', label: '₹20', sub: 'Chai', Icon: Coffee },
+  { value: '50', label: '₹50', sub: 'Server Boost', Icon: Zap },
+  { value: '100', label: '₹100', sub: 'Patron', Icon: Crown }
 ];
 
 export default function SupportDevModal({ isOpen, onClose, showToast }) {
@@ -73,16 +73,16 @@ export default function SupportDevModal({ isOpen, onClose, showToast }) {
       window.dispatchEvent(new Event('masakali-supporter-updated'));
     } catch (_) {}
     if (showToast) {
-      showToast(next ? 'Thank you! Supporter Badge unlocked ❤️' : 'Supporter Badge hidden');
+      showToast(next ? 'Thank you! Supporter Badge unlocked' : 'Supporter Badge hidden');
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-backdrop-fade">
       <div className="absolute inset-0" onClick={onClose} />
 
       <div
-        className={`relative w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain border rounded-3xl shadow-2xl p-5 sm:p-6 z-10 space-y-4 transition-colors duration-200 ${
+        className={`relative w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain border rounded-3xl shadow-2xl p-5 sm:p-6 z-10 space-y-4 transition-colors duration-200 animate-modal-pop ${
           isDark ? 'bg-[#0E0E10] border-zinc-800 text-white' : 'bg-white border-zinc-200 text-zinc-950'
         }`}
       >
@@ -92,7 +92,7 @@ export default function SupportDevModal({ isOpen, onClose, showToast }) {
             <MasakaliLogo className="w-10 h-10 rounded-2xl object-contain bg-black border border-zinc-800 shrink-0" />
             <div>
               <h3 className="text-base sm:text-lg font-bold tracking-tight">
-                Keep Masakali Flying Free 🕊️
+                Keep Masakali Flying Free
               </h3>
               <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                 Solo-built in India • ₹0 Ad Revenue
@@ -127,6 +127,7 @@ export default function SupportDevModal({ isOpen, onClose, showToast }) {
           <div className="grid grid-cols-3 gap-2">
             {PRESET_AMOUNTS.map((item) => {
               const active = !customAmount && selectedAmount === item.value;
+              const ItemIcon = item.Icon;
               return (
                 <button
                   key={item.value}
@@ -134,7 +135,7 @@ export default function SupportDevModal({ isOpen, onClose, showToast }) {
                     setSelectedAmount(item.value);
                     setCustomAmount('');
                   }}
-                  className={`py-2 px-2 rounded-xl border text-center transition-all ${
+                  className={`py-2 px-2 rounded-xl border text-center tap-scale transition-all ${
                     active
                       ? isDark
                         ? 'bg-white text-black border-white shadow-sm'
@@ -144,7 +145,10 @@ export default function SupportDevModal({ isOpen, onClose, showToast }) {
                         : 'bg-zinc-100 border-zinc-200 text-zinc-700 hover:bg-zinc-200'
                   }`}
                 >
-                  <div className="text-xs font-bold">{item.label}</div>
+                  <div className="text-xs font-bold inline-flex items-center justify-center gap-1">
+                    <ItemIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{item.label}</span>
+                  </div>
                   <div className={`text-[10px] ${active ? 'opacity-80' : 'opacity-60'}`}>{item.sub}</div>
                 </button>
               );
@@ -240,7 +244,7 @@ export default function SupportDevModal({ isOpen, onClose, showToast }) {
             }`}
           >
             {isSupporter ? <Award className="w-4 h-4 text-emerald-400" /> : <Heart className="w-4 h-4" />}
-            <span>{isSupporter ? 'Supporter Badge Active ❤️ (Tap to toggle)' : 'I Supported ❤️ — Unlock Supporter Badge'}</span>
+            <span>{isSupporter ? 'Supporter Badge Active (Tap to toggle)' : 'I Supported — Unlock Supporter Badge'}</span>
           </button>
         </div>
 

@@ -615,7 +615,7 @@ export default function FullScreenPlayer({
               >
                 <div className="flex items-center gap-2.5">
                   <Scissors className="w-4 h-4" />
-                  <span>✂️ Cut 30s Ringtone</span>
+                  <span>Cut 30s Ringtone</span>
                 </div>
                 <span className={`text-[10px] font-mono px-2.5 py-0.5 rounded-full font-bold ${
                   isDark ? 'bg-black text-white' : 'bg-white text-black'

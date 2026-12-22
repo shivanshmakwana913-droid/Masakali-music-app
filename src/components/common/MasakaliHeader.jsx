@@ -28,7 +28,7 @@ export default function MasakaliHeader({
         {onOpenSearch && (
           <button
             onClick={onOpenSearch}
-            className={`w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-95 ${isDark
+            className={`w-10 h-10 rounded-full flex items-center justify-center tap-scale transition-all ${isDark
                 ? 'bg-zinc-900/80 hover:bg-zinc-800 text-zinc-200 hover:text-white'
                 : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700 hover:text-zinc-950'
               }`}
@@ -42,7 +42,7 @@ export default function MasakaliHeader({
         {onOpenSettings && (
           <button
             onClick={onOpenSettings}
-            className={`w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-95 ${isDark
+            className={`w-10 h-10 rounded-full flex items-center justify-center tap-scale transition-all ${isDark
                 ? 'bg-zinc-900/80 hover:bg-zinc-800 text-zinc-200 hover:text-white'
                 : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700 hover:text-zinc-950'
               }`}

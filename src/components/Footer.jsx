@@ -16,7 +16,7 @@ export default function Footer({ onNavigate }) {
             >
               <MasakaliLogo className="w-8 h-8 rounded-lg object-cover" />
               <span className="font-extrabold text-lg text-white">
-                Masakali 🕊️
+                Masakali
               </span>
             </div>
 
@@ -93,7 +93,7 @@ export default function Footer({ onNavigate }) {
         {/* Bottom Bar */}
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-400">
           <div>
-            © {new Date().getFullYear()} Masakali 🕊️ • Free Your Music. Fly Without Ads.
+            © {new Date().getFullYear()} Masakali • Free Your Music. Fly Without Ads.
           </div>
           <div className="flex items-center gap-6">
             <a href="#" className="hover:text-zinc-400 transition-colors">Privacy Policy</a>

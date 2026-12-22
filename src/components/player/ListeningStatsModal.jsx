@@ -33,12 +33,12 @@ export default function ListeningStatsModal({
   if (!isOpen) return null;
 
   const handleShareStats = async () => {
-    const summaryText = `🕊️ My Masakali Stats:\n⏱️ Listening Time: ${stats.formattedTime}\n🎶 Songs Played: ${stats.totalPlays}\n🔥 Streak: ${stats.streakDays} days\n🎛️ Favorite Vibe: ${stats.favoriteVibe}\n${stats.topArtists[0] ? `🎤 Top Artist: ${stats.topArtists[0].name}` : ''}\n${stats.topSongs[0] ? `⭐ Top Song: ${stats.topSongs[0].title}` : ''}\n\nFree Your Music on Masakali 🕊️: ${window.location.origin || window.location.href}`;
+    const summaryText = `My Masakali Stats:\nListening Time: ${stats.formattedTime}\nSongs Played: ${stats.totalPlays}\nStreak: ${stats.streakDays} days\nFavorite Vibe: ${stats.favoriteVibe}\n${stats.topArtists[0] ? `Top Artist: ${stats.topArtists[0].name}` : ''}\n${stats.topSongs[0] ? `Top Song: ${stats.topSongs[0].title}` : ''}\n\nFree Your Music on Masakali: ${window.location.origin || window.location.href}`;
 
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'My Masakali Stats 🕊️',
+          title: 'My Masakali Stats',
           text: summaryText,
           url: window.location.href
         });

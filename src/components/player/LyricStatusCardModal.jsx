@@ -311,7 +311,7 @@ export default function LyricStatusCardModal({
             await navigator.share({
               files: [file],
               title: `${track.title} - ${track.artist}`,
-              text: `Check out these lyrics from "${track.title}" • Made with Masakali 🕊️`
+              text: `Check out these lyrics from "${track.title}" • Made with Masakali`
             });
             showToast('Story shared!');
             onClose();

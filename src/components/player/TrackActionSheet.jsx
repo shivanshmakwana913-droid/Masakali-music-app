@@ -94,7 +94,7 @@ export default function TrackActionSheet({
   const handleShare = async () => {
     const shareData = {
       title: track.title,
-      text: `Listen to "${track.title}" by ${track.artist} on Masakali 🕊️!`,
+      text: `Listen to "${track.title}" by ${track.artist} on Masakali!`,
       url: window.location.href
     };
 
@@ -110,7 +110,7 @@ export default function TrackActionSheet({
     }
 
     try {
-      await navigator.clipboard.writeText(`${track.title} - ${track.artist} (Playing on Masakali 🕊️: ${window.location.href})`);
+      await navigator.clipboard.writeText(`${track.title} - ${track.artist} (Playing on Masakali: ${window.location.href})`);
       engine.showToast('Song link copied to clipboard!');
       onClose();
     } catch {

@@ -16,7 +16,7 @@ export default function MobileTabBar({
     <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 backdrop-blur-2xl border-t px-4 pb-1 flex items-center justify-around transition-colors duration-700 bg-[var(--bg-surface)]/92 border-[var(--border-subtle)] text-[var(--text-primary)]">
       <button
         onClick={() => setCurrentTab('home')}
-        className={`flex flex-col items-center gap-0.5 text-[11px] font-semibold transition-colors px-3 py-1 ${currentTab === 'home'
+        className={`flex flex-col items-center gap-0.5 text-[11px] font-semibold tap-scale transition-colors px-3 py-1 ${currentTab === 'home'
           ? isDark ? 'text-white font-bold' : 'text-zinc-950 font-bold'
           : isDark ? 'text-zinc-500 hover:text-zinc-300' : 'text-zinc-400 hover:text-zinc-700'
           }`}
@@ -29,7 +29,7 @@ export default function MobileTabBar({
 
       <button
         onClick={() => setCurrentTab('search')}
-        className={`flex flex-col items-center gap-0.5 text-[11px] font-semibold transition-colors px-3 py-1 ${currentTab === 'search'
+        className={`flex flex-col items-center gap-0.5 text-[11px] font-semibold tap-scale transition-colors px-3 py-1 ${currentTab === 'search'
           ? isDark ? 'text-white font-bold' : 'text-zinc-950 font-bold'
           : isDark ? 'text-zinc-500 hover:text-zinc-300' : 'text-zinc-400 hover:text-zinc-700'
           }`}
@@ -42,7 +42,7 @@ export default function MobileTabBar({
 
       <button
         onClick={() => setCurrentTab('library')}
-        className={`flex flex-col items-center gap-0.5 text-[11px] font-semibold transition-colors relative px-3 py-1 ${currentTab === 'library'
+        className={`flex flex-col items-center gap-0.5 text-[11px] font-semibold tap-scale transition-colors relative px-3 py-1 ${currentTab === 'library'
           ? isDark ? 'text-white font-bold' : 'text-zinc-950 font-bold'
           : isDark ? 'text-zinc-500 hover:text-zinc-300' : 'text-zinc-400 hover:text-zinc-700'
           }`}

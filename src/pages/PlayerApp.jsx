@@ -4,7 +4,7 @@ import {
   Disc3, Radio, Waves, Music, X, ListPlus, Download, Check,
   RefreshCw, Info, Maximize2, MoreVertical, Plus, FolderPlus,
   Clock, Flame, Headphones, Compass, Library as LibraryIcon,
-  FolderOpen, Share2, BarChart2, Trash2, Zap, Moon
+  FolderOpen, Share2, BarChart2, Trash2, Zap, Moon, Sunrise, Sunset, Quote
 } from 'lucide-react';
 import { useAudioEngine } from '../hooks/useAudioEngine';
 import { useRecommendationFeed } from '../hooks/useRecommendationFeed';
@@ -238,7 +238,7 @@ export default function PlayerApp() {
     if (canInstall) {
       const res = await promptInstall();
       if (res && res.outcome === 'accepted') {
-        engine.showToast('🕊️ Masakali installed successfully!');
+        engine.showToast('Masakali installed successfully!');
         return;
       }
     }
@@ -426,7 +426,7 @@ export default function PlayerApp() {
           engine.setQueue(res.tracks.slice(1, 15));
         }
         setSearchResults(res.tracks);
-        engine.showToast(`✨ Playing "${prompt}" (${res.tracks.length} songs)`);
+        engine.showToast(`Playing "${prompt}" (${res.tracks.length} songs)`);
       } else {
         engine.showToast('No tracks found for that mood. Try another phrase.');
       }
@@ -790,15 +790,15 @@ export default function PlayerApp() {
   // Native Share App Handler
   const handleShareApp = async () => {
     const shareData = {
-      title: 'Masakali 🕊️',
-      text: '🕊️ Free Your Music. Fly Without Ads. Listen to music & edit audio live with Masakali — Audio Studio, Live Karaoke & Synced Lyrics! Zero ads, <1MB app:',
+      title: 'Masakali',
+      text: 'Free Your Music. Fly Without Ads. Listen to music & edit audio live with Masakali — Audio Studio, Live Karaoke & Synced Lyrics! Zero ads, <1MB app:',
       url: window.location.origin || window.location.href
     };
 
     if (navigator.share) {
       try {
         await navigator.share(shareData);
-        engine.showToast('Thanks for sharing Masakali 🕊️!');
+        engine.showToast('Thanks for sharing Masakali!');
         return;
       } catch (err) {
         if (err.name === 'AbortError') return;
@@ -815,10 +815,10 @@ export default function PlayerApp() {
 
   // Tactile Mood Chips configuration
   const MOOD_CHIPS = [
-    { id: 'trending', label: '🔥 Trending', query: null },
-    { id: 'acoustic', label: '🌙 Acoustic Chill', query: 'acoustic unplugged chill hindi' },
-    { id: 'romantic', label: '❤️ Romantic', query: 'romantic bollywood hits' },
-    { id: 'party', label: '⚡ Party Hits', query: 'bollywood party dance hits' }
+    { id: 'trending', label: 'Trending', icon: Flame, query: null },
+    { id: 'acoustic', label: 'Acoustic Chill', icon: Moon, query: 'acoustic unplugged chill hindi' },
+    { id: 'romantic', label: 'Romantic', icon: Heart, query: 'romantic bollywood hits' },
+    { id: 'party', label: 'Party Hits', icon: Zap, query: 'bollywood party dance hits' }
   ];
 
   const handleMoodChipClick = async (chip) => {
@@ -1411,21 +1411,23 @@ export default function PlayerApp() {
                 <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
                   {MOOD_CHIPS.map((chip) => {
                     const isSelected = activeMood === chip.id;
+                    const ChipIcon = chip.icon;
                     return (
                       <button
                         key={chip.id}
                         onClick={() => handleMoodChipClick(chip)}
-                        className={`shrink-0 px-4 py-2 rounded-xl text-xs font-bold transition-all active:scale-95 border ${
+                        className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold tap-scale transition-all border inline-flex items-center gap-1.5 ${
                           isSelected
                             ? isDark
-                              ? 'bg-white text-black border-white shadow-md'
-                              : 'bg-black text-white border-black shadow-md'
+                              ? 'bg-white text-black border-white shadow-sm'
+                              : 'bg-black text-white border-black shadow-sm'
                             : isDark
-                              ? 'bg-[#1A1A22] text-zinc-200 border-white/10 hover:bg-[#24242F] hover:text-white'
+                              ? 'bg-[var(--bg-card)] text-zinc-200 border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] hover:text-white'
                               : 'bg-zinc-100 text-zinc-700 border-zinc-200 hover:bg-zinc-200 hover:text-black'
                         }`}
                       >
-                        {chip.label}
+                        {ChipIcon && <ChipIcon className="w-3.5 h-3.5 shrink-0" />}
+                        <span>{chip.label}</span>
                       </button>
                     );
                   })}
@@ -1735,11 +1737,12 @@ export default function PlayerApp() {
                   const hr = new Date().getHours();
                   const isMorning = hr >= 5 && hr < 12;
                   const isEvening = hr >= 17 && hr <= 23;
+                  const CommuteIcon = isMorning ? Sunrise : isEvening ? Sunset : Headphones;
                   const commuteTitle = isMorning
-                    ? '🌅 Morning Commute Boost'
+                    ? 'Morning Commute Boost'
                     : isEvening
-                    ? '🌆 Evening Drive & Unwind'
-                    : '🚆 Travel & Focus Mix';
+                    ? 'Evening Drive & Unwind'
+                    : 'Travel & Focus Mix';
                   const commutePool = deduplicateTracks([
                     ...personalizedFeed.vibeRow,
                     ...listeningHistory.slice(0, 8),
@@ -1749,8 +1752,9 @@ export default function PlayerApp() {
                   return (
                     <section className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <h3 className={`text-base sm:text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-zinc-950'}`}>
-                          {commuteTitle}
+                        <h3 className={`text-base sm:text-lg font-bold tracking-tight flex items-center gap-2 ${isDark ? 'text-white' : 'text-zinc-950'}`}>
+                          <CommuteIcon className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                          <span>{commuteTitle}</span>
                         </h3>
                       </div>
                       <div className="flex items-center gap-3 overflow-x-auto pb-1 scrollbar-none snap-x">
@@ -1881,7 +1885,7 @@ export default function PlayerApp() {
                     <h3 className={`text-base sm:text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-zinc-950'}`}>
                       {activeMood === 'trending'
                         ? 'Fresh Picks Based on Your Vibe'
-                        : `${MOOD_CHIPS.find((c) => c.id === activeMood)?.label.replace(/^[^\w]+/, '').trim()} • Up Next`}
+                        : `${MOOD_CHIPS.find((c) => c.id === activeMood)?.label || 'Vibe'} • Up Next`}
                     </h3>
                   </div>
 
@@ -2101,9 +2105,12 @@ export default function PlayerApp() {
                   <div className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 animate-in fade-in ${
                     isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-100' : 'bg-zinc-100 border-zinc-300 text-zinc-900'
                   }`}>
-                    <span className="truncate">
-                      🎯 Matched from lyrics: <strong>{lyricMatchInfo.title}</strong>
-                      {lyricMatchInfo.artist ? ` • ${lyricMatchInfo.artist}` : ''}
+                    <span className="truncate inline-flex items-center gap-1.5">
+                      <Quote className="w-3.5 h-3.5 text-[#1DB954] shrink-0" />
+                      <span>
+                        Matched from lyrics: <strong>{lyricMatchInfo.title}</strong>
+                        {lyricMatchInfo.artist ? ` • ${lyricMatchInfo.artist}` : ''}
+                      </span>
                     </span>
                     <button
                       onClick={() => setLyricMatchInfo(null)}

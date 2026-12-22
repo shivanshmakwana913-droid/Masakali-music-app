@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, ArrowRight, Music2 } from 'lucide-react';
+import { ArrowRight, Feather } from 'lucide-react';
 import MasakaliLogo from './common/MasakaliLogo';
 
 export default function Navbar({ onNavigate }) {
@@ -18,7 +18,7 @@ export default function Navbar({ onNavigate }) {
             <div className="flex items-center gap-2">
               <span className="font-extrabold text-xl tracking-tight text-white group-hover:text-cyan-200 transition-colors flex items-center gap-1.5">
                 <span>Masakali</span>
-                <span className="text-base">🕊️</span>
+                <Feather className="w-4 h-4 text-cyan-400" />
               </span>
               <span className="text-[10px] font-semibold tracking-wider uppercase px-1.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
                 &lt;1MB
@@ -46,7 +46,7 @@ export default function Navbar({ onNavigate }) {
           >
             <span className="absolute inset-0 bg-gradient-to-r from-cyan-500 via-violet-500 to-cyan-500 rounded-full animate-pulse-slow"></span>
             <span className="relative flex items-center gap-2 px-4 sm:px-5 py-2 rounded-full bg-[#050507] hover:bg-[#0B0B10] transition-colors text-xs sm:text-sm font-semibold text-white">
-              <span>Open Masakali 🕊️</span>
+              <span>Open Masakali</span>
               <ArrowRight className="w-3.5 h-3.5 text-cyan-400 group-hover:translate-x-0.5 transition-transform" />
             </span>
           </button>

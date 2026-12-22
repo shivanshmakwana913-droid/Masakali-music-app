@@ -68,7 +68,7 @@ export default function LandingPage({ onNavigate }) {
                     </div>
                   </div>
                   <div>
-                    <h4 className="text-lg font-bold text-white">Experience Masakali 🕊️ Now</h4>
+                    <h4 className="text-lg font-bold text-white">Experience Masakali Now</h4>
                     <p className="text-xs text-zinc-400 mt-1">Ready to stream with zero setup or sign-in.</p>
                   </div>
                   <button

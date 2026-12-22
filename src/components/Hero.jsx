@@ -17,7 +17,7 @@ export default function Hero({ onLaunch }) {
             {/* Pill Badge */}
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-pitch-glass border border-white/10 text-xs font-medium text-zinc-300 shadow-inner">
               <span className="flex h-2 w-2 rounded-full bg-cyan-400 animate-pulse"></span>
-              <span className="text-cyan-400 font-semibold">Masakali 🕊️ v1.0</span>
+              <span className="text-cyan-400 font-semibold">Masakali v1.0</span>
               <span className="text-zinc-600">•</span>
               <span>Free Your Music. Fly Without Ads.</span>
             </div>
@@ -42,7 +42,7 @@ export default function Hero({ onLaunch }) {
                 className="w-full sm:w-auto px-8 py-3.5 rounded-full bg-gradient-to-r from-cyan-400 via-cyan-300 to-violet-400 text-black font-bold text-sm hover:opacity-95 transition-all shadow-[0_0_25px_rgba(6,182,212,0.4)] flex items-center justify-center gap-2 group hover:scale-[1.02] active:scale-[0.98]"
               >
                 <Play className="w-4 h-4 fill-black" />
-                <span>Launch Masakali 🕊️</span>
+                <span>Launch Masakali</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </button>
 
