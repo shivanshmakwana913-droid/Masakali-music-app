@@ -436,31 +436,21 @@ export default function FullScreenPlayer({
                   {/* Visible Inner Groove Divider Ring */}
                   <div
                     aria-hidden="true"
-                    className="absolute w-[55%] h-[55%] rounded-full border border-white/20 pointer-events-none"
+                    className="absolute w-[38%] h-[38%] rounded-full border border-white/15 pointer-events-none"
                   />
 
-                  {/* Circular Centre Album Artwork Label */}
-                  <div className="relative w-[48%] h-[48%] rounded-full overflow-hidden shadow-[0_0_24px_rgba(0,0,0,0.9)] ring-2 ring-white/25 bg-zinc-900">
-                    <img
-                      key={`art-${currentTrack?.id || 'none'}`}
-                      src={coverUrl}
-                      alt={currentTrack.title}
-                      referrerPolicy="no-referrer"
-                      onError={(e) => handleCoverImageError(e, currentTrack?.id)}
-                      className="w-full h-full object-cover rounded-full transition-opacity duration-300"
-                    />
-                  </div>
-
-                  {/* Central Metallic Spindle */}
+                  {/* Small Neutral Circular Centre Label (No Album Artwork) */}
                   <div
                     aria-hidden="true"
-                    className="absolute w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center pointer-events-none shadow-md"
+                    className="relative w-[30%] h-[30%] rounded-full flex items-center justify-center shadow-[0_0_20px_rgba(0,0,0,0.9)] ring-1 ring-white/20"
                     style={{
-                      background: 'radial-gradient(circle at 35% 35%, #71717a, #18181b 70%)',
-                      boxShadow: '0 0 0 2px rgba(255,255,255,0.28), inset 0 1px 2px rgba(255,255,255,0.4)'
+                      background: 'radial-gradient(circle at 35% 30%, #2e2e36 0%, #1c1c22 65%, #141418 100%)'
                     }}
                   >
-                    <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-black border border-white/30 shadow-inner" />
+                    <div className="w-[76%] h-[76%] rounded-full border border-white/10 flex items-center justify-center">
+                      {/* Tiny Central Spindle Hole */}
+                      <div className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-black border border-white/30 shadow-inner" />
+                    </div>
                   </div>
                 </div>
               </div>
