@@ -389,7 +389,7 @@ export default function FullScreenPlayer({
       </header>
 
       {/* 2. Middle Content Area */}
-      <main className={`flex-1 flex flex-col items-center ${activeTab === 'studio' ? 'justify-start sm:justify-center' : 'justify-center'} px-6 py-2 overflow-y-auto overscroll-contain min-h-0`}>
+      <main className="flex-1 min-h-0 w-full flex flex-col items-center justify-center overflow-hidden px-4 sm:px-6 py-2">
 
         {/* TAB 1: Hero Player View */}
         {activeTab === 'cover' && (
@@ -635,23 +635,23 @@ export default function FullScreenPlayer({
 {/* TAB 4: Up Next Queue */ }
 {
   activeTab === 'queue' && (
-    <div className="w-full max-w-xl h-full flex flex-col py-2">
-      <div className={`flex items-center justify-between pb-3 px-1 border-b ${isDark ? 'border-white/10' : 'border-black/10'
+    <div className="w-full max-w-md mx-auto flex-1 min-h-0 flex flex-col px-4 py-2">
+      <div className={`flex items-center justify-between pb-3 px-1 border-b shrink-0 ${isDark ? 'border-white/10 text-white' : 'border-black/10 text-zinc-950'
         }`}>
         <div className="flex items-center gap-2 flex-wrap">
-          <ListMusic className="w-4 h-4 opacity-75" />
+          <ListMusic className="w-4 h-4 opacity-80" />
           <span className="text-sm font-bold">Up Next ({queue.length})</span>
           {engine.autoPlayRadio && (
             <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${isDark ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
               }`}>
-              ∞ Infinite Radio Active
+              Auto-Mix
             </span>
           )}
         </div>
         {queue.length > 0 && clearQueue && (
           <button
             onClick={clearQueue}
-            className={`text-xs font-semibold flex items-center gap-1 px-2.5 py-1 rounded-full ${isDark ? 'bg-white/10 text-white/80 hover:bg-white/20' : 'bg-black/5 text-zinc-700 hover:bg-black/10'
+            className={`text-xs font-semibold flex items-center gap-1 px-2.5 py-1 rounded-full tap-scale ${isDark ? 'bg-white/10 text-white hover:bg-white/20' : 'bg-black/5 text-zinc-700 hover:bg-black/10'
               }`}
           >
             <Trash2 className="w-3 h-3" />
@@ -660,44 +660,58 @@ export default function FullScreenPlayer({
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto py-3 space-y-2 scrollbar-none">
+      <div className="flex-1 min-h-0 overflow-y-auto space-y-2 py-3 pr-1 scrollbar-none">
         {queue.length === 0 ? (
-          <div className={`py-16 text-center text-sm ${isDark ? 'text-white/50' : 'text-zinc-500'}`}>
-            Queue is empty. Auto-Mix will keep playing similar vibes next.
+          <div className={`py-16 text-center text-sm ${isDark ? 'text-white/60' : 'text-zinc-500'}`}>
+            Your queue is empty
           </div>
         ) : (
-          queue.map((qTrack, idx) => (
-            <div
-              key={`${qTrack.id}-${idx}`}
-              onClick={() => playTrack && playTrack(qTrack)}
-              className={`flex items-center gap-3 p-2.5 rounded-2xl cursor-pointer transition-colors ${isDark ? 'hover:bg-white/10 bg-white/5' : 'hover:bg-black/10 bg-black/5'
-                }`}
-            >
-              <img
-                src={getHighResThumbnail(qTrack.cover, qTrack.id)}
-                alt={qTrack.title}
-                referrerPolicy="no-referrer"
-                onError={(e) => handleCoverImageError(e, qTrack?.id)}
-                className="w-11 h-11 rounded-xl object-cover shrink-0"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold truncate">{qTrack.title}</p>
-                <p className={`text-xs truncate ${isDark ? 'text-white/60' : 'text-zinc-500'}`}>{qTrack.artist}</p>
+          queue.map((qTrack, idx) => {
+            const isQueueCurrent = currentTrack?.id === qTrack.id;
+            return (
+              <div
+                key={`${qTrack.id}-${idx}`}
+                onClick={() => playTrack && playTrack(qTrack)}
+                className={`flex items-center gap-3 p-2.5 rounded-2xl cursor-pointer tap-scale transition-colors ${isQueueCurrent
+                    ? isDark ? 'bg-white/15 ring-1 ring-white/20' : 'bg-black/10 ring-1 ring-black/15'
+                    : isDark ? 'hover:bg-white/10 bg-white/5' : 'hover:bg-black/10 bg-black/5'
+                  }`}
+              >
+                <div className="relative w-11 h-11 rounded-xl overflow-hidden shrink-0">
+                  <img
+                    src={getHighResThumbnail(qTrack.cover, qTrack.id)}
+                    alt={qTrack.title}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => handleCoverImageError(e, qTrack?.id)}
+                    className="w-full h-full object-cover"
+                  />
+                  {isQueueCurrent && isPlaying && (
+                    <div className="absolute inset-0 bg-black/45 flex items-end justify-center gap-[2px] pb-1.5 pointer-events-none">
+                      <span className="w-[2.5px] h-2.5 bg-[#1DB954] rounded-full animate-eq-1" />
+                      <span className="w-[2.5px] h-3.5 bg-[#1DB954] rounded-full animate-eq-2" />
+                      <span className="w-[2.5px] h-2 bg-[#1DB954] rounded-full animate-eq-3" />
+                    </div>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className={`text-sm font-bold truncate ${isQueueCurrent ? 'text-[#1DB954]' : ''}`}>{qTrack.title}</p>
+                  <p className={`text-xs truncate ${isDark ? 'text-white/60' : 'text-zinc-500'}`}>{qTrack.artist}</p>
+                </div>
+                {removeFromQueue && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeFromQueue(idx);
+                    }}
+                    className={`p-2 rounded-full tap-scale ${isDark ? 'text-white/55 hover:text-white' : 'text-zinc-400 hover:text-black'}`}
+                    title="Remove from queue"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </div>
-              {removeFromQueue && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    removeFromQueue(idx);
-                  }}
-                  className={`p-2 rounded-full ${isDark ? 'text-white/50 hover:text-white' : 'text-zinc-400 hover:text-black'}`}
-                  title="Remove from queue"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>
