@@ -135,7 +135,7 @@ export default function MiniPlayer({
     <>
       <footer
         {...capsuleSwipeHandlers}
-        className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[62px] md:h-[68px] backdrop-blur-2xl rounded-2xl border px-3 sm:px-4 items-center justify-between select-none overflow-hidden transition-all duration-500 bg-[var(--bg-surface)]/88 border-white/12 text-[var(--text-primary)] shadow-[0_14px_40px_-8px_rgba(0,0,0,0.85)]`}
+        className={`${isHiddenOnMobile ? 'hidden md:flex' : 'flex'} fixed bottom-[68px] md:bottom-3 left-2.5 right-2.5 md:left-4 md:right-4 z-50 h-[62px] md:h-[68px] max-w-full box-border backdrop-blur-2xl rounded-2xl border px-2.5 sm:px-4 items-center justify-between gap-2 select-none overflow-hidden transition-all duration-500 bg-[var(--bg-surface)]/88 border-white/12 text-[var(--text-primary)] shadow-[0_14px_40px_-8px_rgba(0,0,0,0.85)]`}
       >
         {/* Subtle Dynamic Artwork Ambient Tint */}
         {!isDefaultLogo && (

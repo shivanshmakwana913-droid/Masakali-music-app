@@ -503,12 +503,18 @@ export default function FullScreenPlayer({
         )}
       </div>
 
-      <div className="max-h-[40vh] overflow-y-auto overscroll-contain py-6 space-y-6 text-center scroll-smooth px-2 scrollbar-none">
+      <div
+        className="max-h-[40vh] overflow-y-auto overscroll-contain py-10 space-y-6 text-center scroll-smooth px-3 scrollbar-none"
+        style={{
+          maskImage: 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)',
+          WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)'
+        }}
+      >
         {lyricsList.length === 0 ? (
           lyricsStatus === 'empty' ? (
             <div className="py-10 max-w-sm mx-auto">
               <p className={`text-sm font-semibold ${isDark ? 'text-white/60' : 'text-zinc-500'}`}>
-                Lyrics not available for this track
+                Synced lyrics not available for this track
               </p>
             </div>
           ) : (
@@ -526,17 +532,17 @@ export default function FullScreenPlayer({
           lyricsList.map((line, idx) => {
             const isActive = idx === activeLyricIndex;
             return (
-              <div key={idx} className="relative group">
+              <div key={`lyr-${idx}-${line.time}`} className="relative group">
                 <p
                   ref={isActive ? activeLyricRef : null}
                   onClick={() => seek(line.time)}
                   className={`cursor-pointer transition-all duration-300 leading-relaxed ${isActive
                       ? isDark
-                        ? 'text-2xl sm:text-3xl font-black text-white scale-105 drop-shadow-md'
-                        : 'text-2xl sm:text-3xl font-black text-black scale-105'
+                        ? 'text-2xl sm:text-3xl font-bold text-white opacity-100 scale-100 drop-shadow-md'
+                        : 'text-2xl sm:text-3xl font-bold text-black opacity-100 scale-100'
                       : isDark
-                        ? 'text-base sm:text-lg text-white/40 hover:text-white/75 font-semibold'
-                        : 'text-base sm:text-lg text-zinc-400 hover:text-zinc-700 font-semibold'
+                        ? 'text-lg sm:text-xl font-semibold text-white opacity-35 blur-[0.4px] scale-[0.97] hover:opacity-75 hover:blur-0'
+                        : 'text-lg sm:text-xl font-semibold text-zinc-900 opacity-35 blur-[0.4px] scale-[0.97] hover:opacity-75 hover:blur-0'
                     }`}
                 >
                   {line.text}
@@ -700,14 +706,14 @@ export default function FullScreenPlayer({
       </main >
 
   {/* 3. Bottom Scrubber, Pro Control Deck & Clean Glass Pill Switcher */ }
-  < footer className = "px-6 pb-5 pt-2 max-w-xl mx-auto w-full space-y-4 shrink-0 z-10" >
+  <footer className="pb-5 pt-2 w-full max-w-xl mx-auto space-y-3.5 shrink-0 z-10 box-border">
     {/* Tactile Progress Scrubber */ }
-    < div
-onClick = {(e) => e.stopPropagation()}
-onMouseDown = {(e) => e.stopPropagation()}
-onTouchStart = {(e) => e.stopPropagation()}
-className = "space-y-1.5"
-  >
+    <div
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+      className="w-full max-w-md mx-auto px-5 box-border space-y-1.5"
+    >
           <div
             ref={seekbarRef}
             onPointerDown={handlePointerDown}
@@ -739,10 +745,10 @@ className = "space-y-1.5"
             <span>{formatTime(isDragging ? (dragPercent / 100) * effectiveDuration : currentTime)}</span>
             <span>{formatTime(effectiveDuration)}</span>
           </div>
-        </div >
+        </div>
 
   {/* Pro Playback Control Deck */ }
-  < div className = "flex items-center justify-between px-2" >
+  <div className="w-full max-w-md mx-auto px-5 flex items-center justify-between box-border">
           <button
             onClick={toggleShuffle}
             className={`p-2.5 rounded-full transition-colors ${
@@ -804,8 +810,8 @@ className = "space-y-1.5"
           </button>
         </div >
 
-  {/* Desktop Volume Slider */ }
-  < div className = {`hidden sm:flex items-center justify-center gap-3 ${isDark ? 'text-white/60' : 'text-zinc-600'}`}>
+  {/* Desktop Volume Slider (hidden on mobile to free vertical space) */ }
+  <div className={`hidden md:flex items-center justify-center gap-3 ${isDark ? 'text-white/60' : 'text-zinc-600'}`}>
           <button onClick={toggleMute} className={isDark ? 'hover:text-white' : 'hover:text-black'}>
             {isMuted || volume === 0 ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -818,10 +824,10 @@ className = "space-y-1.5"
             onChange={(e) => setVolume(parseFloat(e.target.value))}
             className={`w-40 cursor-pointer ${isDark ? 'accent-white' : 'accent-black'}`}
           />
-        </div >
+        </div>
 
-  {/* Bottom Minimal Bar: Only 3 Clean Triggers (Lyrics, Audio Effects, Up Next Queue) */ }
-  < div className = "flex items-center justify-center gap-6 sm:gap-8 pt-2" >
+  {/* Bottom Minimal Bar: Only 3 Clean Triggers (Lyrics, Audio Studio, Up Next Queue) */ }
+  <div className="w-full max-w-md mx-auto px-4 flex items-center justify-between gap-2 pt-2 box-border">
   {
     [
     { id: 'lyrics', label: 'Lyrics', icon: Mic2 },
@@ -834,19 +840,19 @@ className = "space-y-1.5"
         <button
           key={tab.id}
           onClick={() => setActiveTab(isSelected ? 'cover' : tab.id)}
-          className={`flex items-center gap-1.5 text-xs font-semibold py-1.5 px-3 rounded-full transition-all ${isSelected
+          className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold py-2 px-2.5 rounded-full tap-scale transition-all whitespace-nowrap ${isSelected
               ? isDark ? 'bg-white text-black font-bold' : 'bg-black text-white font-bold'
               : isDark ? 'text-white/65 hover:text-white' : 'text-zinc-500 hover:text-black'
             }`}
         >
-          <Icon className="w-3.5 h-3.5" />
-          <span>{tab.label}</span>
+          <Icon className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">{tab.label}</span>
         </button>
       );
     })
   }
-        </div >
-      </footer >
+        </div>
+      </footer>
 
   {/* 3-Dot Action Sheet */ }
   < TrackActionSheet
