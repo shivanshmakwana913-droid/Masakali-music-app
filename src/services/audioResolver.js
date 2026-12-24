@@ -16,7 +16,7 @@ const JIOSAAVN_MIRRORS = [
   'https://jiosaavn-api-privatecvc2.vercel.app'
 ];
 
-const STREAM_CACHE_TTL_MS = 5 * 60 * 60 * 1000; // 5 hours
+const STREAM_CACHE_TTL_MS = 45 * 60 * 1000; // 45 minutes (keeps tokenized URLs fresh)
 const MAX_STREAM_CACHE = 150;
 const resolvedStreamCache = new Map();
 const inflightResolves = new Map();

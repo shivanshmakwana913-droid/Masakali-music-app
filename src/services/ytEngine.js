@@ -169,6 +169,7 @@ function normalizeSaavnItem(item) {
     audioUrl: dlLink ? String(dlLink).replace('http://', 'https://') : null,
     source: 'jiosaavn',
     isOfficialChannel: true,
+    language: item.language || '',
     genre: item.language || 'Music',
     tags: ['JioSaavn', item.language || 'Music']
   };

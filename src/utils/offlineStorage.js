@@ -48,17 +48,20 @@ function openDB() {
  */
 export async function saveTrackOffline(track, audioUrl) {
   try {
-    const urlToFetch = audioUrl || track.audioUrl;
+    const urlToFetch = audioUrl || track.directAudioUrl || track.audioUrl;
     let audioBlob = null;
 
-    // Fetch audio blob
-    try {
-      const response = await fetch(urlToFetch);
-      if (response.ok) {
-        audioBlob = await response.blob();
+    // Fetch audio blob only when a valid audio URL is available (never fetch undefined/HTML pages)
+    if (urlToFetch) {
+      try {
+        const response = await fetch(urlToFetch);
+        const ct = response.headers.get('content-type') || '';
+        if (response.ok && !/text\/html/i.test(ct)) {
+          audioBlob = await response.blob();
+        }
+      } catch (err) {
+        console.warn('Could not fetch binary audio blob for offline, saving metadata only:', err);
       }
-    } catch (err) {
-      console.warn('Could not fetch binary audio blob for offline, saving metadata only:', err);
     }
 
     const db = await openDB();
@@ -185,7 +188,9 @@ export async function removeOfflineTrack(trackId) {
       const req = store.delete(trackId);
 
       req.onsuccess = () => {
-        revokeOfflineBlobUrl(trackId);
+        for (const id of activeBlobUrls.keys()) {
+          revokeOfflineBlobUrl(id);
+        }
         resolve(true);
       };
       req.onerror = () => reject(req.error);
@@ -226,7 +231,9 @@ export async function clearOfflineDatabase() {
       const store = tx.objectStore(STORE_NAME);
       const req = store.clear();
       req.onsuccess = () => {
-        revokeOfflineBlobUrl(trackId);
+        for (const id of activeBlobUrls.keys()) {
+          revokeOfflineBlobUrl(id);
+        }
         resolve(true);
       };
       req.onerror = () => resolve(false);

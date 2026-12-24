@@ -117,13 +117,7 @@ export function normalizeSongCoreTitle(title = '') {
 
 function hasCoreTitleMatch(core, seenList) {
   if (!core) return false;
-  for (const existing of seenList) {
-    if (core === existing) return true;
-    if (core.length >= 6 && existing.length >= 6 && (core.includes(existing) || existing.includes(core))) {
-      return true;
-    }
-  }
-  return false;
+  return seenList.includes(core);
 }
 
 /**
@@ -532,6 +526,23 @@ export function scoreAndRankCandidates(candidates = [], seedTrack = null, extraE
     if (diverse.length > 0 && p && p === lastPrimary) continue;
     diverse.push(dt);
     lastPrimary = p;
+  }
+
+  // Relaxed pass: if strict history/scene filtering starved candidates (< 3), allow older non-skipped tracks
+  if (diverse.length < 3 && candidates.length > diverse.length) {
+    const pickedIds = new Set(diverse.map((t) => t.id));
+    const hardExcludes = new Set([
+      ...session.skippedSongs,
+      ...persistentSkipped,
+      ...(seedTrack?.id ? [seedTrack.id] : [])
+    ]);
+    for (const cand of candidates) {
+      if (diverse.length >= limit) break;
+      if (!cand?.id || pickedIds.has(cand.id) || hardExcludes.has(cand.id)) continue;
+      if (isJunkOrShortCandidate(cand)) continue;
+      pickedIds.add(cand.id);
+      diverse.push(cand);
+    }
   }
 
   return diverse;

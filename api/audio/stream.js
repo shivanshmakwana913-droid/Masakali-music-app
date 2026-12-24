@@ -145,9 +145,9 @@ export default async function handler(req, res) {
     }
 
     const upstreamHeaders = { ...SAAVN_HEADERS };
-    // Cap open-ended or missing Range requests to 1.5MB chunks so serverless proxies
-    // never hit Vercel's 4.5MB response limit or stall mobile MediaPlayer buffers.
-    const MAX_CHUNK_BYTES = 1536 * 1024;
+    // Cap open-ended or missing Range requests to 3.5MB chunks (safely under Vercel's 4.5MB limit)
+    // to minimize serverless re-fetches and prevent mobile buffer underruns.
+    const MAX_CHUNK_BYTES = 3584 * 1024;
     const rawRange = String(req.headers.range || '').trim();
     if (req.method === 'GET') {
       const m = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
