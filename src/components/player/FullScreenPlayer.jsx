@@ -2,9 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   ChevronDown, Heart, Play, Pause, SkipBack, SkipForward,
   Shuffle, Repeat, Repeat1, Volume2, VolumeX, Mic2, Sliders,
-  FastForward, MoreVertical, Scissors, Camera,
-  Search, Loader2, ListMusic, Disc3, Trash2
+  FastForward, MoreVertical, Scissors, Camera, Radio, Activity,
+  RotateCcw, Search, Loader2, ListMusic, Trash2
 } from 'lucide-react';
+import { EQ_FREQUENCIES, EQ_PRESETS } from '../../hooks/useAudioEngine';
 import { fetchLyrics, getHighResThumbnail, handleCoverImageError } from '../../services/musicApi';
 import { useTheme } from '../../context/ThemeContext';
 import { useSwipeGestures } from '../../hooks/useSwipeGestures';
@@ -46,8 +47,19 @@ export default function FullScreenPlayer({
     formatTime,
     playbackSpeed,
     setPlaybackSpeed,
+    eqGains = EQ_PRESETS.Flat,
+    setEqBand,
+    activePreset = 'Flat',
+    applyPreset,
+    is8DActive = false,
+    toggle8D,
+    panPosition = 0,
     isKaraokeMode,
     toggleKaraoke,
+    isVolumeLeveler = false,
+    toggleVolumeLeveler,
+    isCommuteMode = false,
+    toggleCommuteMode,
     analyserNode,
     queue = [],
     playTrack,
@@ -330,15 +342,21 @@ export default function FullScreenPlayer({
         aria-hidden="true"
         referrerPolicy="no-referrer"
         onError={(e) => handleCoverImageError(e, currentTrack?.id)}
-        className="absolute inset-0 w-full h-full object-cover blur-3xl scale-125 opacity-22 pointer-events-none select-none transition-opacity duration-700"
+        className={`absolute inset-0 w-full h-full object-cover blur-3xl scale-125 pointer-events-none select-none transition-opacity duration-700 ${
+          isDark ? 'opacity-25' : 'opacity-15'
+        }`}
       />
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/45 to-black/85 pointer-events-none"
+        className={`absolute inset-0 pointer-events-none ${
+          isDark
+            ? 'bg-gradient-to-b from-black/65 via-black/55 to-black/90'
+            : 'bg-gradient-to-b from-white/85 via-white/80 to-white/95'
+        }`}
       />
 
       {/* 1. Top Header Bar (Swipe Down to minimize, 44px+ touch targets) */}
-      <header {...minimizeSwipeHandlers} className="px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between shrink-0 z-10">
+      <header {...minimizeSwipeHandlers} className="relative px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between shrink-0 z-20">
         <button
           onClick={onClose}
           className={`w-11 h-11 rounded-full flex items-center justify-center backdrop-blur-md border transition-all active:scale-90 ${isDark
@@ -389,11 +407,13 @@ export default function FullScreenPlayer({
       </header>
 
       {/* 2. Middle Content Area */}
-      <main className="flex-1 min-h-0 w-full flex flex-col items-center justify-center overflow-hidden px-4 sm:px-6 py-2">
+      <main className={`relative z-10 flex-1 min-h-0 w-full flex flex-col items-center px-4 sm:px-6 py-2 ${
+        activeTab === 'cover' ? 'justify-center overflow-y-auto scrollbar-none' : 'justify-start overflow-hidden'
+      }`}>
 
         {/* TAB 1: Hero Player View */}
         {activeTab === 'cover' && (
-          <div className="w-full max-w-sm sm:max-w-md flex flex-col items-center my-auto space-y-7">
+          <div className="w-full max-w-sm sm:max-w-md flex flex-col items-center my-auto space-y-5 sm:space-y-7">
             {/* Hero Album Artwork with Beat-Reactive Aura & Swipe Left/Right to Skip */}
             <div
               {...artSwipeHandlers}
@@ -417,7 +437,7 @@ export default function FullScreenPlayer({
                 }}
               />
               <div
-                className={`relative w-64 h-64 sm:w-80 sm:h-80 rounded-3xl overflow-hidden transition-transform duration-500 ease-out ${
+                className={`relative w-56 h-56 sm:w-80 sm:h-80 rounded-3xl overflow-hidden transition-transform duration-500 ease-out ${
                   isPlaying
                     ? 'scale-100 shadow-[0_32px_80px_-14px_rgba(0,0,0,0.9)]'
                     : 'scale-[0.94] shadow-[0_18px_45px_-12px_rgba(0,0,0,0.65)]'
@@ -475,14 +495,14 @@ export default function FullScreenPlayer({
 {/* TAB 2: Synced Lyrics (Karaoke) */ }
 {
   activeTab === 'lyrics' && (
-    <div className="w-full max-w-xl h-full flex flex-col py-2">
-      <div className={`flex items-center justify-between pb-3 px-1 border-b text-xs ${isDark ? 'border-white/10' : 'border-black/10'
+    <div className="w-full max-w-xl flex-1 min-h-0 flex flex-col py-1">
+      <div className={`shrink-0 flex items-center justify-between pb-3 px-1 border-b text-xs ${isDark ? 'border-white/15' : 'border-black/10'
         }`}>
         <button
           onClick={toggleKaraoke}
           className={`px-3.5 py-1.5 rounded-full font-bold border flex items-center gap-1.5 transition-all ${isKaraokeMode
               ? isDark ? 'bg-white text-black border-white' : 'bg-black text-white border-black'
-              : isDark ? 'bg-white/10 text-white/85 border-white/15 hover:bg-white/15' : 'bg-black/5 text-zinc-800 border-black/10'
+              : isDark ? 'bg-white/10 text-white border-white/15 hover:bg-white/20' : 'bg-black/5 text-zinc-900 border-black/15'
             }`}
           title="Toggle Live Vocal Remover"
         >
@@ -504,16 +524,12 @@ export default function FullScreenPlayer({
       </div>
 
       <div
-        className="max-h-[40vh] overflow-y-auto overscroll-contain py-10 space-y-6 text-center scroll-smooth px-3 scrollbar-none"
-        style={{
-          maskImage: 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)',
-          WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)'
-        }}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-6 space-y-4 text-center scroll-smooth px-2 scrollbar-none"
       >
         {lyricsList.length === 0 ? (
           lyricsStatus === 'empty' ? (
-            <div className="py-10 max-w-sm mx-auto">
-              <p className={`text-sm font-semibold ${isDark ? 'text-white/60' : 'text-zinc-500'}`}>
+            <div className="py-12 max-w-sm mx-auto">
+              <p className={`text-sm font-semibold ${isDark ? 'text-white/75' : 'text-zinc-600'}`}>
                 Synced lyrics not available for this track
               </p>
             </div>
@@ -532,17 +548,28 @@ export default function FullScreenPlayer({
           lyricsList.map((line, idx) => {
             const isActive = idx === activeLyricIndex;
             return (
-              <div key={`lyr-${idx}-${line.time}`} className="relative group">
+              <div
+                key={`lyr-${idx}-${line.time}`}
+                ref={isActive ? activeLyricRef : null}
+                onClick={() => seek(line.time)}
+                className={`relative group flex items-center justify-center gap-2 rounded-2xl px-3 py-2 cursor-pointer transition-all duration-300 ${
+                  isActive
+                    ? isDark
+                      ? 'bg-white/12 ring-1 ring-white/20 shadow-lg'
+                      : 'bg-black/8 ring-1 ring-black/15 shadow-sm'
+                    : isDark
+                      ? 'hover:bg-white/5'
+                      : 'hover:bg-black/5'
+                }`}
+              >
                 <p
-                  ref={isActive ? activeLyricRef : null}
-                  onClick={() => seek(line.time)}
-                  className={`cursor-pointer transition-all duration-300 leading-relaxed ${isActive
+                  className={`flex-1 transition-all duration-300 leading-relaxed ${isActive
                       ? isDark
-                        ? 'text-2xl sm:text-3xl font-bold text-white opacity-100 scale-100 drop-shadow-md'
-                        : 'text-2xl sm:text-3xl font-bold text-black opacity-100 scale-100'
+                        ? 'text-xl sm:text-2xl font-extrabold text-white'
+                        : 'text-xl sm:text-2xl font-extrabold text-zinc-950'
                       : isDark
-                        ? 'text-lg sm:text-xl font-semibold text-white opacity-35 blur-[0.4px] scale-[0.97] hover:opacity-75 hover:blur-0'
-                        : 'text-lg sm:text-xl font-semibold text-zinc-900 opacity-35 blur-[0.4px] scale-[0.97] hover:opacity-75 hover:blur-0'
+                        ? 'text-base sm:text-lg font-medium text-white/65 hover:text-white/95'
+                        : 'text-base sm:text-lg font-medium text-zinc-600 hover:text-zinc-950'
                     }`}
                 >
                   {line.text}
@@ -554,7 +581,7 @@ export default function FullScreenPlayer({
                       e.stopPropagation();
                       onOpenLyricCard(idx);
                     }}
-                    className={`absolute right-0 top-1/2 -translate-y-1/2 p-1.5 opacity-0 group-hover:opacity-100 transition-opacity ${isDark ? 'text-white/50 hover:text-white' : 'text-zinc-400 hover:text-black'
+                    className={`shrink-0 p-1.5 rounded-full opacity-60 sm:opacity-0 group-hover:opacity-100 transition-opacity ${isDark ? 'text-white/75 hover:text-white hover:bg-white/10' : 'text-zinc-600 hover:text-black hover:bg-black/10'
                       }`}
                     title="Generate story card from this line"
                   >
@@ -570,11 +597,11 @@ export default function FullScreenPlayer({
   )
 }
 
-{/* TAB 3: Audio Studio (EQ, Slowed+Reverb, 8D, Speed, Karaoke, Ambience, Ringtone) */ }
+{/* TAB 3: Audio Studio (EQ, Presets, 8D, Speed, Karaoke, Auto-Leveler, Commute Mode, Ringtone) */ }
 {
   activeTab === 'studio' && (
-    <div className="w-full max-w-lg max-h-[48vh] overflow-y-auto overscroll-contain pr-1 space-y-4 py-2 scrollbar-none">
-      <div className={`p-3 rounded-2xl border backdrop-blur-md ${isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
+    <div className="w-full max-w-lg flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1 space-y-3.5 py-2 scrollbar-none">
+      <div className={`p-3 rounded-2xl border backdrop-blur-md ${isDark ? 'bg-white/8 border-white/15' : 'bg-black/5 border-black/10'
         }`}>
         <canvas
           ref={canvasRef}
@@ -584,18 +611,123 @@ export default function FullScreenPlayer({
         />
       </div>
 
-      <button
-        onClick={toggleKaraoke}
-        className={`w-full p-3 rounded-2xl border text-xs font-semibold flex items-center justify-center gap-2 text-center tap-scale transition-all ${isKaraokeMode
-            ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
-            : isDark ? 'bg-white/10 text-white/80 border-white/10 hover:bg-white/15' : 'bg-black/5 text-zinc-700 border-black/10'
-          }`}
-      >
-        <Mic2 className="w-4 h-4" />
-        <span>{isKaraokeMode ? 'Live Karaoke ON (Vocals Muted)' : 'Live Karaoke (Vocal Remover)'}</span>
-      </button>
+      <div className="grid grid-cols-2 gap-2">
+        {toggle8D && (
+          <button
+            onClick={toggle8D}
+            className={`p-3 rounded-2xl border text-left tap-scale transition-all ${is8DActive
+              ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
+              : isDark ? 'bg-white/10 text-white border-white/15 hover:bg-white/15' : 'bg-black/5 text-zinc-900 border-black/10'
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs font-bold">
+              <span className="flex items-center gap-1.5"><Radio className="w-3.5 h-3.5" /> 8D Spatial</span>
+              {is8DActive && <span className="text-[10px] font-mono">{panPosition < -0.2 ? 'L' : panPosition > 0.2 ? 'R' : 'C'}</span>}
+            </div>
+            <div className="text-[10px] opacity-70 mt-0.5">{is8DActive ? '360° Orbit ON' : 'Off'}</div>
+          </button>
+        )}
 
-      <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-4 text-xs backdrop-blur-md ${isDark ? 'bg-white/5 border-white/10 text-white/85' : 'bg-black/5 border-black/10 text-zinc-800'
+        <button
+          onClick={toggleKaraoke}
+          className={`p-3 rounded-2xl border text-left tap-scale transition-all ${isKaraokeMode
+              ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
+              : isDark ? 'bg-white/10 text-white border-white/15 hover:bg-white/15' : 'bg-black/5 text-zinc-900 border-black/10'
+            }`}
+        >
+          <div className="flex items-center gap-1.5 text-xs font-bold">
+            <Mic2 className="w-3.5 h-3.5" />
+            <span>Live Karaoke</span>
+          </div>
+          <div className="text-[10px] opacity-70 mt-0.5">{isKaraokeMode ? 'Vocals Muted' : 'Vocal Remover'}</div>
+        </button>
+
+        {toggleVolumeLeveler && (
+          <button
+            onClick={toggleVolumeLeveler}
+            className={`p-3 rounded-2xl border text-left tap-scale transition-all ${isVolumeLeveler
+              ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
+              : isDark ? 'bg-white/10 text-white border-white/15 hover:bg-white/15' : 'bg-black/5 text-zinc-900 border-black/10'
+            }`}
+          >
+            <div className="text-xs font-bold">Auto-Leveler</div>
+            <div className="text-[10px] opacity-70 mt-0.5">{isVolumeLeveler ? 'Balanced Output' : 'Off'}</div>
+          </button>
+        )}
+
+        {toggleCommuteMode && (
+          <button
+            onClick={toggleCommuteMode}
+            className={`p-3 rounded-2xl border text-left tap-scale transition-all ${isCommuteMode
+              ? 'bg-[#1DB954] text-black border-[#1DB954] font-bold'
+              : isDark ? 'bg-white/10 text-white border-white/15 hover:bg-white/15' : 'bg-black/5 text-zinc-900 border-black/10'
+            }`}
+          >
+            <div className="text-xs font-bold">Commute Mode</div>
+            <div className="text-[10px] opacity-75 mt-0.5">{isCommuteMode ? 'Vocal Clarity ON' : 'Boost +4dB'}</div>
+          </button>
+        )}
+      </div>
+
+      {/* 10-Band EQ & Presets */}
+      {applyPreset && setEqBand && (
+        <div className={`p-3.5 rounded-2xl border space-y-3 backdrop-blur-md ${isDark ? 'bg-white/8 border-white/15 text-white' : 'bg-black/5 border-black/10 text-zinc-900'
+          }`}>
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-bold flex items-center gap-1.5">
+              <Activity className="w-3.5 h-3.5" /> 10-Band EQ
+            </span>
+            <button
+              onClick={() => applyPreset('Flat')}
+              className="text-[11px] opacity-75 hover:opacity-100 flex items-center gap-1"
+            >
+              <RotateCcw className="w-3 h-3" /> Reset
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+            {Object.keys(EQ_PRESETS).map((presetName) => (
+              <button
+                key={presetName}
+                onClick={() => applyPreset(presetName)}
+                className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium border transition-all ${
+                  activePreset === presetName
+                    ? isDark ? 'bg-white text-black border-white font-bold' : 'bg-black text-white border-black font-bold'
+                    : isDark ? 'bg-white/5 text-white/75 border-white/15 hover:text-white' : 'bg-white text-zinc-700 border-black/10'
+                }`}
+              >
+                {presetName}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-10 gap-1 items-center pt-1">
+            {EQ_FREQUENCIES.map((freq, idx) => {
+              const gain = eqGains[idx] || 0;
+              const label = freq >= 1000 ? `${freq / 1000}k` : `${freq}`;
+              return (
+                <div key={freq} className="flex flex-col items-center gap-1">
+                  <span className="text-[9px] font-mono opacity-75">{gain > 0 ? `+${gain}` : gain}</span>
+                  <div className="h-20 flex items-center justify-center">
+                    <input
+                      type="range"
+                      min="-12"
+                      max="10"
+                      step="1"
+                      value={gain}
+                      onChange={(e) => setEqBand(idx, parseFloat(e.target.value))}
+                      className={`w-16 -rotate-90 cursor-pointer ${isDark ? 'accent-white' : 'accent-black'}`}
+                    />
+                  </div>
+                  <span className="text-[9px] font-mono opacity-75">{label}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className={`p-3.5 rounded-2xl border flex items-center justify-between gap-4 text-xs backdrop-blur-md ${isDark ? 'bg-white/8 border-white/15 text-white' : 'bg-black/5 border-black/10 text-zinc-900'
         }`}>
         <span className="font-semibold flex items-center gap-1.5">
           <FastForward className="w-4 h-4" /> Speed

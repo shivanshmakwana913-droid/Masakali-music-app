@@ -66,6 +66,18 @@ function getGlobalAudioElement() {
   return globalAudioSingleton;
 }
 
+// 10-Band EQ Frequencies in Hertz
+export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+
+// Standard EQ Presets (in dB, safe headroom to prevent mobile clipping/crackling)
+export const EQ_PRESETS = {
+  Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  'Bass Boost': [5, 4, 3, 1, 0, 0, 0, 0, 0, 0],
+  Vocal: [-2, -1, 0, 2, 4, 4, 3, 1, 0, -1],
+  Pop: [-1, 2, 4, 5, 3, -1, 1, 2, 3, 2],
+  Rock: [5, 4, 2, -1, -2, 0, 2, 4, 5, 5]
+};
+
 const SESSION_STORAGE_KEY = 'masakali_session';
 const SESSION_MAX_AGE_MS = 3600000; // 1 hour
 
@@ -329,9 +341,16 @@ export function useAudioEngine(initialTracks = []) {
   const repeatModeRef = useRef(repeatMode);
   repeatModeRef.current = repeatMode;
   
-  // Audio Controls (Pure Playback + Speed + Live Karaoke)
+  // Audio Studio DSP Controls (10-Band EQ, 8D Spatial, Live Karaoke, Auto-Leveler, Commute Mode, Speed)
+  const [eqGains, setEqGains] = useState(EQ_PRESETS.Flat);
+  const [activePreset, setActivePreset] = useState('Flat');
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0); // 0.5x to 2.0x
+  const [is8DActive, setIs8DActive] = useState(false);
   const [isKaraokeMode, setIsKaraokeMode] = useState(false);
+  const [isVolumeLeveler, setIsVolumeLeveler] = useState(false);
+  const [isCommuteMode, setIsCommuteMode] = useState(false);
+  const [panPosition, setPanPosition] = useState(0);
+  const [analyserNodeState, setAnalyserNodeState] = useState(null);
   const dataSaver = true;
   const oledBatterySaver = true;
   const isSlowNetwork = (() => {
@@ -443,8 +462,25 @@ export function useAudioEngine(initialTracks = []) {
   const bgResumeTimerRef = useRef(null);
   const titleFallbackAttemptedRef = useRef(new Set());
 
-  // Persistent single global HTMLAudioElement (100% native playback, zero Web Audio API)
+  // Persistent single global HTMLAudioElement + Lazy Web Audio API DSP Pipeline
   const audioRef = useRef(getGlobalAudioElement());
+  const audioCtxRef = useRef(null);
+  const mediaSourceRef = useRef(null);
+  const preEqGainRef = useRef(null);
+  const bypassGainRef = useRef(null);
+  const dspChainGainRef = useRef(null);
+  const biquadFiltersRef = useRef([]);
+  const pannerNodeRef = useRef(null);
+  const analyserRef = useRef(null);
+  const normalGainRef = useRef(null);
+  const karaokeGainRef = useRef(null);
+  const karaokeVocalCutRef = useRef(null);
+  const karaokeBassCompRef = useRef(null);
+  const compressorRef = useRef(null);
+  const limiterRef = useRef(null);
+  const masterGainRef = useRef(null);
+  const isWebAudioInitializedRef = useRef(false);
+  const panAngleRef = useRef(0);
   const isPlayingRef = useRef(false);
   const shouldAutoPlayRef = useRef(false);
   const stallWatchdogRef = useRef(null);
@@ -471,6 +507,201 @@ export function useAudioEngine(initialTracks = []) {
       return String(url);
     }
   }, []);
+
+  const isCorsSafeStreamUrl = useCallback((url) => {
+    if (!url || typeof window === 'undefined') return false;
+    const s = String(url);
+    if (s.startsWith('blob:') || s.startsWith('data:') || s.startsWith('/')) return true;
+    try {
+      const parsed = new URL(s, window.location.origin);
+      if (parsed.origin === window.location.origin) return true;
+      if (/audius\.co$/i.test(parsed.hostname)) return true;
+      return false;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const configureCorsForAudio = useCallback((url) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (isWebAudioInitializedRef.current && isCorsSafeStreamUrl(url)) {
+      audio.crossOrigin = 'anonymous';
+    } else {
+      audio.removeAttribute('crossorigin');
+    }
+  }, [isCorsSafeStreamUrl]);
+
+  const initWebAudio = useCallback(() => {
+    if (typeof window === 'undefined' || !audioRef.current) return false;
+    if (isWebAudioInitializedRef.current && audioCtxRef.current) {
+      if (audioCtxRef.current.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+      return true;
+    }
+
+    const currentSrc = audioRef.current.currentSrc || audioRef.current.src || '';
+    if (currentSrc && !isCorsSafeStreamUrl(currentSrc)) {
+      return false;
+    }
+
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return false;
+      const ctx = audioCtxRef.current || new AudioCtx({ latencyHint: 'playback' });
+      audioCtxRef.current = ctx;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+
+      let source = mediaSourceRef.current || audioRef.current.__masakaliMediaSource || null;
+      if (!source) {
+        if (currentSrc) {
+          audioRef.current.crossOrigin = 'anonymous';
+        }
+        source = ctx.createMediaElementSource(audioRef.current);
+        audioRef.current.__masakaliMediaSource = source;
+      }
+      mediaSourceRef.current = source;
+
+      const eqActive = eqGains.some((g) => Math.abs(g) > 0.1);
+      const anyDspActive = eqActive || is8DActive || isKaraokeMode || isVolumeLeveler || isCommuteMode;
+
+      const preEqGain = ctx.createGain();
+      preEqGain.gain.value = (eqActive || isCommuteMode) ? 0.82 : 1.0;
+      preEqGainRef.current = preEqGain;
+
+      const bypassGain = ctx.createGain();
+      bypassGain.gain.value = anyDspActive ? 0.0 : 1.0;
+      bypassGainRef.current = bypassGain;
+
+      const dspChainGain = ctx.createGain();
+      dspChainGain.gain.value = anyDspActive ? 1.0 : 0.0;
+      dspChainGainRef.current = dspChainGain;
+
+      const filters = EQ_FREQUENCIES.map((freq, i) => {
+        const filter = ctx.createBiquadFilter();
+        filter.type = i === 0 ? 'lowshelf' : i === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking';
+        if (filter.type === 'peaking') filter.Q.value = 1.4;
+        filter.frequency.value = freq;
+        filter.gain.value = Math.max(-12, Math.min(10, Number(eqGains[i]) || 0));
+        return filter;
+      });
+      biquadFiltersRef.current = filters;
+      for (let i = 0; i < filters.length - 1; i++) {
+        filters[i].connect(filters[i + 1]);
+      }
+
+      const panner = ctx.createStereoPanner
+        ? ctx.createStereoPanner()
+        : (() => {
+            const p = ctx.createPanner();
+            p.panningModel = 'equalpower';
+            return p;
+          })();
+      pannerNodeRef.current = panner;
+
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      analyser.smoothingTimeConstant = 0.8;
+      analyserRef.current = analyser;
+      setAnalyserNodeState(analyser);
+
+      // Auto-Leveler compressor + protective soft-limiter to prevent EQ clipping/crackling
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = isVolumeLeveler || isCommuteMode ? -20 : 0;
+      compressor.knee.value = 18;
+      compressor.ratio.value = isVolumeLeveler || isCommuteMode ? 4 : 1;
+      compressor.attack.value = 0.005;
+      compressor.release.value = 0.2;
+      compressorRef.current = compressor;
+
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -2;
+      limiter.knee.value = 8;
+      limiter.ratio.value = 12;
+      limiter.attack.value = 0.002;
+      limiter.release.value = 0.12;
+      limiterRef.current = limiter;
+
+      const masterGain = ctx.createGain();
+      masterGain.gain.value = 1.0; // Master volume controlled natively via audio.volume
+      masterGainRef.current = masterGain;
+
+      const normalGain = ctx.createGain();
+      normalGain.gain.value = isKaraokeMode ? 0.0 : 1.0;
+      normalGainRef.current = normalGain;
+
+      const karaokeGain = ctx.createGain();
+      karaokeGain.gain.value = isKaraokeMode ? 1.0 : 0.0;
+      karaokeGainRef.current = karaokeGain;
+
+      const splitter = ctx.createChannelSplitter(2);
+      const inverter = ctx.createGain();
+      inverter.gain.value = -1.0;
+      const diffGain = ctx.createGain();
+      diffGain.gain.value = 1.0;
+
+      const bassFilter = ctx.createBiquadFilter();
+      bassFilter.type = 'lowpass';
+      bassFilter.frequency.value = 130;
+
+      const diffMerger = ctx.createChannelMerger(2);
+
+      const vocalCutFilter = ctx.createBiquadFilter();
+      vocalCutFilter.type = 'peaking';
+      vocalCutFilter.frequency.value = 1500;
+      vocalCutFilter.Q.value = 0.95;
+      vocalCutFilter.gain.value = isKaraokeMode ? -18.0 : 0.0;
+      karaokeVocalCutRef.current = vocalCutFilter;
+
+      const bassCompFilter = ctx.createBiquadFilter();
+      bassCompFilter.type = 'peaking';
+      bassCompFilter.frequency.value = 100;
+      bassCompFilter.Q.value = 1.0;
+      bassCompFilter.gain.value = isKaraokeMode ? 4.0 : 0.0;
+      karaokeBassCompRef.current = bassCompFilter;
+
+      // Path A: Clean Bypass
+      source.connect(bypassGain);
+      bypassGain.connect(analyser);
+
+      // Path B: Full DSP Chain
+      source.connect(preEqGain);
+      preEqGain.connect(filters[0]);
+      const lastFilter = filters[filters.length - 1];
+
+      lastFilter.connect(normalGain);
+      lastFilter.connect(splitter);
+      lastFilter.connect(bassFilter);
+      splitter.connect(diffGain, 0);
+      splitter.connect(inverter, 1);
+      inverter.connect(diffGain);
+      bassFilter.connect(diffGain);
+      diffGain.connect(diffMerger, 0, 0);
+      diffGain.connect(diffMerger, 0, 1);
+      diffMerger.connect(vocalCutFilter);
+      vocalCutFilter.connect(bassCompFilter);
+      bassCompFilter.connect(karaokeGain);
+
+      normalGain.connect(panner);
+      karaokeGain.connect(panner);
+      panner.connect(compressor);
+      compressor.connect(limiter);
+      limiter.connect(dspChainGain);
+      dspChainGain.connect(analyser);
+
+      analyser.connect(masterGain);
+      masterGain.connect(ctx.destination);
+
+      isWebAudioInitializedRef.current = true;
+      return true;
+    } catch (err) {
+      console.warn('[audioEngine] Web Audio init skipped:', err?.message);
+      return false;
+    }
+  }, [eqGains, is8DActive, isKaraokeMode, isVolumeLeveler, isCommuteMode, isCorsSafeStreamUrl]);
 
   // Valid 60-byte 44.1kHz 16-bit stereo silent WAV used to synchronously unlock <audio> during a mobile user tap
   // (matches standard 44.1kHz stereo music streams so Android AudioTrack never enters 8kHz or mono mode).
@@ -1089,7 +1320,7 @@ export function useAudioEngine(initialTracks = []) {
             isSwitchingTrackRef.current = true;
             try { audioRef.current.pause(); } catch (_) {}
             setTimeout(() => { isSwitchingTrackRef.current = false; }, 120);
-            audioRef.current.removeAttribute('crossorigin');
+            configureCorsForAudio(directUrl);
             audioRef.current.preload = 'auto';
             audioRef.current.volume = isMutedRef.current ? 0 : volumeRef.current;
             audioRef.current.preservesPitch = true;
@@ -1151,12 +1382,12 @@ export function useAudioEngine(initialTracks = []) {
         stallWatchdogRef.current = null;
       }
 
-      // Direct hardware HTML5 <audio> path (never attach crossOrigin or Web Audio nodes)
-      audioRef.current.removeAttribute('crossorigin');
+      // Use CORS anonymous when Web Audio DSP is active on CORS-safe streams, otherwise native
+      const targetAudioUrl = instantDirectUrl || track.audioUrl || track.directAudioUrl || '';
+      configureCorsForAudio(targetAudioUrl);
       audioRef.current.preload = 'auto';
       audioRef.current.preservesPitch = true;
 
-      const targetAudioUrl = instantDirectUrl || track.audioUrl || track.directAudioUrl || '';
       if (targetAudioUrl) {
         attemptedStreamUrlsRef.current.add(normalizeAbsUrl(targetAudioUrl));
       }
@@ -1662,6 +1893,9 @@ export function useAudioEngine(initialTracks = []) {
       setIsPlaying(true);
       consecutiveErrorsRef.current = 0;
       clearStallRecovery();
+      if (isWebAudioInitializedRef.current && audioCtxRef.current?.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {});
+      }
       const activeTrack = currentTrackRef.current;
       if (activeTrack?.id) {
         saveImmediateHistory(activeTrack);
@@ -1830,6 +2064,103 @@ export function useAudioEngine(initialTracks = []) {
     };
   }, [showToast]);
 
+  // Lazy-initialize Web Audio DSP when any Audio Studio effect is enabled, and sync parameters smoothly
+  const hasActiveDsp =
+    eqGains.some((g) => Math.abs(g) > 0.1) ||
+    is8DActive ||
+    isKaraokeMode ||
+    isVolumeLeveler ||
+    isCommuteMode;
+
+  useEffect(() => {
+    if (hasActiveDsp && !isWebAudioInitializedRef.current) {
+      const ok = initWebAudio();
+      if (!ok && audioRef.current?.src && !isCorsSafeStreamUrl(audioRef.current.src)) {
+        showToast('Audio Studio effects require a direct or proxied stream');
+        return;
+      }
+    }
+    const ctx = audioCtxRef.current;
+    if (!ctx || !isWebAudioInitializedRef.current) return;
+    if (ctx.state === 'suspended' && isPlayingRef.current) {
+      ctx.resume().catch(() => {});
+    }
+
+    const t = ctx.currentTime;
+    const eqActive = eqGains.some((g) => Math.abs(g) > 0.1);
+
+    if (preEqGainRef.current) {
+      preEqGainRef.current.gain.setTargetAtTime(eqActive || isCommuteMode ? 0.82 : 1.0, t, 0.025);
+    }
+    if (bypassGainRef.current && dspChainGainRef.current) {
+      bypassGainRef.current.gain.setTargetAtTime(hasActiveDsp ? 0.0 : 1.0, t, 0.025);
+      dspChainGainRef.current.gain.setTargetAtTime(hasActiveDsp ? 1.0 : 0.0, t, 0.025);
+    }
+
+    biquadFiltersRef.current.forEach((filter, idx) => {
+      if (!filter) return;
+      let targetGain = Math.max(-12, Math.min(10, Number(eqGains[idx]) || 0));
+      if (isCommuteMode && (idx === 5 || idx === 6 || idx === 7)) {
+        targetGain = Math.min(10, targetGain + 4);
+      }
+      filter.gain.setTargetAtTime(targetGain, t, 0.025);
+    });
+
+    if (normalGainRef.current && karaokeGainRef.current) {
+      normalGainRef.current.gain.setTargetAtTime(isKaraokeMode ? 0.0 : 1.0, t, 0.025);
+      karaokeGainRef.current.gain.setTargetAtTime(isKaraokeMode ? 1.0 : 0.0, t, 0.025);
+    }
+    if (karaokeVocalCutRef.current) {
+      karaokeVocalCutRef.current.gain.setTargetAtTime(isKaraokeMode ? -18.0 : 0.0, t, 0.025);
+    }
+    if (karaokeBassCompRef.current) {
+      karaokeBassCompRef.current.gain.setTargetAtTime(isKaraokeMode ? 4.0 : 0.0, t, 0.025);
+    }
+    if (compressorRef.current) {
+      const levelerOn = isVolumeLeveler || isCommuteMode;
+      compressorRef.current.threshold.setTargetAtTime(levelerOn ? -20 : 0, t, 0.03);
+      compressorRef.current.ratio.setTargetAtTime(levelerOn ? 4 : 1, t, 0.03);
+    }
+  }, [hasActiveDsp, eqGains, isKaraokeMode, isVolumeLeveler, isCommuteMode, initWebAudio, isCorsSafeStreamUrl, showToast]);
+
+  // 8D Spatial Audio Smooth Orbit (throttled to ~22Hz audio pan, ~8Hz React UI state, pauses in background)
+  useEffect(() => {
+    const panner = pannerNodeRef.current;
+    const ctx = audioCtxRef.current;
+    if (!is8DActive) {
+      setPanPosition(0);
+      if (panner && ctx) {
+        try {
+          if (panner.pan) panner.pan.setTargetAtTime(0, ctx.currentTime, 0.05);
+          else if (panner.setPosition) panner.setPosition(0, 0, 1);
+        } catch (_) {}
+      }
+      return;
+    }
+
+    let lastUiSync = 0;
+    const intervalId = setInterval(() => {
+      if (document.hidden || !isPlayingRef.current || !pannerNodeRef.current || !audioCtxRef.current) return;
+      panAngleRef.current = (panAngleRef.current + 0.045) % (Math.PI * 2);
+      const panVal = Math.sin(panAngleRef.current);
+      const t = audioCtxRef.current.currentTime;
+      try {
+        if (pannerNodeRef.current.pan) {
+          pannerNodeRef.current.pan.setTargetAtTime(panVal, t, 0.03);
+        } else if (pannerNodeRef.current.setPosition) {
+          pannerNodeRef.current.setPosition(panVal, 0, 1 - Math.abs(panVal) * 0.5);
+        }
+      } catch (_) {}
+      const now = Date.now();
+      if (now - lastUiSync >= 125) {
+        lastUiSync = now;
+        setPanPosition(panVal);
+      }
+    }, 45);
+
+    return () => clearInterval(intervalId);
+  }, [is8DActive]);
+
   // Synchronize playbackRate across HTML5 <audio> and YouTube IFrame
   useEffect(() => {
     const finalRate = playbackSpeed;
@@ -1927,6 +2258,9 @@ export function useAudioEngine(initialTracks = []) {
     } else {
       userPausedRef.current = false;
       shouldAutoPlayRef.current = true;
+      if (isWebAudioInitializedRef.current && audioCtxRef.current?.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {});
+      }
       audioRef.current.play()
         .then(() => setIsPlaying(true))
         .catch((err) => {
@@ -2362,13 +2696,46 @@ export function useAudioEngine(initialTracks = []) {
     isShuffle,
     repeatMode,
     // Audio Controls State
+    eqGains,
+    setEqBand: (index, value) => {
+      const clamped = Math.max(-12, Math.min(10, Number(value) || 0));
+      setEqGains((prev) => prev.map((g, i) => (i === index ? clamped : g)));
+      setActivePreset('Custom');
+    },
+    activePreset,
+    applyPreset: (presetName) => {
+      const preset = EQ_PRESETS[presetName];
+      if (!preset) return;
+      setEqGains([...preset]);
+      setActivePreset(presetName);
+      showToast(`EQ Preset: ${presetName}`);
+    },
     playbackSpeed,
+    is8DActive,
+    toggle8D: () => setIs8DActive((prev) => {
+      const next = !prev;
+      showToast(next ? '8D Spatial Audio ON' : '8D Spatial Audio OFF');
+      return next;
+    }),
+    panPosition,
     isKaraokeMode,
+    isVolumeLeveler,
+    toggleVolumeLeveler: () => setIsVolumeLeveler((prev) => {
+      const next = !prev;
+      showToast(next ? 'Auto-Leveler ON' : 'Auto-Leveler OFF');
+      return next;
+    }),
+    isCommuteMode,
+    toggleCommuteMode: () => setIsCommuteMode((prev) => {
+      const next = !prev;
+      showToast(next ? 'Commute Mode ON (+4dB vocal clarity)' : 'Commute Mode OFF');
+      return next;
+    }),
     dataSaver,
     isSlowNetwork,
     oledBatterySaver,
     crossfadeDuration,
-    analyserNode: null,
+    analyserNode: analyserNodeState,
     // Smart Queue & Auto-Radio
     queue,
     setQueue,
@@ -2405,7 +2772,11 @@ export function useAudioEngine(initialTracks = []) {
       setRepeatMode((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'));
     },
     setPlaybackSpeed,
-    toggleKaraoke: () => showToast('Pure native audio playback is active'),
+    toggleKaraoke: () => setIsKaraokeMode((prev) => {
+      const next = !prev;
+      showToast(next ? 'Live Karaoke ON (Vocals Muted)' : 'Live Karaoke OFF');
+      return next;
+    }),
     notifyTrackLiked: (likedTrack) => {
       if (!likedTrack) return;
       recordSessionReward(likedTrack);

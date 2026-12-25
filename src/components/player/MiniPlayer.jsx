@@ -238,7 +238,7 @@ export default function MiniPlayer({
         </div>
 
         {/* Mobile Quick Controls: Heart + Clean White Play/Pause + Next */}
-        <div className="flex md:hidden items-center gap-1 shrink-0 pl-1">
+        <div className="relative z-10 flex md:hidden items-center gap-1 shrink-0 pl-1">
           <button
             onClick={() => {
                       if (currentTrack) onToggleLike(currentTrack.id);

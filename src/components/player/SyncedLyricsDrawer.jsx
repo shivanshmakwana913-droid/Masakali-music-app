@@ -293,8 +293,8 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
                             ? 'text-white font-black text-xl sm:text-2xl drop-shadow'
                             : 'text-black font-black text-xl sm:text-2xl'
                           : isDark
-                            ? 'text-zinc-500 hover:text-zinc-300'
-                            : 'text-zinc-400 hover:text-zinc-600'
+                            ? 'text-zinc-400 hover:text-zinc-200'
+                            : 'text-zinc-600 hover:text-zinc-900'
                           }`}
                       >
                         {line.text}
@@ -310,7 +310,7 @@ export default function SyncedLyricsDrawer({ isOpen, onClose, engine, onOpenLyri
                           e.stopPropagation();
                           onOpenLyricCard(idx);
                         }}
-                        className={`p-2 rounded-xl opacity-0 group-hover:opacity-100 transition-all shrink-0 ${isDark ? 'text-zinc-400 hover:text-white hover:bg-zinc-800' : 'text-zinc-600 hover:text-black hover:bg-zinc-200'
+                        className={`p-2 rounded-xl opacity-60 sm:opacity-0 group-hover:opacity-100 transition-all shrink-0 ${isDark ? 'text-zinc-300 hover:text-white hover:bg-zinc-800' : 'text-zinc-600 hover:text-black hover:bg-zinc-200'
                           }`}
                         title="Generate story card for this line"
                       >
