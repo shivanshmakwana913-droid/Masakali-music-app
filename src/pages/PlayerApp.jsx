@@ -362,9 +362,9 @@ export default function PlayerApp() {
     engine.showToast('Left Listen Together room');
   };
 
-  // Auto-join ?room=XXXX if opened via invite link (only when relay API_BASE is configured)
+  // Auto-join ?room=XXXX if opened via invite link
   useEffect(() => {
-    if (typeof window === 'undefined' || !API_BASE) return;
+    if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const inviteCode = params.get('room');
     if (inviteCode && /^\d{4}$/.test(inviteCode)) {
@@ -372,9 +372,9 @@ export default function PlayerApp() {
     }
   }, []);
 
-  // Subscribe to SSE room events when inside a room and relay API_BASE is configured
+  // Subscribe to SSE room events when inside a room
   useEffect(() => {
-    if (!roomCode || !API_BASE) return;
+    if (!roomCode) return;
     let es;
     try {
       es = new EventSource(`${API_BASE}/api/rooms/${encodeURIComponent(roomCode)}/events`);

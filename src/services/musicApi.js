@@ -590,15 +590,52 @@ export async function generateMoodMix(prompt) {
   return { tracks, suggestedPreset };
 }
 
-// Listen Together local fallback stubs (serverless mode)
-export async function createSyncRoom() {
-  throw new Error('Listen Together rooms require a relay server');
+// Listen Together Real-Time Sync Rooms (Express + SSE relay)
+export async function createSyncRoom(initialState = {}) {
+  const res = await fetch(`${API_BASE}/api/rooms`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(initialState)
+  });
+  if (!res.ok) throw new Error('Could not create Listen Together room');
+  return res.json();
 }
-export async function getSyncRoom() {
-  throw new Error('Listen Together rooms require a relay server');
+
+export async function getSyncRoom(code) {
+  const res = await fetch(`${API_BASE}/api/rooms/${encodeURIComponent(code)}`);
+  if (!res.ok) throw new Error('Room not found');
+  return res.json();
 }
-export async function syncRoomState() {
-  return null;
+
+export async function syncRoomState(code, state) {
+  try {
+    const res = await fetch(`${API_BASE}/api/rooms/${encodeURIComponent(code)}/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(state)
+    });
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+// Cloud Library Sync (MongoDB-backed via Express /api/library/sync)
+export async function syncLibraryToCloud(syncKey, payload) {
+  const res = await fetch(`${API_BASE}/api/library/sync/${encodeURIComponent(syncKey)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error('Cloud sync save failed');
+  return res.json();
+}
+
+export async function fetchLibraryFromCloud(syncKey) {
+  const res = await fetch(`${API_BASE}/api/library/sync/${encodeURIComponent(syncKey)}`);
+  if (!res.ok) throw new Error('Cloud sync profile not found');
+  return res.json();
 }
 
 export async function fetchLyrics(trackTitle, artist, duration = 0, trackId = null, forceRefresh = false, videoId = null) {

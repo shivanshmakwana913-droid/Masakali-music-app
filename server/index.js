@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 import { Innertube, UniversalCache, Log } from 'youtubei.js';
 try { Log.setLevel(Log.Level.NONE); } catch (_) { }
 import { Ytdl } from '@distube/ytdl-core';
+import { connectMongo, isMongoConnected, UserLibrary } from './db.js';
 
 // Resolve static dist directory for unified standalone 24/7 serving
 const __filename = fileURLToPath(import.meta.url);
@@ -448,9 +449,71 @@ app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
     engine: 'Masakali 🕊️ Real Music & Synced Lyrics Engine',
+    mongodb: isMongoConnected() ? 'connected' : 'in-memory-fallback',
     port: PORT,
     timestamp: new Date().toISOString()
   });
+});
+
+// 1b. Cloud Library Sync (MongoDB-backed with in-memory fallback)
+const memoryLibraryStore = new Map();
+
+app.get('/api/library/sync/:syncKey', async (req, res) => {
+  const syncKey = String(req.params.syncKey || '').trim().toUpperCase();
+  if (!syncKey || syncKey.length < 4 || syncKey.length > 32) {
+    return res.status(400).json({ error: 'Invalid syncKey' });
+  }
+  try {
+    if (isMongoConnected()) {
+      const doc = await UserLibrary.findOne({ syncKey }).lean();
+      if (!doc) return res.status(404).json({ error: 'Sync profile not found' });
+      return res.json({ ok: true, data: doc });
+    }
+    const mem = memoryLibraryStore.get(syncKey);
+    if (!mem) return res.status(404).json({ error: 'Sync profile not found' });
+    return res.json({ ok: true, data: mem });
+  } catch (err) {
+    return res.status(500).json({ error: 'Sync fetch failed', details: err.message });
+  }
+});
+
+app.post('/api/library/sync/:syncKey', async (req, res) => {
+  const syncKey = String(req.params.syncKey || '').trim().toUpperCase();
+  if (!syncKey || syncKey.length < 4 || syncKey.length > 32) {
+    return res.status(400).json({ error: 'Invalid syncKey' });
+  }
+  const {
+    likedTracks = [],
+    customPlaylists = [],
+    listeningHistory = [],
+    userTaste = null,
+    stats = null
+  } = req.body || {};
+
+  const payload = {
+    syncKey,
+    likedTracks: Array.isArray(likedTracks) ? likedTracks.slice(0, 500) : [],
+    customPlaylists: Array.isArray(customPlaylists) ? customPlaylists.slice(0, 100) : [],
+    listeningHistory: Array.isArray(listeningHistory) ? listeningHistory.slice(0, 200) : [],
+    userTaste,
+    stats,
+    updatedAt: new Date()
+  };
+
+  try {
+    if (isMongoConnected()) {
+      const updated = await UserLibrary.findOneAndUpdate(
+        { syncKey },
+        { $set: payload },
+        { upsert: true, new: true }
+      ).lean();
+      return res.json({ ok: true, storage: 'mongodb', updatedAt: updated.updatedAt });
+    }
+    memoryLibraryStore.set(syncKey, payload);
+    return res.json({ ok: true, storage: 'memory', updatedAt: payload.updatedAt });
+  } catch (err) {
+    return res.status(500).json({ error: 'Sync save failed', details: err.message });
+  }
 });
 
 // In-memory LRU search cache for instant 0ms repeat/popular searches
@@ -2957,7 +3020,8 @@ app.get('*', (req, res, next) => {
   res.redirect('https://masakalimusicapp.vercel.app');
 });
 
-app.listen(PORT, () => {
+connectMongo().finally(() => {
+  app.listen(PORT, () => {
   console.log(`\n======================================================`);
   console.log(`🕊️ Masakali Backend running on http://localhost:${PORT}`);
   console.log(`📁 Static Assets Serving: ${distPath}`);
@@ -2984,4 +3048,5 @@ app.listen(PORT, () => {
       }
     }, 10 * 60 * 1000); // 10 minutes interval to prevent Render free-tier sleep
   }
+});
 });

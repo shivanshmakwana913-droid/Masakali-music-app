@@ -4,11 +4,12 @@ import {
   Heart, RotateCcw, ExternalLink, ShieldCheck, Sparkles,
   LogOut, Edit3, Save, ChevronRight, Github, AlertTriangle,
   Share2, BarChart2, Download, Users, Copy, QrCode,
-  Feather, Headphones, Music, Zap, Disc3, Coffee, Crown
+  Feather, Headphones, Music, Zap, Disc3, Coffee, Crown, Cloud, RefreshCw
 } from 'lucide-react';
 import { UPI_ID } from './SupportDevModal';
 import { useTheme } from '../../context/ThemeContext';
 import { clearOfflineDatabase } from '../../utils/offlineStorage';
+import { syncLibraryToCloud, fetchLibraryFromCloud } from '../../services/musicApi';
 import MasakaliLogo from '../common/MasakaliLogo';
 
 const AVATAR_OPTIONS = [
@@ -42,6 +43,64 @@ export default function SettingsDrawer({
   showToast
 }) {
   const { isDark } = useTheme();
+  const [syncKeyInput, setSyncKeyInput] = useState(() => {
+    try {
+      return localStorage.getItem('masakali_cloud_sync_key') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [isSyncBusy, setIsSyncBusy] = useState(false);
+
+  const handleCloudBackup = async () => {
+    const key = (syncKeyInput.trim() || `MSK${Math.floor(10000 + Math.random() * 90000)}`).toUpperCase();
+    setSyncKeyInput(key);
+    try { localStorage.setItem('masakali_cloud_sync_key', key); } catch {}
+    setIsSyncBusy(true);
+    try {
+      const likedTracks = JSON.parse(localStorage.getItem('as_music_liked_tracks') || '[]');
+      const customPlaylists = JSON.parse(localStorage.getItem('as_music_custom_playlists') || '[]');
+      const listeningHistory = JSON.parse(localStorage.getItem('masakali_history') || localStorage.getItem('as_music_history') || '[]');
+      const userTaste = JSON.parse(localStorage.getItem('masakali_user_taste') || 'null');
+      const stats = JSON.parse(localStorage.getItem('as_music_stats') || 'null');
+      await syncLibraryToCloud(key, { likedTracks, customPlaylists, listeningHistory, userTaste, stats });
+      if (showToast) showToast(`Backed up to Cloud (${key})`);
+    } catch {
+      if (showToast) showToast('Cloud backup requires Express backend');
+    } finally {
+      setIsSyncBusy(false);
+    }
+  };
+
+  const handleCloudRestore = async () => {
+    const key = syncKeyInput.trim().toUpperCase();
+    if (key.length < 4) {
+      if (showToast) showToast('Enter a valid Sync Key (min 4 chars)');
+      return;
+    }
+    setIsSyncBusy(true);
+    try {
+      const res = await fetchLibraryFromCloud(key);
+      const doc = res?.data;
+      if (!doc) throw new Error('Empty');
+      localStorage.setItem('masakali_cloud_sync_key', key);
+      if (Array.isArray(doc.likedTracks)) localStorage.setItem('as_music_liked_tracks', JSON.stringify(doc.likedTracks));
+      if (Array.isArray(doc.customPlaylists)) localStorage.setItem('as_music_custom_playlists', JSON.stringify(doc.customPlaylists));
+      if (Array.isArray(doc.listeningHistory)) {
+        localStorage.setItem('masakali_history', JSON.stringify(doc.listeningHistory));
+        localStorage.setItem('as_music_history', JSON.stringify(doc.listeningHistory));
+      }
+      if (doc.userTaste) localStorage.setItem('masakali_user_taste', JSON.stringify(doc.userTaste));
+      if (doc.stats) localStorage.setItem('as_music_stats', JSON.stringify(doc.stats));
+      window.dispatchEvent(new Event('as_music_stats_updated'));
+      if (showToast) showToast('Library restored! Reloading...');
+      setTimeout(() => window.location.reload(), 900);
+    } catch {
+      if (showToast) showToast('Sync Key not found or backend offline');
+    } finally {
+      setIsSyncBusy(false);
+    }
+  };
 
   // Local Profile state persisted in localStorage
   const [profile, setProfile] = useState(() => {
@@ -646,6 +705,55 @@ export default function SettingsDrawer({
                 <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />
               </button>
             )}
+
+            {/* Cloud Library Sync (MongoDB) */}
+            <div className={`p-3.5 rounded-2xl border space-y-2.5 ${
+              isDark ? 'bg-zinc-900 border-zinc-800 text-white' : 'bg-zinc-50 border-zinc-200 text-zinc-950'
+            }`}>
+              <div className="flex items-center gap-2.5">
+                <div className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${
+                  isDark ? 'bg-black border-zinc-700 text-white' : 'bg-white border-zinc-200 text-black'
+                }`}>
+                  <Cloud className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold tracking-tight">Cloud Library Sync</div>
+                  <p className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                    Backup & restore likes, playlists & history across devices
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={syncKeyInput}
+                  onChange={(e) => setSyncKeyInput(e.target.value.toUpperCase())}
+                  placeholder="Sync Key (e.g. MSK12345)"
+                  maxLength={24}
+                  className={`flex-1 min-w-0 px-3 py-1.5 rounded-xl text-xs font-mono border focus:outline-none ${
+                    isDark ? 'bg-black border-zinc-800 text-white placeholder-zinc-600' : 'bg-white border-zinc-300 text-black placeholder-zinc-400'
+                  }`}
+                />
+                <button
+                  onClick={handleCloudBackup}
+                  disabled={isSyncBusy}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 ${
+                    isDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-black text-white hover:bg-zinc-800'
+                  }`}
+                >
+                  {isSyncBusy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : 'Backup'}
+                </button>
+                <button
+                  onClick={handleCloudRestore}
+                  disabled={isSyncBusy}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border shrink-0 ${
+                    isDark ? 'border-zinc-700 text-zinc-200 hover:bg-zinc-800' : 'border-zinc-300 text-zinc-800 hover:bg-zinc-200'
+                  }`}
+                >
+                  Restore
+                </button>
+              </div>
+            </div>
 
             {onShareApp && (
               <button
