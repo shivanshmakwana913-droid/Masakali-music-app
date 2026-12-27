@@ -3,20 +3,17 @@
 
 const PIPED_MIRRORS = [
   'https://api.piped.private.coffee',
-  'https://pipedapi.kavin.rocks',
-  'https://pipedapi.us.projectsegfau.lt'
+  'https://pipedapi.kavin.rocks'
 ];
 
 const INVIDIOUS_MIRRORS = [
   'https://invidious.nerdvpn.de',
-  'https://inv.nadeko.net',
   'https://yewtu.be'
 ];
 
-const JIOSAAVN_MIRRORS = [
-  'https://saavn.dev/api',
-  'https://jiosaavn-api-privatecvc2.vercel.app'
-];
+// Note: saavn.dev and jiosaavn-api-privatecvc2.vercel.app are dead/402;
+// /api/search/songs queries official www.jiosaavn.com/api.php v4 directly.
+const JIOSAAVN_MIRRORS = [];
 
 const MIRROR_COOLDOWN_MS = 120_000;
 const mirrorCooldowns = new Map();
@@ -122,8 +119,8 @@ function normalizePipedItem(item) {
   const id = extractYtIdFromUrl(item?.url || item?.id);
   const duration = Number(item?.duration || 0);
   if (!id || !item?.title) return null;
-  // Filter out shorts, reels, and clips under 90 seconds
-  if (duration > 0 && duration < 90) return null;
+  // Filter out very short clips/reels under 45 seconds and hour-long jukeboxes
+  if (duration > 0 && duration < 45) return null;
   if (duration > 900) return null; // Skip 1-hour jukeboxes/compilations
 
   const artist = String(item.uploaderName || item.author || 'YouTube Music')
@@ -262,7 +259,7 @@ export function fetchYouTubeAutocomplete(query) {
 async function racePipedSearch(query, externalSignal) {
   return Promise.any(
     getActiveMirrors(PIPED_MIRRORS).map(async (mirror) => {
-      const { signal, cleanup } = createTimeoutAbort(2000, externalSignal);
+      const { signal, cleanup } = createTimeoutAbort(3500, externalSignal);
       try {
         const res = await fetch(`${mirror}/search?q=${encodeURIComponent(query)}&filter=music_songs`, {
           signal
@@ -285,7 +282,7 @@ async function racePipedSearch(query, externalSignal) {
 async function raceInvidiousSearch(query, externalSignal) {
   return Promise.any(
     getActiveMirrors(INVIDIOUS_MIRRORS).map(async (mirror) => {
-      const { signal, cleanup } = createTimeoutAbort(2000, externalSignal);
+      const { signal, cleanup } = createTimeoutAbort(3500, externalSignal);
       try {
         const res = await fetch(`${mirror}/api/v1/search?q=${encodeURIComponent(query)}&type=video`, {
           signal
@@ -307,7 +304,7 @@ async function raceInvidiousSearch(query, externalSignal) {
 
 async function raceSaavnSearch(query, limit = 25, externalSignal) {
   if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
-    const { signal, cleanup } = createTimeoutAbort(2200, externalSignal);
+    const { signal, cleanup } = createTimeoutAbort(4500, externalSignal);
     try {
       const resp = await fetch(`/api/search/songs?q=${encodeURIComponent(query)}&limit=${limit}`, {
         signal
@@ -323,9 +320,10 @@ async function raceSaavnSearch(query, limit = 25, externalSignal) {
     }
   }
 
+  if (JIOSAAVN_MIRRORS.length === 0) return [];
   return Promise.any(
     getActiveMirrors(JIOSAAVN_MIRRORS).map(async (mirror) => {
-      const { signal, cleanup } = createTimeoutAbort(2500, externalSignal);
+      const { signal, cleanup } = createTimeoutAbort(3000, externalSignal);
       try {
         const res = await fetch(`${mirror}/search/songs?query=${encodeURIComponent(query)}&limit=${limit}`, {
           signal
@@ -577,7 +575,7 @@ export async function searchYouTubeDirect(query, limit = 30, externalSignal) {
     tasks.forEach((p, idx) => {
       p.then((list) => {
         if (Array.isArray(list) && list.length > 0 && !graceTimer) {
-          const graceMs = idx === 0 && list.length >= 8 ? 80 : 160;
+          const graceMs = idx === 0 && list.length >= 5 ? 150 : 400;
           graceTimer = setTimeout(finish, graceMs);
         }
       })

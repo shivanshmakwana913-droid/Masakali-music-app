@@ -23,10 +23,109 @@ function decodeHtml(str = '') {
     .trim();
 }
 
-async function resolveSaavnTrack({ id = '', title = '', artist = '' }) {
+function normalizeMatchText(str = '') {
+  return decodeHtml(str)
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\b(official|video|audio|lyric|lyrics|lyrical|full\s*song|hd|4k|8k|from\s+[^,]+)\b/gi, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getCandidateArtistText(item) {
+  const primaryArtists = item?.more_info?.artistMap?.primary_artists;
+  if (Array.isArray(primaryArtists) && primaryArtists.length > 0) {
+    return primaryArtists.map((a) => a.name).filter(Boolean).join(', ');
+  }
+  return String(item?.subtitle || '').split(' - ')[0] || '';
+}
+
+function pickBestSaavnCandidate(results, { title = '', artist = '', duration = 0 }) {
+  if (!Array.isArray(results) || results.length === 0) return null;
+  const targetTitle = normalizeMatchText(title);
+  const targetTitleCompact = targetTitle.replace(/\s+/g, '');
+  const targetTitleTokens = targetTitle.split(' ').filter((w) => w.length >= 2);
+  const targetArtist = normalizeMatchText(artist);
+  const targetArtistTokens = targetArtist.split(' ').filter((w) => w.length >= 2);
+  const targetDuration = Number(duration) || 0;
+  const wantsVariant = GARBAGE_REGEX.test(`${title} ${artist}`);
+
+  let best = null;
+  let bestScore = -Infinity;
+
+  for (const r of results) {
+    const rawTitle = decodeHtml(r?.title || r?.song || '');
+    const rawArtist = decodeHtml(getCandidateArtistText(r));
+    const candTitle = normalizeMatchText(rawTitle);
+    const candTitleCompact = candTitle.replace(/\s+/g, '');
+    const candArtist = normalizeMatchText(rawArtist);
+    const candDuration = Number(r?.more_info?.duration || r?.duration || 0) || 0;
+
+    let score = 0;
+    const isExactTitle = Boolean(
+      targetTitleCompact &&
+      (candTitleCompact === targetTitleCompact || (targetTitle && candTitle === targetTitle))
+    );
+    const isPrefixTitle = Boolean(
+      targetTitleCompact &&
+      (candTitleCompact.startsWith(targetTitleCompact) || targetTitleCompact.startsWith(candTitleCompact))
+    );
+
+    if (isExactTitle) score += 120;
+    else if (isPrefixTitle) score += 65;
+
+    let titleHits = 0;
+    for (const tok of targetTitleTokens) {
+      if (candTitle.includes(tok)) titleHits += 1;
+    }
+    if (targetTitleTokens.length > 0) {
+      score += (titleHits / targetTitleTokens.length) * 60;
+    }
+
+    let artistHits = 0;
+    for (const tok of targetArtistTokens) {
+      if (candArtist.includes(tok)) artistHits += 1;
+    }
+    if (targetArtistTokens.length > 0 && artistHits > 0) {
+      score += (artistHits / targetArtistTokens.length) * 40;
+    }
+
+    // Duration proximity check (prevents matching unrelated tracks or shorts)
+    if (targetDuration > 0 && candDuration > 0) {
+      const diff = Math.abs(targetDuration - candDuration);
+      if (diff <= 4) score += 35;
+      else if (diff <= 12) score += 20;
+      else if (diff <= 25) score += 5;
+      else if (diff > 45) score -= 50;
+    }
+
+    const isVariant = GARBAGE_REGEX.test(`${rawTitle} ${rawArtist}`);
+    if (!wantsVariant && isVariant) score -= 80;
+
+    // Require genuine title similarity when title was provided
+    const hasTitleMatch =
+      !targetTitleTokens.length ||
+      isExactTitle ||
+      isPrefixTitle ||
+      titleHits / targetTitleTokens.length >= 0.6;
+
+    if (!hasTitleMatch) continue;
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = r;
+    }
+  }
+
+  return best && bestScore >= 40 ? best : null;
+}
+
+async function resolveSaavnTrack({ id = '', title = '', artist = '', duration = 0 }) {
   const cleanId = String(id || '').replace(/^saavn_/, '').trim();
   const query = `${title} ${artist}`.trim();
-  const cacheKey = cleanId || query.toLowerCase();
+  const cacheKey = cleanId || `${query.toLowerCase()}::${Math.round(Number(duration) || 0)}`;
   if (!cacheKey) return null;
 
   const cached = resolvedCdnCache.get(cacheKey);
@@ -40,7 +139,7 @@ async function resolveSaavnTrack({ id = '', title = '', artist = '' }) {
     try {
       const dRes = await fetch(
         `https://www.jiosaavn.com/api.php?__call=song.getDetails&pids=${encodeURIComponent(cleanId)}&api_version=4&_format=json&_marker=0&ctx=web6dot0`,
-        { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(3500) }
+        { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(4500) }
       );
       if (dRes.ok) {
         const dJson = await dRes.json();
@@ -51,16 +150,13 @@ async function resolveSaavnTrack({ id = '', title = '', artist = '' }) {
 
   if (!candidate && query) {
     const sRes = await fetch(
-      `https://www.jiosaavn.com/api.php?__call=search.getResults&q=${encodeURIComponent(query)}&api_version=4&_format=json&_marker=0&ctx=web6dot0`,
-      { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(3500) }
+      `https://www.jiosaavn.com/api.php?__call=search.getResults&q=${encodeURIComponent(query)}&n=10&api_version=4&_format=json&_marker=0&ctx=web6dot0`,
+      { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(4500) }
     );
     if (sRes.ok) {
       const sJson = await sRes.json();
       const results = Array.isArray(sJson?.results) ? sJson.results : [];
-      const wantsVariant = GARBAGE_REGEX.test(query);
-      candidate = (wantsVariant
-        ? results[0]
-        : results.find((r) => !GARBAGE_REGEX.test(String(r?.title || r?.song || '')))) || results[0];
+      candidate = pickBestSaavnCandidate(results, { title, artist, duration });
     }
   }
 
@@ -119,13 +215,13 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length, Content-Type');
   if (req.method === 'OPTIONS') return res.status(204).end();
 
-  const { id = '', title = '', artist = '', probe = '' } = req.query || {};
+  const { id = '', title = '', artist = '', duration = '', probe = '' } = req.query || {};
   if (!id && !title) {
     return res.status(400).json({ error: 'id or title is required' });
   }
 
   try {
-    const resolved = await resolveSaavnTrack({ id, title, artist });
+    const resolved = await resolveSaavnTrack({ id, title, artist, duration: Number(duration) || 0 });
     if (!resolved?.cdnUrl) {
       return res.status(404).json({ error: 'No clean JioSaavn stream found' });
     }

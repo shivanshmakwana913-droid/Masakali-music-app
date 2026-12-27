@@ -501,7 +501,9 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
   // Rank strictly by priority tier (Exact Lyrics > Strong Lyrics > Partial Lyrics > Exact Title > Title/Artist > Other)
   const rankedTracks = rankOfficialTracks(tracks, cleanQ);
 
-  // Deduplicate songs by ID and by normalized (coreTitle + primaryArtist) while keeping the highest-ranked entry
+  // Deduplicate songs by ID and by (coreTitle + primaryArtist + versionType) so alternate valid versions
+  // (e.g., Reprise, Acoustic, Unplugged, Remix) are preserved alongside the original track.
+  const versionRegex = /\b(lofi|lo-fi|slowed|reverb|remix|mashup|unplugged|cover|reprise|acoustic|8d|sped up|nightcore)\b/i;
   const dedupedTracks = [];
   const seenIds = new Set();
   const seenSongKeys = new Set();
@@ -509,7 +511,9 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
     if (!t?.id || seenIds.has(t.id)) continue;
     const primaryArtist = String(t.artist || '').split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim().toLowerCase().replace(/[^a-z0-9]/g, '');
     const coreTitle = normalizeSongCoreTitle(t.title || '');
-    const songKey = coreTitle && primaryArtist ? `${coreTitle}::${primaryArtist}` : '';
+    const vMatch = String(t.title || '').match(versionRegex);
+    const vTag = vMatch ? vMatch[1].toLowerCase() : 'orig';
+    const songKey = coreTitle && primaryArtist ? `${coreTitle}::${primaryArtist}::${vTag}` : '';
     if (songKey && seenSongKeys.has(songKey)) continue;
     seenIds.add(t.id);
     if (songKey) seenSongKeys.add(songKey);
@@ -528,7 +532,9 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
     isRealBackend: true
   };
 
-  if (payload.tracks.length > 0 && !signal?.aborted) {
+  // Prevent cache poisoning: only cache results containing primary-source tracks (JioSaavn/YouTube)
+  const hasPrimarySource = payload.tracks.some((t) => t?.source === 'jiosaavn' || t?.source === 'youtube');
+  if (payload.tracks.length > 0 && hasPrimarySource && !signal?.aborted) {
     writeSearchCache(cacheKey, payload);
   }
 

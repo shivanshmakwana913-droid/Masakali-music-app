@@ -24,60 +24,116 @@ function formatDuration(sec = 210) {
   return `${m}:${r < 10 ? '0' : ''}${r}`;
 }
 
+function normalizeSearchQuery(raw = '') {
+  return String(raw || '')
+    .replace(/\b(official|video|audio|lyric|lyrics|lyrical|full\s*song|mp3|download|hd|4k|8k)\b/gi, ' ')
+    .replace(/[^\p{L}\p{N}\s']/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildAltSpellings(query = '') {
+  const alts = [];
+  const cleaned = normalizeSearchQuery(query);
+  if (cleaned && cleaned.toLowerCase() !== query.toLowerCase()) alts.push(cleaned);
+
+  const phonetic = (cleaned || query)
+    .replace(/\bpyaar\b/gi, 'pyar')
+    .replace(/\bdeewana\b/gi, 'diwana')
+    .replace(/\bzindagi\b/gi, 'jindagi')
+    .replace(/\bintezaar\b/gi, 'intezar')
+    .replace(/\bibaadat\b/gi, 'ibadat')
+    .replace(/\btujhko\b/gi, 'tujko')
+    .replace(/\bmujhe\b/gi, 'muje')
+    .replace(/\baa\b/gi, 'a')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (phonetic && phonetic.toLowerCase() !== (cleaned || query).toLowerCase()) alts.push(phonetic);
+
+  return [...new Set(alts)];
+}
+
+async function fetchSaavnResults(query, limit, page) {
+  const resp = await fetch(
+    `https://www.jiosaavn.com/api.php?__call=search.getResults&q=${encodeURIComponent(query)}&n=${limit}&p=${page}&api_version=4&_format=json&_marker=0&ctx=web6dot0`,
+    { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(4500) }
+  );
+  if (!resp.ok) return [];
+  const data = await resp.json();
+  return Array.isArray(data?.results) ? data.results : [];
+}
+
+function mapSaavnTrack(item) {
+  const duration = Number(item?.more_info?.duration || item?.duration || 210) || 210;
+  const primaryArtists = item?.more_info?.artistMap?.primary_artists;
+  const artistName = Array.isArray(primaryArtists) && primaryArtists.length > 0
+    ? primaryArtists.map((a) => a.name).filter(Boolean).join(', ')
+    : (item?.subtitle || 'Artist');
+  const title = decodeHtml(item.title || item.song || '');
+  const artist = decodeHtml(artistName);
+  const rawImg = String(item.image || '').replace(/^http:\/\//i, 'https://');
+  const cover = rawImg ? rawImg.replace(/150x150|50x50/g, '500x500') : '/logo.png';
+  const thumbnail = rawImg ? rawImg.replace(/500x500|50x50/g, '150x150') : '/logo.png';
+  const streamUrl = `/api/audio/stream?id=saavn_${encodeURIComponent(item.id)}&title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`;
+
+  return {
+    id: `saavn_${item.id}`,
+    title,
+    artist,
+    album: decodeHtml(item?.more_info?.album || item?.album || 'Single'),
+    duration,
+    durationFormatted: formatDuration(duration),
+    cover,
+    thumbnail,
+    audioUrl: streamUrl,
+    directAudioUrl: streamUrl,
+    source: 'jiosaavn',
+    isOfficialChannel: true,
+    language: item.language || item?.more_info?.language || '',
+    genre: item.language || item?.more_info?.language || 'Music',
+    year: item.year || '',
+    tags: ['JioSaavn', item.language || item?.more_info?.language || 'Music']
+  };
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 
-  const { q = '', limit = '20' } = req.query || {};
+  const { q = '', limit = '20', page = '1' } = req.query || {};
   const query = String(q).trim();
   if (!query) return res.status(200).json({ tracks: [] });
 
+  const safeLimit = Math.min(30, Math.max(5, Number(limit) || 20));
+  const safePage = Math.max(1, Number(page) || 1);
+
   try {
-    const resp = await fetch(
-      `https://www.jiosaavn.com/api.php?__call=search.getResults&q=${encodeURIComponent(query)}&n=${Math.min(30, Number(limit) || 20)}&api_version=4&_format=json&_marker=0&ctx=web6dot0`,
-      { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(4000) }
-    );
-    if (!resp.ok) return res.status(200).json({ tracks: [] });
-    const data = await resp.json();
-    const list = Array.isArray(data?.results) ? data.results : [];
+    let list = await fetchSaavnResults(query, safeLimit, safePage);
+
+    // Fallback expansion for page 1 if query had noise words, punctuation, or alternate Roman-Hindi spelling
+    if (safePage === 1 && list.length < 3) {
+      const seen = new Set(list.map((i) => i?.id).filter(Boolean));
+      const alts = buildAltSpellings(query);
+      for (const altQ of alts) {
+        if (list.length >= safeLimit) break;
+        const extra = await fetchSaavnResults(altQ, safeLimit, 1).catch(() => []);
+        for (const item of extra) {
+          if (item?.id && !seen.has(item.id)) {
+            seen.add(item.id);
+            list.push(item);
+          }
+        }
+      }
+    }
 
     const tracks = list
       .filter((item) => item?.id && (item.title || item.song))
-      .map((item) => {
-        const duration = Number(item?.more_info?.duration || item?.duration || 210) || 210;
-        const primaryArtists = item?.more_info?.artistMap?.primary_artists;
-        const artistName = Array.isArray(primaryArtists) && primaryArtists.length > 0
-          ? primaryArtists.map((a) => a.name).filter(Boolean).join(', ')
-          : (item?.subtitle || 'Artist');
-        const title = decodeHtml(item.title || item.song || '');
-        const artist = decodeHtml(artistName);
-        const cover = String(item.image || '')
-          .replace(/150x150|50x50/g, '500x500')
-          .replace(/^http:\/\//i, 'https://');
-        const streamUrl = `/api/audio/stream?id=saavn_${encodeURIComponent(item.id)}&title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`;
-
-        return {
-          id: `saavn_${item.id}`,
-          title,
-          artist,
-          album: decodeHtml(item?.more_info?.album || item?.album || 'Single'),
-          duration,
-          durationFormatted: formatDuration(duration),
-          cover: cover || '/logo.png',
-          thumbnail: cover || '/logo.png',
-          audioUrl: streamUrl,
-          directAudioUrl: streamUrl,
-          source: 'jiosaavn',
-          isOfficialChannel: true,
-          genre: item.language || item?.more_info?.language || 'Music',
-          tags: ['JioSaavn', item.language || item?.more_info?.language || 'Music']
-        };
-      });
+      .map(mapSaavnTrack);
 
     res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
-    return res.status(200).json({ tracks });
+    return res.status(200).json({ tracks, page: safePage, hasMore: tracks.length >= safeLimit });
   } catch {
-    return res.status(200).json({ tracks: [] });
+    return res.status(200).json({ tracks: [], page: safePage, hasMore: false });
   }
 }

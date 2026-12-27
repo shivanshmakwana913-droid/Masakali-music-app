@@ -52,12 +52,48 @@ export function invalidateCachedAudio(trackId) {
   if (trackId) resolvedStreamCache.delete(trackId);
 }
 
+function normalizeStrict(str = '') {
+  return decodeHtmlEntities(str)
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\b(official|video|audio|lyric|lyrics|lyrical|full\s*song|hd|4k|8k)\b/gi, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isStrictTrackMatch(candidateTitle, candidateArtist, candidateDuration, targetTrack) {
+  const tTitle = normalizeStrict(targetTrack?.title || '');
+  const cTitle = normalizeStrict(candidateTitle || '');
+  if (!tTitle || !cTitle) return false;
+
+  const tCompact = tTitle.replace(/\s+/g, '');
+  const cCompact = cTitle.replace(/\s+/g, '');
+  const tTokens = tTitle.split(' ').filter((w) => w.length >= 2);
+
+  const exactOrPrefix = cCompact === tCompact || cCompact.startsWith(tCompact) || tCompact.startsWith(cCompact);
+  const titleHits = tTokens.filter((tok) => cTitle.includes(tok)).length;
+  const titleRatio = tTokens.length > 0 ? titleHits / tTokens.length : 0;
+
+  if (!exactOrPrefix && titleRatio < 0.75) return false;
+
+  // Reject wildly mismatched durations (>45s difference)
+  const targetDur = Number(targetTrack?.duration) || 0;
+  const candDur = Number(candidateDuration) || 0;
+  if (targetDur > 0 && candDur > 0 && Math.abs(targetDur - candDur) > 45) {
+    return false;
+  }
+
+  return true;
+}
+
 /**
  * Primary Source: JioSaavn API
  * Fetches high-bitrate (320kbps/160kbps) direct AAC/MP4 audio stream URL,
- * clean metadata, and high-res (500x500) artwork.
+ * clean metadata, and high-res (500x500) artwork for the EXACT requested song.
  */
-async function resolveFromJioSaavn(query, timeoutMs = 3000, track = null) {
+async function resolveFromJioSaavn(query, timeoutMs = 4500, track = null) {
   if (!query && !track?.id) return null;
 
   // 1. Primary: Official JioSaavn 320kbps AAC/MP4 via serverless/backend proxy (/api/audio/stream?probe=1)
@@ -68,6 +104,9 @@ async function resolveFromJioSaavn(query, timeoutMs = 3000, track = null) {
       if (track?.title) params.set('title', String(track.title));
       else if (query) params.set('title', String(query));
       if (track?.artist) params.set('artist', String(track.artist));
+      if (track?.duration && Number(track.duration) > 0) {
+        params.set('duration', String(Math.round(Number(track.duration))));
+      }
 
       const res = await fetch(`/api/audio/stream?${params.toString()}`, {
         signal: AbortSignal.timeout(timeoutMs)
@@ -92,10 +131,13 @@ async function resolveFromJioSaavn(query, timeoutMs = 3000, track = null) {
 
   const parseSaavnResponse = (json) => {
     const list = json?.data?.results || json?.results || [];
-    const item = (wantsVariant
-      ? list[0]
-      : list.find((r) => !garbageRegex.test(String(r?.name || r?.title || '')))) || list[0];
-    if (!item) throw new Error('No JioSaavn match');
+    const item = list.find((r) => {
+      const name = String(r?.name || r?.title || '');
+      if (!wantsVariant && garbageRegex.test(name)) return false;
+      const artists = r?.artists?.primary?.map((a) => a.name).join(', ') || r?.primaryArtists || '';
+      return isStrictTrackMatch(name, artists, r?.duration, track || { title: query });
+    });
+    if (!item) throw new Error('No exact JioSaavn match');
 
     const dl = Array.isArray(item.downloadUrl) ? [...item.downloadUrl] : [];
     dl.sort((a, b) => (parseInt(b?.quality, 10) || 0) - (parseInt(a?.quality, 10) || 0));
@@ -148,25 +190,29 @@ async function resolveFromJioSaavn(query, timeoutMs = 3000, track = null) {
 }
 
 /**
- * Secondary Fallback: YouTube (Piped / Invidious audio-only) + Audius
- * Uses videoId directly when available, or searches by "song title + artist name".
+ * Secondary Fallback: Exact YouTube (Piped / Invidious audio-only) + strict Audius match.
+ * Never replaces the selected song with a random or loosely related track.
  */
-async function resolveFromSecondaryFallback(track, query, timeoutMs = 2800) {
+async function resolveFromSecondaryFallback(track, query, timeoutMs = 3500) {
   const candidates = [];
 
   if (isValidYouTubeId(track?.id)) {
+    // Only extract audio for the EXACT selected YouTube videoId
     candidates.push(
       fetchYouTubeAudioStream(track.id).then((url) => {
         if (!url) throw new Error('No direct YT audio stream');
         return { url, source: 'youtube-audio' };
       })
     );
-  } else if (query) {
+  } else if (query && track?.title) {
     candidates.push(
-      searchYouTubeDirect(query, 4)
+      searchYouTubeDirect(query, 6)
         .then(async (items) => {
-          const ytMatch = (items || []).find((m) => isValidYouTubeId(m.id));
-          if (!ytMatch) throw new Error('No YT fallback match');
+          const ytMatch = (items || []).find((m) =>
+            isValidYouTubeId(m.id) &&
+            isStrictTrackMatch(m.title, m.artist, m.duration, track)
+          );
+          if (!ytMatch) throw new Error('No exact YT fallback match');
           const url = await fetchYouTubeAudioStream(ytMatch.id);
           if (!url) throw new Error('No YT fallback audio stream');
           return { url, source: 'youtube-audio', youtubeId: ytMatch.id };
@@ -174,7 +220,8 @@ async function resolveFromSecondaryFallback(track, query, timeoutMs = 2800) {
     );
   }
 
-  if (query) {
+  // Only allow Audius fallback if it passes strict title + duration verification
+  if (query && track?.title && !isValidYouTubeId(track?.id)) {
     candidates.push(
       fetch(
         `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=Masakali`,
@@ -187,25 +234,16 @@ async function resolveFromSecondaryFallback(track, query, timeoutMs = 2800) {
         .then((json) => {
           const wantsVariant = /\b(slowed|reverb|8d|lofi|lo-fi|karaoke|ringtone|cover|remix|mashup)\b/i.test(query);
           const garbageRegex = /\b(slowed|reverb|8d|lofi|lo-fi|karaoke|ringtone|cover|remix|mashup)\b/i;
-          const titleTokens = String(track?.title || query)
-            .toLowerCase()
-            .replace(/[^a-z0-9\s]/g, ' ')
-            .split(/\s+/)
-            .filter((w) => w.length >= 3);
 
-          const first = (json?.data || []).find((t) => {
+          const exactMatch = (json?.data || []).find((t) => {
             if (!t?.id || (t.duration && t.duration < 75)) return false;
             const tTitle = String(t.title || '');
             if (!wantsVariant && garbageRegex.test(tTitle)) return false;
-            if (titleTokens.length > 0) {
-              const lower = tTitle.toLowerCase();
-              return titleTokens.some((tok) => lower.includes(tok));
-            }
-            return true;
+            return isStrictTrackMatch(tTitle, t.user?.name || '', t.duration, track);
           });
-          if (!first?.id) throw new Error('No clean Audius match');
+          if (!exactMatch?.id) throw new Error('No exact Audius match');
           return {
-            url: `https://discoveryprovider.audius.co/v1/tracks/${first.id}/stream?app_name=Masakali`,
+            url: `https://discoveryprovider.audius.co/v1/tracks/${exactMatch.id}/stream?app_name=Masakali`,
             source: 'audius'
           };
         })
