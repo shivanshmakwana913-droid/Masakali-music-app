@@ -22,6 +22,28 @@ const MIRROR_COOLDOWN_MS = 120_000;
 const mirrorCooldowns = new Map();
 const trackMetaCache = new Map();
 
+function createTimeoutAbort(ms, externalSignal) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    }
+  };
+}
+
 function getActiveMirrors(mirrors) {
   const now = Date.now();
   const healthy = mirrors.filter((m) => (mirrorCooldowns.get(m) || 0) <= now);
@@ -79,6 +101,16 @@ export function getHighResYtThumb(url, videoId) {
   return '/logo.png';
 }
 
+export function getFastSearchThumb(url, videoId) {
+  if (isValidYouTubeId(videoId)) {
+    return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+  }
+  if (url && typeof url === 'string' && url.startsWith('http')) {
+    return url.replace('http://', 'https://');
+  }
+  return '/logo.png';
+}
+
 function extractYtIdFromUrl(urlOrId = '') {
   const s = String(urlOrId || '').trim();
   if (isValidYouTubeId(s)) return s;
@@ -106,7 +138,7 @@ function normalizePipedItem(item) {
     duration: duration || 210,
     durationFormatted: formatDuration(duration || 210),
     cover: getHighResYtThumb(item.thumbnail, id),
-    thumbnail: getHighResYtThumb(item.thumbnail, id),
+    thumbnail: getFastSearchThumb(item.thumbnail, id),
     source: 'youtube',
     isYouTube: true,
     isOfficialChannel: Boolean(item.uploaderVerified || /-\s*Topic|VEVO|T-Series|Sony Music|Zee Music|Saregama|YRF|Tips|Speed Records/i.test(item.uploaderName || '')),
@@ -134,7 +166,7 @@ function normalizeInvidiousItem(item) {
     duration: duration || 210,
     durationFormatted: formatDuration(duration || 210),
     cover: getHighResYtThumb(item.videoThumbnails?.[0]?.url, id),
-    thumbnail: getHighResYtThumb(item.videoThumbnails?.[0]?.url, id),
+    thumbnail: getFastSearchThumb(item.videoThumbnails?.[0]?.url, id),
     source: 'youtube',
     isYouTube: true,
     isOfficialChannel: Boolean(/-\s*Topic|VEVO|T-Series|Sony Music|Zee Music|Saregama|YRF|Tips|Speed Records/i.test(item.author || '')),
@@ -154,6 +186,7 @@ function normalizeSaavnItem(item) {
   const dlLink = bestDl?.link || bestDl?.url;
   const imgList = Array.isArray(item.image) ? item.image : [];
   const bestImg = imgList[imgList.length - 1]?.link || imgList[imgList.length - 1]?.url || imgList[0]?.link || imgList[0]?.url || '/logo.png';
+  const medImg = imgList[1]?.link || imgList[1]?.url || imgList[0]?.link || imgList[0]?.url || bestImg;
   const artists = item.artists?.primary?.map((a) => a.name).join(', ') || item.primaryArtists || 'Artist';
 
   return {
@@ -164,7 +197,7 @@ function normalizeSaavnItem(item) {
     duration: duration || 210,
     durationFormatted: formatDuration(duration || 210),
     cover: String(bestImg).replace('http://', 'https://'),
-    thumbnail: String(bestImg).replace('http://', 'https://'),
+    thumbnail: String(medImg).replace('http://', 'https://'),
     directAudioUrl: dlLink ? String(dlLink).replace('http://', 'https://') : null,
     audioUrl: dlLink ? String(dlLink).replace('http://', 'https://') : null,
     source: 'jiosaavn',
@@ -226,12 +259,13 @@ export function fetchYouTubeAutocomplete(query) {
   });
 }
 
-async function racePipedSearch(query) {
+async function racePipedSearch(query, externalSignal) {
   return Promise.any(
     getActiveMirrors(PIPED_MIRRORS).map(async (mirror) => {
+      const { signal, cleanup } = createTimeoutAbort(2000, externalSignal);
       try {
         const res = await fetch(`${mirror}/search?q=${encodeURIComponent(query)}&filter=music_songs`, {
-          signal: AbortSignal.timeout(2000)
+          signal
         });
         if (!res.ok) throw new Error(`Piped ${res.status}`);
         const data = await res.json();
@@ -239,19 +273,22 @@ async function racePipedSearch(query) {
         if (items.length === 0) throw new Error('Empty Piped');
         return items;
       } catch (err) {
-        markMirrorFailed(mirror);
+        if (!externalSignal?.aborted) markMirrorFailed(mirror);
         throw err;
+      } finally {
+        cleanup();
       }
     })
   );
 }
 
-async function raceInvidiousSearch(query) {
+async function raceInvidiousSearch(query, externalSignal) {
   return Promise.any(
     getActiveMirrors(INVIDIOUS_MIRRORS).map(async (mirror) => {
+      const { signal, cleanup } = createTimeoutAbort(2000, externalSignal);
       try {
         const res = await fetch(`${mirror}/api/v1/search?q=${encodeURIComponent(query)}&type=video`, {
-          signal: AbortSignal.timeout(2000)
+          signal
         });
         if (!res.ok) throw new Error(`Invidious ${res.status}`);
         const data = await res.json();
@@ -259,18 +296,21 @@ async function raceInvidiousSearch(query) {
         if (items.length === 0) throw new Error('Empty Invidious');
         return items;
       } catch (err) {
-        markMirrorFailed(mirror);
+        if (!externalSignal?.aborted) markMirrorFailed(mirror);
         throw err;
+      } finally {
+        cleanup();
       }
     })
   );
 }
 
-async function raceSaavnSearch(query, limit = 25) {
+async function raceSaavnSearch(query, limit = 25, externalSignal) {
   if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
+    const { signal, cleanup } = createTimeoutAbort(2200, externalSignal);
     try {
       const resp = await fetch(`/api/search/songs?q=${encodeURIComponent(query)}&limit=${limit}`, {
-        signal: AbortSignal.timeout(2200)
+        signal
       });
       if (resp.ok) {
         const data = await resp.json();
@@ -278,14 +318,17 @@ async function raceSaavnSearch(query, limit = 25) {
           return data.tracks;
         }
       }
-    } catch {}
+    } catch {} finally {
+      cleanup();
+    }
   }
 
   return Promise.any(
     getActiveMirrors(JIOSAAVN_MIRRORS).map(async (mirror) => {
+      const { signal, cleanup } = createTimeoutAbort(2500, externalSignal);
       try {
         const res = await fetch(`${mirror}/search/songs?query=${encodeURIComponent(query)}&limit=${limit}`, {
-          signal: AbortSignal.timeout(2500)
+          signal
         });
         if (!res.ok) throw new Error(`Saavn ${res.status}`);
         const data = await res.json();
@@ -294,8 +337,10 @@ async function raceSaavnSearch(query, limit = 25) {
         if (items.length === 0) throw new Error('Empty Saavn');
         return items;
       } catch (err) {
-        markMirrorFailed(mirror);
+        if (!externalSignal?.aborted) markMirrorFailed(mirror);
         throw err;
+      } finally {
+        cleanup();
       }
     })
   );
@@ -357,71 +402,137 @@ export async function fetchYouTubeAudioStream(videoId) {
   }
 }
 
+function normalizeCompareText(str = '') {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
- * Score and rank official original tracks #1 above covers, lo-fi, slowed, and remixes
+ * Strict 4-Tier Exact-Match Ranking & Anti-Remix Filtering
+ * Tier 1 (rank 4): Exact Title Match (normalized title equals query identically)
+ * Tier 2 (rank 3): Prefix / Clean Title Match (starts with query, official/original preferred over slowed+reverb/lofi/8D/bass-boosted)
+ * Tier 3 (rank 2): Title + Artist Match (both song title and artist name match the query, e.g. "Kesariya Arijit")
+ * Tier 4 (rank 1): Partial / Fuzzy Match (remaining relevant tracks containing query words)
  */
 export function rankOfficialTracks(tracks, query) {
   const cleanQ = String(query || '').trim().toLowerCase();
-  const normQ = cleanQ.replace(/[^a-z0-9]/g, '');
-  const wantsVariant = /\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore|live)\b/i.test(cleanQ);
-  const variantRegex = /\b(lofi|lo-fi|slowed|reverb|remix|cover|reprise|mashup|8d|instrumental|karaoke|unplugged|sped up|nightcore|1 min|shorts|ringtone|status)\b/i;
-  const officialRegex = /\b(official|topic|t-series|sony music|zee music|saregama|yrf|tips|venus|speed records|coke studio)\b/i;
-  const tokens = cleanQ.split(/\s+/).filter((w) => w.length >= 2);
+  const normQCompact = cleanQ.replace(/[^a-z0-9]/g, '');
+  const normQWords = normalizeCompareText(cleanQ);
+  const queryTokens = normQWords.split(' ').filter((w) => w.length >= 2);
+  const wantsVariant = /\b(lofi|lo-fi|slowed|reverb|bass[\s-]*boosted|remix|cover|reprise|mashup|8d|instrumental|karaoke|unplugged|sped\s*up|nightcore|live|dj)\b/i.test(cleanQ);
+  const variantRegex = /\b(lofi|lo-fi|slowed|reverb|bass[\s-]*boosted|remix|cover|reprise|mashup|8d|instrumental|karaoke|unplugged|sped\s*up|nightcore|1\s*min|shorts|ringtone|status|dj\s*mix)\b/i;
+  const officialRegex = /\b(official|topic|t-series|sony\s*music|zee\s*music|saregama|yrf|tips|venus|speed\s*records|coke\s*studio|vevo)\b/i;
 
   return [...tracks]
     .map((t, idx) => {
-      const titleLow = String(t.title || '').toLowerCase();
+      const rawTitle = String(t.title || '');
+      const titleLow = rawTitle.toLowerCase();
       const artistLow = String(t.artist || '').toLowerCase();
-      const normTitle = titleLow.replace(/[^a-z0-9]/g, '');
-      const coreTitle = normalizeSongCoreTitle(t.title);
+      const normTitleWords = normalizeCompareText(rawTitle);
+      const normTitleCompact = titleLow.replace(/[^a-z0-9]/g, '');
+      const coreTitleCompact = normalizeSongCoreTitle(rawTitle);
+      const normArtistWords = normalizeCompareText(artistLow);
+      const combinedWords = `${normTitleWords} ${normArtistWords}`.trim();
 
-      const isExactTitle = Boolean(normQ && (normTitle === normQ || coreTitle === normQ));
-      const isPrefixOrSubTitle = Boolean(normQ && (normTitle.startsWith(normQ) || coreTitle.startsWith(normQ) || normTitle.includes(normQ) || coreTitle.includes(normQ)));
-      const tokenHits = tokens.filter((tok) => titleLow.includes(tok) || artistLow.includes(tok)).length;
-      const isArtistOrTitleTokenMatch = Boolean(
-        isPrefixOrSubTitle ||
-        (cleanQ && artistLow.includes(cleanQ)) ||
-        (tokens.length > 0 && tokenHits >= Math.ceil(tokens.length * 0.5))
+      const isVariant = variantRegex.test(titleLow) || variantRegex.test(artistLow);
+      const isCleanOriginal = !isVariant;
+      const isOfficial = Boolean(t.isOfficialChannel || officialRegex.test(titleLow) || officialRegex.test(artistLow));
+
+      // Check Title Match & Artist Match
+      const isExactTitle = Boolean(
+        normQCompact &&
+        (normTitleCompact === normQCompact || coreTitleCompact === normQCompact || (normQWords && normTitleWords === normQWords))
+      );
+      const isPrefixTitle = Boolean(
+        normQCompact &&
+        (normTitleCompact.startsWith(normQCompact) ||
+          coreTitleCompact.startsWith(normQCompact) ||
+          (normQWords && normTitleWords.startsWith(normQWords)))
+      );
+      const titleTokenHits = queryTokens.filter((tok) => normTitleWords.includes(tok)).length;
+      const artistTokenHits = queryTokens.filter((tok) => normArtistWords.includes(tok)).length;
+      const combinedTokenHits = queryTokens.filter((tok) => combinedWords.includes(tok)).length;
+
+      const isTitleAndArtistMatch = Boolean(
+        queryTokens.length >= 2 &&
+        titleTokenHits >= 1 &&
+        artistTokenHits >= 1 &&
+        combinedTokenHits === queryTokens.length
+      );
+      const isStrongTitleAndArtist = Boolean(
+        queryTokens.length >= 2 &&
+        titleTokenHits >= 1 &&
+        artistTokenHits >= 1
       );
 
-      // Priority Tiers:
-      // 6: Exact Lyrics Match, 5: Strong Lyrics Match, 4: Partial Lyrics Match,
-      // 3: Exact Song Title Match, 2: Song Title / Artist Match, 1: Other Relevant Results
-      const lyricTier = Number(t.lyricMatchTier) || 0;
-      let priorityTier = 1;
-      if (lyricTier === 3) priorityTier = 6;
-      else if (lyricTier === 2) priorityTier = 5;
-      else if (lyricTier === 1) priorityTier = 4;
-      else if (isExactTitle) priorityTier = 3;
-      else if (isArtistOrTitleTokenMatch) priorityTier = 2;
-
-      let score = Math.max(0, 30 - idx) + (Number(t.lyricMatchScore) || 0);
-      if (t.directAudioUrl || t.source === 'jiosaavn') score += 35; // Direct HTML5 audio plays in background & with screen OFF
-      else if (t.isYouTube) score += 12;
-      if (t.isOfficialChannel || officialRegex.test(titleLow) || officialRegex.test(artistLow)) score += 45;
-
-      if (isExactTitle) score += 110;
-      else if (normQ && (normTitle.startsWith(normQ) || coreTitle.startsWith(normQ))) score += 50;
-      else if (normQ && (normTitle.includes(normQ) || coreTitle.includes(normQ))) score += 25;
-
-      score += tokenHits * 15;
-
-      if (!wantsVariant && (variantRegex.test(titleLow) || variantRegex.test(artistLow))) {
-        score -= 65;
+      // Strict Tier Assignment:
+      // 4 = Tier 1 (Exact Title Match)
+      // 3 = Tier 2 (Prefix / Clean Title Match)
+      // 2 = Tier 3 (Title + Artist Match)
+      // 1 = Tier 4 (Partial / Fuzzy Match)
+      let matchTier = 1;
+      if (isExactTitle && (wantsVariant || isCleanOriginal)) {
+        matchTier = 4;
+      } else if (isPrefixTitle) {
+        matchTier = 3;
+      } else if (isTitleAndArtistMatch || isStrongTitleAndArtist) {
+        matchTier = 2;
       }
 
-      return { t, priorityTier, score };
+      // Within exact title matches, keep clean official originals above remixes/slowed versions
+      let score = Math.max(0, 30 - idx);
+      if (isOfficial) score += 45;
+      if (isCleanOriginal) score += 40;
+      if (t.directAudioUrl || t.source === 'jiosaavn') score += 30;
+      else if (t.isYouTube) score += 10;
+
+      if (isExactTitle) score += 120;
+      else if (isPrefixTitle) score += 70;
+      else if (normQCompact && (normTitleCompact.includes(normQCompact) || coreTitleCompact.includes(normQCompact))) score += 35;
+
+      // Exact length closeness rewards "Kesariya" over "Kesariya (Extended Mix)"
+      if (isPrefixTitle && normTitleWords && normQWords) {
+        const extraChars = Math.max(0, normTitleWords.length - normQWords.length);
+        score -= Math.min(30, extraChars);
+      }
+
+      score += combinedTokenHits * 16;
+      if (isTitleAndArtistMatch) score += 35;
+
+      // Boost verified lyric matches ONLY when they don't overwrite an exact title match
+      const lyricTier = Number(t.lyricMatchTier) || 0;
+      if (matchTier === 1 && lyricTier > 0) {
+        score += lyricTier * 30 + (Number(t.lyricMatchScore) || 0) * 0.2;
+      }
+
+      // Heavily penalize slowed+reverb / lo-fi / 8D / bass-boosted unless explicitly requested
+      if (!wantsVariant && isVariant) {
+        score -= 110;
+      }
+
+      return { t, matchTier, score, isCleanOriginal };
     })
-    .sort((a, b) => (b.priorityTier - a.priorityTier) || (b.score - a.score))
+    .sort((a, b) => {
+      if (b.matchTier !== a.matchTier) return b.matchTier - a.matchTier;
+      if (!wantsVariant && a.isCleanOriginal !== b.isCleanOriginal) {
+        return a.isCleanOriginal ? -1 : 1;
+      }
+      return b.score - a.score;
+    })
     .map((x) => x.t);
 }
 
 /**
- * 2. Instant <500ms Client-Side YouTube + JioSaavn Parallel Search
+ * 2. Instant <500ms Client-Side YouTube + JioSaavn Parallel Search with AbortSignal cancellation
  */
-export async function searchYouTubeDirect(query, limit = 30) {
+export async function searchYouTubeDirect(query, limit = 30, externalSignal) {
   const cleanQ = String(query || '').trim();
-  if (!cleanQ) return [];
+  if (!cleanQ || externalSignal?.aborted) return [];
 
   const merged = [];
   const seenIds = new Set();
@@ -434,12 +545,12 @@ export async function searchYouTubeDirect(query, limit = 30) {
     }
   };
 
-  // Ultra-fast soft-race: finish immediately (80-180ms grace) once primary results arrive
-  // instead of blocking 750ms+ on slow or dead mirrors.
+  // Ultra-fast soft-race: finish immediately (80-160ms grace) once primary results arrive
+  // instead of blocking on slow or dead mirrors.
   const tasks = [
-    raceSaavnSearch(cleanQ, Math.min(25, limit)).then((list) => { pushAll(list); return list; }),
-    racePipedSearch(cleanQ).then((list) => { pushAll(list); return list; }),
-    raceInvidiousSearch(cleanQ).then((list) => { pushAll(list); return list; })
+    raceSaavnSearch(cleanQ, Math.min(25, limit), externalSignal).then((list) => { pushAll(list); return list; }),
+    racePipedSearch(cleanQ, externalSignal).then((list) => { pushAll(list); return list; }),
+    raceInvidiousSearch(cleanQ, externalSignal).then((list) => { pushAll(list); return list; })
   ];
 
   await new Promise((resolve) => {
@@ -451,13 +562,22 @@ export async function searchYouTubeDirect(query, limit = 30) {
       if (resolvedEarly) return;
       resolvedEarly = true;
       if (graceTimer) clearTimeout(graceTimer);
+      if (externalSignal) externalSignal.removeEventListener('abort', finish);
       resolve();
     };
+
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        finish();
+        return;
+      }
+      externalSignal.addEventListener('abort', finish, { once: true });
+    }
 
     tasks.forEach((p, idx) => {
       p.then((list) => {
         if (Array.isArray(list) && list.length > 0 && !graceTimer) {
-          const graceMs = idx === 0 && list.length >= 8 ? 80 : 180;
+          const graceMs = idx === 0 && list.length >= 8 ? 80 : 160;
           graceTimer = setTimeout(finish, graceMs);
         }
       })
@@ -469,17 +589,20 @@ export async function searchYouTubeDirect(query, limit = 30) {
     });
   });
 
+  if (externalSignal?.aborted) return [];
+
   // Audius fallback if all public mirrors were temporarily blocked
   if (merged.length === 0) {
+    const { signal, cleanup } = createTimeoutAbort(3200, externalSignal);
     try {
       const aRes = await fetch(
         `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(cleanQ)}&app_name=Masakali&limit=20`,
-        { signal: AbortSignal.timeout(3500) }
+        { signal }
       );
       if (aRes.ok) {
         const aJson = await aRes.json();
-        const wantsVariant = /\b(slowed|reverb|8d|lofi|lo-fi|karaoke|ringtone|cover|remix|mashup)\b/i.test(cleanQ);
-        const garbageRegex = /\b(slowed|reverb|8d|lofi|lo-fi|karaoke|ringtone|cover|remix|mashup)\b/i;
+        const wantsVariant = /\b(slowed|reverb|8d|lofi|lo-fi|bass[\s-]*boosted|karaoke|ringtone|cover|remix|mashup)\b/i.test(cleanQ);
+        const garbageRegex = /\b(slowed|reverb|8d|lofi|lo-fi|bass[\s-]*boosted|karaoke|ringtone|cover|remix|mashup)\b/i;
         const aTracks = (aJson?.data || [])
           .filter((a) => {
             if (!a?.id || !a?.title || (a.duration && a.duration < 75)) return false;
@@ -494,6 +617,7 @@ export async function searchYouTubeDirect(query, limit = 30) {
             duration: Number(a.duration || 180),
             durationFormatted: formatDuration(a.duration || 180),
             cover: a.artwork?.['480x480'] || a.artwork?.['150x150'] || '/logo.png',
+            thumbnail: a.artwork?.['150x150'] || a.artwork?.['480x480'] || '/logo.png',
             audioUrl: `https://discoveryprovider.audius.co/v1/tracks/${a.id}/stream?app_name=Masakali`,
             directAudioUrl: `https://discoveryprovider.audius.co/v1/tracks/${a.id}/stream?app_name=Masakali`,
             source: 'audius',
@@ -502,7 +626,9 @@ export async function searchYouTubeDirect(query, limit = 30) {
           }));
         pushAll(aTracks);
       }
-    } catch (_) {}
+    } catch (_) {} finally {
+      cleanup();
+    }
   }
 
   return rankOfficialTracks(merged, cleanQ).slice(0, limit);

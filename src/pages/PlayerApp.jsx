@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import {
   Search, Play, Pause, Heart, Sparkles, Sliders, Mic2,
   Disc3, Radio, Waves, Music, X, ListPlus, Download, Check,
@@ -11,8 +11,10 @@ import { useRecommendationFeed } from '../hooks/useRecommendationFeed';
 import { useBackNavigation } from '../hooks/useBackNavigation';
 import {
   searchMusic,
+  getCachedSearchResults,
   fetchLyrics,
   fetchTrendingMusic,
+  getCachedTrendingMusic,
   wakeUpBackend,
   fetchSearchSuggestions,
   generateMoodMix,
@@ -42,19 +44,19 @@ import { recordLikeSignal } from '../utils/tasteEngine';
 import Sidebar from '../components/player/Sidebar';
 import MobileTabBar from '../components/player/MobileTabBar';
 import MiniPlayer from '../components/player/MiniPlayer';
-import AudioStudioDrawer from '../components/player/AudioStudioDrawer';
-import SyncedLyricsDrawer from '../components/player/SyncedLyricsDrawer';
-import SmartQueueDrawer from '../components/player/SmartQueueDrawer';
-import FullScreenPlayer from '../components/player/FullScreenPlayer';
-import TrackActionSheet from '../components/player/TrackActionSheet';
-import RingtoneClipperModal from '../components/player/RingtoneClipperModal';
-import LyricStatusCardModal from '../components/player/LyricStatusCardModal';
-import SupportDevModal from '../components/player/SupportDevModal';
-import ListeningStatsModal from '../components/player/ListeningStatsModal';
-import DownloadAppModal from '../components/player/DownloadAppModal';
-import ListenTogetherModal from '../components/player/ListenTogetherModal';
-import TasteOnboardingModal from '../components/player/TasteOnboardingModal';
-import SettingsDrawer from '../components/player/SettingsDrawer';
+const AudioStudioDrawer = lazy(() => import('../components/player/AudioStudioDrawer'));
+const SyncedLyricsDrawer = lazy(() => import('../components/player/SyncedLyricsDrawer'));
+const SmartQueueDrawer = lazy(() => import('../components/player/SmartQueueDrawer'));
+const FullScreenPlayer = lazy(() => import('../components/player/FullScreenPlayer'));
+const TrackActionSheet = lazy(() => import('../components/player/TrackActionSheet'));
+const RingtoneClipperModal = lazy(() => import('../components/player/RingtoneClipperModal'));
+const LyricStatusCardModal = lazy(() => import('../components/player/LyricStatusCardModal'));
+const SupportDevModal = lazy(() => import('../components/player/SupportDevModal'));
+const ListeningStatsModal = lazy(() => import('../components/player/ListeningStatsModal'));
+const DownloadAppModal = lazy(() => import('../components/player/DownloadAppModal'));
+const ListenTogetherModal = lazy(() => import('../components/player/ListenTogetherModal'));
+const TasteOnboardingModal = lazy(() => import('../components/player/TasteOnboardingModal'));
+const SettingsDrawer = lazy(() => import('../components/player/SettingsDrawer'));
 import MasakaliLogo from '../components/common/MasakaliLogo';
 import MasakaliHeader from '../components/common/MasakaliHeader';
 import HeroGreeting from '../components/common/HeroGreeting';
@@ -145,7 +147,7 @@ export default function PlayerApp() {
   const [isLoadingMood, setIsLoadingMood] = useState(false);
   const [spotlightIndex, setSpotlightIndex] = useState(0);
   const spotlightTouchStartX = useRef(null);
-  const [trendingTracks, setTrendingTracks] = useState([]);
+  const [trendingTracks, setTrendingTracks] = useState(() => getCachedTrendingMusic());
   const [recentlyPlayed, setRecentlyPlayed] = useState([]);
 
   // Search State
@@ -163,6 +165,7 @@ export default function PlayerApp() {
   const [searchAlbums, setSearchAlbums] = useState([]);
   const searchLoadMoreRef = useRef(null);
   const searchDebounceRef = useRef(null);
+  const searchAbortRef = useRef(null);
   const searchSeqRef = useRef(0);
   const suggestionDebounceRef = useRef(null);
   const globalSearchInputRef = useRef(null);
@@ -182,13 +185,31 @@ export default function PlayerApp() {
   const [userTaste, setUserTaste] = useState(() => getUserTaste());
   const [isTasteModalOpen, setIsTasteModalOpen] = useState(() => !getUserTaste());
   const [isTasteMandatory, setIsTasteMandatory] = useState(() => !getUserTaste());
-  const [personalizedFeed, setPersonalizedFeed] = useState({
-    spotlight: [],
-    artistRow: [],
-    languageRow: [],
-    vibeRow: [],
-    meta: null,
-    loading: false
+  const [personalizedFeed, setPersonalizedFeed] = useState(() => {
+    try {
+      const raw = localStorage.getItem('masakali_home_feed_cache_v1');
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (cached && (Array.isArray(cached.spotlight) || Array.isArray(cached.vibeRow))) {
+          return {
+            spotlight: Array.isArray(cached.spotlight) ? cached.spotlight : [],
+            artistRow: Array.isArray(cached.artistRow) ? cached.artistRow : [],
+            languageRow: Array.isArray(cached.languageRow) ? cached.languageRow : [],
+            vibeRow: Array.isArray(cached.vibeRow) ? cached.vibeRow : [],
+            meta: cached.meta || null,
+            loading: false
+          };
+        }
+      }
+    } catch (_) {}
+    return {
+      spotlight: [],
+      artistRow: [],
+      languageRow: [],
+      vibeRow: [],
+      meta: null,
+      loading: false
+    };
   });
   const [roomCode, setRoomCode] = useState(null);
   const [isSyncingRoom, setIsSyncingRoom] = useState(false);
@@ -245,10 +266,10 @@ export default function PlayerApp() {
     setIsDownloadModalOpen(true);
   };
 
-  // Backend Connectivity & Cold-Start Wake-Up State
-  const [isBackendOnline, setIsBackendOnline] = useState(false);
+  // Backend Connectivity & Instant Cached Startup State
+  const [isBackendOnline, setIsBackendOnline] = useState(true);
   const [isWakingServer, setIsWakingServer] = useState(false);
-  const [isLoadingTrending, setIsLoadingTrending] = useState(true);
+  const [isLoadingTrending, setIsLoadingTrending] = useState(() => getCachedTrendingMusic().length === 0);
 
   // Persisted Liked Songs state in localStorage
   const [likedTrackIds, setLikedTrackIds] = useState(() => {
@@ -546,14 +567,18 @@ export default function PlayerApp() {
         }
       } catch (_) {}
 
-      setPersonalizedFeed({
+      const nextFeed = {
         spotlight: nextSpotlight,
         artistRow: nextArtistRow,
         languageRow: nextLangRow,
         vibeRow: nextVibeRow,
         meta: queries,
         loading: false
-      });
+      };
+      setPersonalizedFeed(nextFeed);
+      try {
+        localStorage.setItem('masakali_home_feed_cache_v1', JSON.stringify(nextFeed));
+      } catch (_) {}
     } catch (_) {
       setPersonalizedFeed((prev) => ({ ...prev, loading: false }));
     }
@@ -573,36 +598,18 @@ export default function PlayerApp() {
     engine.showToast('Personalized feed ready!');
   };
 
-  // Check Backend Server on Mount (with silent Render wake-up ping) & Fetch Trending Songs
+  // Non-Blocking Startup: cached trending tracks are already rendered at 0ms.
+  // Refresh fresh trending tracks silently in the background.
   useEffect(() => {
     let active = true;
-    let hasLoadedTrending = false;
 
     fetchTrendingMusic(false).then((data) => {
       if (active && Array.isArray(data) && data.length > 0) {
-        hasLoadedTrending = true;
         setTrendingTracks(shuffleList(data));
-        setIsLoadingTrending(false);
       }
-    });
-
-    wakeUpBackend((waking) => {
-      if (active) setIsWakingServer(waking);
-    }).then((status) => {
-      if (!active) return;
-      setIsBackendOnline(status.online);
-      setIsWakingServer(false);
-      if (status.online) {
-        fetchTrendingMusic(!hasLoadedTrending).then((data) => {
-          if (active && Array.isArray(data) && data.length > 0) {
-            hasLoadedTrending = true;
-            setTrendingTracks(shuffleList(data));
-          }
-          if (active) setIsLoadingTrending(false);
-        });
-      } else {
-        setIsLoadingTrending(false);
-      }
+      if (active) setIsLoadingTrending(false);
+    }).catch(() => {
+      if (active) setIsLoadingTrending(false);
     });
 
     // Load recently played and listening history
@@ -681,9 +688,17 @@ export default function PlayerApp() {
     }).catch(() => { });
   }, [currentTrack?.id, currentTrack?.title]);
 
-  // Live Instant Search with Debouncing & Smart Suggestions
+  // Ultra-Fast Song Search: 0ms cache hit + 200ms debounce + AbortController cancellation
   useEffect(() => {
-    if (!searchQuery.trim()) {
+    // Immediately cancel any outdated in-flight search request
+    if (searchAbortRef.current) {
+      searchAbortRef.current.abort();
+      searchAbortRef.current = null;
+    }
+
+    const trimmedQuery = searchQuery.trim();
+    if (!trimmedQuery) {
+      setIsSearching(false);
       setSearchResults([]);
       setSearchSuggestions([]);
       setCorrectedSearchQuery(null);
@@ -695,39 +710,65 @@ export default function PlayerApp() {
       return;
     }
 
-    // Fetch search suggestions quickly (120ms debounce)
+    // 0ms instant hit from in-memory Map / sessionStorage cache (repeats & backspaces)
+    const cached = getCachedSearchResults(trimmedQuery, 1);
+    if (cached && Array.isArray(cached.tracks) && cached.tracks.length > 0) {
+      setSearchPage(1);
+      setSearchCategory('all');
+      setSearchResults(cached.tracks);
+      setSearchArtists(cached.artists || []);
+      setSearchAlbums(cached.albums || []);
+      setHasMoreSearch(Boolean(cached.hasMore));
+      setCorrectedSearchQuery(cached.correctedQuery || null);
+      setLyricMatchInfo(cached.matchedFromLyrics && cached.lyricMatchInfo ? cached.lyricMatchInfo : null);
+      setIsSearching(false);
+      return;
+    }
+
+    // Fetch search suggestions quickly (150ms debounce)
     if (suggestionDebounceRef.current) clearTimeout(suggestionDebounceRef.current);
     suggestionDebounceRef.current = setTimeout(async () => {
-      if (searchQuery.trim().length >= 2) {
-        const sugs = await fetchSearchSuggestions(searchQuery.trim());
-        setSearchSuggestions(sugs);
+      if (trimmedQuery.length >= 2) {
+        const sugs = await fetchSearchSuggestions(trimmedQuery);
+        if (searchQuery.trim() === trimmedQuery) {
+          setSearchSuggestions(sugs);
+        }
       }
-    }, 120);
+    }, 150);
 
-    // Fast music search (140ms debounce) with sequence guard against stale responses
+    // 200ms debounced search with AbortController so stale requests never overwrite the latest query
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     const seq = ++searchSeqRef.current;
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
     searchDebounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       setSearchPage(1);
       setSearchCategory('all');
-      const res = await searchMusic(searchQuery, false, 1, 30);
-      if (searchSeqRef.current !== seq) return;
-      setSearchResults(res.tracks || []);
-      setSearchArtists(res.artists || []);
-      setSearchAlbums(res.albums || []);
-      setHasMoreSearch(Boolean(res.hasMore));
-      if (res.tracks && res.tracks.length > 0) {
-        recordSearchArtistAffinity(searchQuery);
+      try {
+        const res = await searchMusic(trimmedQuery, false, 1, 30, controller.signal);
+        if (controller.signal.aborted || searchSeqRef.current !== seq || res?.aborted) return;
+        setSearchResults(res.tracks || []);
+        setSearchArtists(res.artists || []);
+        setSearchAlbums(res.albums || []);
+        setHasMoreSearch(Boolean(res.hasMore));
+        if (res.tracks && res.tracks.length > 0) {
+          recordSearchArtistAffinity(trimmedQuery);
+        }
+        setCorrectedSearchQuery(res.correctedQuery || null);
+        setLyricMatchInfo(res.matchedFromLyrics && res.lyricMatchInfo ? res.lyricMatchInfo : null);
+      } finally {
+        if (!controller.signal.aborted && searchSeqRef.current === seq) {
+          setIsSearching(false);
+        }
       }
-      setCorrectedSearchQuery(res.correctedQuery || null);
-      setLyricMatchInfo(res.matchedFromLyrics && res.lyricMatchInfo ? res.lyricMatchInfo : null);
-      setIsSearching(false);
-    }, 140);
+    }, 200);
 
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
       if (suggestionDebounceRef.current) clearTimeout(suggestionDebounceRef.current);
+      controller.abort();
     };
   }, [searchQuery]);
 
@@ -981,8 +1022,8 @@ export default function PlayerApp() {
       <div
         key={rowKey}
         {...getRowSwipeHandlers(rowKey, track)}
-        onPointerEnter={() => predictiveWarmTrack(track.id)}
-        onTouchStart={() => predictiveWarmTrack(track.id)}
+        onPointerEnter={() => predictiveWarmTrack(track)}
+        onTouchStart={() => predictiveWarmTrack(track)}
         onClick={() => {
           if (searchQuery.trim()) saveRecentSearch(searchQuery.trim());
           playTrack(track, null, { fromSearch: currentTab === 'search' });
@@ -1013,12 +1054,13 @@ export default function PlayerApp() {
             isDark ? 'bg-zinc-900' : 'bg-zinc-100'
           }`}>
             <img
-              src={getHighResThumbnail(track.cover, track.id)}
+              src={prefix === 'search-res' && track.thumbnail ? track.thumbnail : getHighResThumbnail(track.cover, track.id)}
               alt={track.title}
               referrerPolicy="no-referrer"
-                            onError={handleCoverImageError}
+              onError={handleCoverImageError}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ease-out"
               loading="lazy"
+              decoding="async"
             />
             {isCurrent && isPlaying && (
               <div className="absolute inset-0 bg-black/45 flex items-end justify-center gap-[2.5px] pb-2 pointer-events-none">
@@ -2891,156 +2933,172 @@ export default function PlayerApp() {
         isHiddenOnMobile={isKeyboardOpen}
       />
 
-      {/* Full-Screen Now Playing View */}
-      <FullScreenPlayer
-        isOpen={isFullScreenOpen}
-        onClose={() => setIsFullScreenOpen(false)}
-        engine={engine}
-        likedTrackIds={likedTrackIds}
-        onToggleLike={toggleLike}
-        ambientGlow={ambientGlow}
-        onOpenClipper={(t) => setClipperTrack(t || currentTrack)}
-        onOpenLyricCard={(idx) => {
-          setLyricCardInitialIndex(idx);
-          setIsLyricCardOpen(true);
-        }}
-        onShareApp={handleShareApp}
-        onOpenSupport={() => setIsSupportModalOpen(true)}
-        onOpenSearch={() => {
-          setCurrentTab('search');
-          setTimeout(() => globalSearchInputRef.current?.focus(), 150);
-        }}
-      />
+      {/* Lazy-Loaded Modals & Drawers (zero initial bundle overhead) */}
+      <Suspense fallback={null}>
+        {isFullScreenOpen && (
+          <FullScreenPlayer
+            isOpen={isFullScreenOpen}
+            onClose={() => setIsFullScreenOpen(false)}
+            engine={engine}
+            likedTrackIds={likedTrackIds}
+            onToggleLike={toggleLike}
+            ambientGlow={ambientGlow}
+            onOpenClipper={(t) => setClipperTrack(t || currentTrack)}
+            onOpenLyricCard={(idx) => {
+              setLyricCardInitialIndex(idx);
+              setIsLyricCardOpen(true);
+            }}
+            onShareApp={handleShareApp}
+            onOpenSupport={() => setIsSupportModalOpen(true)}
+            onOpenSearch={() => {
+              setCurrentTab('search');
+              setTimeout(() => globalSearchInputRef.current?.focus(), 150);
+            }}
+          />
+        )}
 
-      {/* 3-Dot Track Action Sheet (invoked from track rows) */}
-      <TrackActionSheet
-        isOpen={!!actionTrack}
-        onClose={() => setActionTrack(null)}
-        track={actionTrack}
-        engine={engine}
-        isLiked={actionTrack ? likedTrackIds.includes(actionTrack.id) : false}
-        onToggleLike={toggleLike}
-        onOpenStudio={() => setIsStudioOpen(true)}
-        onOpenClipper={(t) => setClipperTrack(t || currentTrack)}
-        onOpenLyricCard={(idx) => {
-          setLyricCardInitialIndex(idx);
-          setIsLyricCardOpen(true);
-        }}
-        onShareApp={handleShareApp}
-        onOpenSupport={() => setIsSupportModalOpen(true)}
-      />
+        {actionTrack && (
+          <TrackActionSheet
+            isOpen={!!actionTrack}
+            onClose={() => setActionTrack(null)}
+            track={actionTrack}
+            engine={engine}
+            isLiked={actionTrack ? likedTrackIds.includes(actionTrack.id) : false}
+            onToggleLike={toggleLike}
+            onOpenStudio={() => setIsStudioOpen(true)}
+            onOpenClipper={(t) => setClipperTrack(t || currentTrack)}
+            onOpenLyricCard={(idx) => {
+              setLyricCardInitialIndex(idx);
+              setIsLyricCardOpen(true);
+            }}
+            onShareApp={handleShareApp}
+            onOpenSupport={() => setIsSupportModalOpen(true)}
+          />
+        )}
 
-      {/* Audio Studio Drawer */}
-      <AudioStudioDrawer
-        isOpen={isStudioOpen}
-        onClose={() => setIsStudioOpen(false)}
-        engine={engine}
-        onOpenClipper={(t) => setClipperTrack(t || currentTrack)}
-      />
+        {isStudioOpen && (
+          <AudioStudioDrawer
+            isOpen={isStudioOpen}
+            onClose={() => setIsStudioOpen(false)}
+            engine={engine}
+            onOpenClipper={(t) => setClipperTrack(t || currentTrack)}
+          />
+        )}
 
-      {/* Synced Lyrics Drawer */}
-      <SyncedLyricsDrawer
-        isOpen={isLyricsOpen}
-        onClose={() => setIsLyricsOpen(false)}
-        engine={engine}
-        onOpenLyricCard={(idx) => {
-          setLyricCardInitialIndex(idx);
-          setIsLyricCardOpen(true);
-        }}
-      />
+        {isLyricsOpen && (
+          <SyncedLyricsDrawer
+            isOpen={isLyricsOpen}
+            onClose={() => setIsLyricsOpen(false)}
+            engine={engine}
+            onOpenLyricCard={(idx) => {
+              setLyricCardInitialIndex(idx);
+              setIsLyricCardOpen(true);
+            }}
+          />
+        )}
 
-      {/* Smart Queue Drawer */}
-      <SmartQueueDrawer
-        isOpen={isQueueOpen}
-        onClose={() => setIsQueueOpen(false)}
-        engine={engine}
-        autoPlayRadio={autoPlayRadio}
-        toggleAutoPlayRadio={toggleAutoPlayRadio}
-      />
+        {isQueueOpen && (
+          <SmartQueueDrawer
+            isOpen={isQueueOpen}
+            onClose={() => setIsQueueOpen(false)}
+            engine={engine}
+            autoPlayRadio={autoPlayRadio}
+            toggleAutoPlayRadio={toggleAutoPlayRadio}
+          />
+        )}
 
-      {/* 1-Tap Ringtone & Status Clipper Modal */}
-      <RingtoneClipperModal
-        isOpen={!!clipperTrack}
-        onClose={() => setClipperTrack(null)}
-        track={clipperTrack || currentTrack}
-        engine={engine}
-      />
+        {clipperTrack && (
+          <RingtoneClipperModal
+            isOpen={!!clipperTrack}
+            onClose={() => setClipperTrack(null)}
+            track={clipperTrack || currentTrack}
+            engine={engine}
+          />
+        )}
 
-      {/* 9:16 Lyric Status Card Generator Modal */}
-      <LyricStatusCardModal
-        isOpen={isLyricCardOpen}
-        onClose={() => setIsLyricCardOpen(false)}
-        track={currentTrack}
-        lyrics={currentTrack?.lyrics || []}
-        initialLineIndex={lyricCardInitialIndex}
-        showToast={engine.showToast}
-      />
+        {isLyricCardOpen && (
+          <LyricStatusCardModal
+            isOpen={isLyricCardOpen}
+            onClose={() => setIsLyricCardOpen(false)}
+            track={currentTrack}
+            lyrics={currentTrack?.lyrics || []}
+            initialLineIndex={lyricCardInitialIndex}
+            showToast={engine.showToast}
+          />
+        )}
 
-      {/* Support Developer (UPI) Modal */}
-      <SupportDevModal
-        isOpen={isSupportModalOpen}
-        onClose={() => setIsSupportModalOpen(false)}
-        showToast={engine.showToast}
-      />
+        {isSupportModalOpen && (
+          <SupportDevModal
+            isOpen={isSupportModalOpen}
+            onClose={() => setIsSupportModalOpen(false)}
+            showToast={engine.showToast}
+          />
+        )}
 
-      {/* Dedicated Settings Drawer */}
-      <SettingsDrawer
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        onOpenSupport={() => {
-          setIsSettingsOpen(false);
-          setIsSupportModalOpen(true);
-        }}
-        onShareApp={handleShareApp}
-        onOpenStats={() => setIsStatsOpen(true)}
-        onOpenDownload={handleOpenDownload}
-        onOpenTastePicker={() => {
-          setIsTasteMandatory(false);
-          setIsTasteModalOpen(true);
-        }}
-        roomCode={roomCode}
-        isInstalled={isInstalled}
-        showToast={engine.showToast}
-      />
+        {isSettingsOpen && (
+          <SettingsDrawer
+            isOpen={isSettingsOpen}
+            onClose={() => setIsSettingsOpen(false)}
+            onOpenSupport={() => {
+              setIsSettingsOpen(false);
+              setIsSupportModalOpen(true);
+            }}
+            onShareApp={handleShareApp}
+            onOpenStats={() => setIsStatsOpen(true)}
+            onOpenDownload={handleOpenDownload}
+            onOpenTastePicker={() => {
+              setIsTasteMandatory(false);
+              setIsTasteModalOpen(true);
+            }}
+            roomCode={roomCode}
+            isInstalled={isInstalled}
+            showToast={engine.showToast}
+          />
+        )}
 
-      {/* First-Time & Editable Music Taste Onboarding Modal */}
-      <TasteOnboardingModal
-        isOpen={isTasteModalOpen}
-        initialTaste={userTaste}
-        isMandatory={isTasteMandatory}
-        onSave={handleSaveTaste}
-        onClose={() => setIsTasteModalOpen(false)}
-      />
+        {isTasteModalOpen && (
+          <TasteOnboardingModal
+            isOpen={isTasteModalOpen}
+            initialTaste={userTaste}
+            isMandatory={isTasteMandatory}
+            onSave={handleSaveTaste}
+            onClose={() => setIsTasteModalOpen(false)}
+          />
+        )}
 
-      {/* Listen Together Live Sync Room Modal */}
-      <ListenTogetherModal
-        isOpen={isListenTogetherOpen}
-        onClose={() => setIsListenTogetherOpen(false)}
-        roomCode={roomCode}
-        onCreateRoom={handleCreateRoom}
-        onJoinRoom={handleJoinRoom}
-        onLeaveRoom={handleLeaveRoom}
-        isSyncing={isSyncingRoom}
-        showToast={engine.showToast}
-      />
+        {isListenTogetherOpen && (
+          <ListenTogetherModal
+            isOpen={isListenTogetherOpen}
+            onClose={() => setIsListenTogetherOpen(false)}
+            roomCode={roomCode}
+            onCreateRoom={handleCreateRoom}
+            onJoinRoom={handleJoinRoom}
+            onLeaveRoom={handleLeaveRoom}
+            isSyncing={isSyncingRoom}
+            showToast={engine.showToast}
+          />
+        )}
 
-      {/* SimpMusic-Style Listening Stats & Wrapped Analytics Modal */}
-      <ListeningStatsModal
-        isOpen={isStatsOpen}
-        onClose={() => setIsStatsOpen(false)}
-        onPlayTrack={playTrack}
-        showToast={engine.showToast}
-      />
+        {isStatsOpen && (
+          <ListeningStatsModal
+            isOpen={isStatsOpen}
+            onClose={() => setIsStatsOpen(false)}
+            onPlayTrack={playTrack}
+            showToast={engine.showToast}
+          />
+        )}
 
-      {/* Download & Install Masakali App Modal */}
-      <DownloadAppModal
-        isOpen={isDownloadModalOpen}
-        onClose={() => setIsDownloadModalOpen(false)}
-        onInstallNative={promptInstall}
-        canInstallNative={canInstall}
-        isInstalled={isInstalled}
-        isIOS={isIOS}
-      />
+        {isDownloadModalOpen && (
+          <DownloadAppModal
+            isOpen={isDownloadModalOpen}
+            onClose={() => setIsDownloadModalOpen(false)}
+            onInstallNative={promptInstall}
+            canInstallNative={canInstall}
+            isInstalled={isInstalled}
+            isIOS={isIOS}
+          />
+        )}
+      </Suspense>
 
     </div>
   );

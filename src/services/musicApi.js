@@ -83,8 +83,72 @@ const searchLruCache = new Map();
 const inflightSearchPromises = new Map();
 const lrclibSearchCache = new Map();
 const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+const SEARCH_SESSION_PREFIX = 'masakali_srch_v1::';
+const MAX_SESSION_SEARCH_ENTRIES = 25;
 const radioUpNextCache = new Map();
 const RADIO_CACHE_TTL_MS = 5 * 60 * 1000;
+
+function readSearchCache(cacheKey) {
+  // 1. Fast in-memory Map lookup (0ms)
+  if (searchLruCache.has(cacheKey)) {
+    const entry = searchLruCache.get(cacheKey);
+    if (entry && (!entry.expiresAt || entry.expiresAt > Date.now())) {
+      searchLruCache.delete(cacheKey);
+      searchLruCache.set(cacheKey, entry);
+      return entry.payload;
+    }
+    searchLruCache.delete(cacheKey);
+  }
+  // 2. Persistent sessionStorage lookup (survives page reloads & instant backspaces)
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      const raw = sessionStorage.getItem(`${SEARCH_SESSION_PREFIX}${cacheKey}`);
+      if (raw) {
+        const entry = JSON.parse(raw);
+        if (entry?.payload && (!entry.expiresAt || entry.expiresAt > Date.now())) {
+          if (searchLruCache.size >= 50) {
+            searchLruCache.delete(searchLruCache.keys().next().value);
+          }
+          searchLruCache.set(cacheKey, entry);
+          return entry.payload;
+        }
+        sessionStorage.removeItem(`${SEARCH_SESSION_PREFIX}${cacheKey}`);
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+function writeSearchCache(cacheKey, payload) {
+  const entry = { payload, expiresAt: Date.now() + SEARCH_CACHE_TTL_MS };
+  if (searchLruCache.size >= 50) {
+    searchLruCache.delete(searchLruCache.keys().next().value);
+  }
+  searchLruCache.set(cacheKey, entry);
+
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      // Keep sessionStorage compact by evicting oldest search entries if needed
+      const keys = [];
+      for (let i = 0; i < sessionStorage.length; i += 1) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith(SEARCH_SESSION_PREFIX)) keys.push(k);
+      }
+      if (keys.length >= MAX_SESSION_SEARCH_ENTRIES) {
+        sessionStorage.removeItem(keys[0]);
+      }
+      // Strip heavy unused fields from cached payload
+      sessionStorage.setItem(`${SEARCH_SESSION_PREFIX}${cacheKey}`, JSON.stringify(entry));
+    } catch (_) {}
+  }
+}
+
+export function getCachedSearchResults(query, page = 1) {
+  if (!query || !query.trim()) return null;
+  const safePage = Math.max(1, Number(page) || 1);
+  const cacheKey = `${query.trim().toLowerCase()}::p${safePage}`;
+  return readSearchCache(cacheKey);
+}
 
 function normalizeLyricCompareText(str) {
   return String(str || '')
@@ -171,19 +235,24 @@ function getTasteArtistBoost(artistName) {
   return boost;
 }
 
-async function fetchLiveLyricMatches(cleanQ) {
+async function fetchLiveLyricMatches(cleanQ, externalSignal) {
   const words = cleanQ.split(/\s+/).filter(Boolean);
   const looksLikeCategory = /\b(hits|songs?|bollywood|punjabi|hindi|chill|romantic|acoustic|unplugged|chartbusters|playlist|remix|mix|latest|trending|devotional|bhajan|retro|evergreen|ghazal|202\d)\b/i.test(cleanQ);
-  if (words.length < 2 || looksLikeCategory) return [];
+  if (words.length < 2 || looksLikeCategory || externalSignal?.aborted) return [];
 
   const normPhrase = normalizeLyricCompareText(cleanQ);
   const tokens = normPhrase.split(/\s+/).filter((w) => w.length >= 2);
   if (tokens.length === 0) return [];
   if (lrclibSearchCache.has(normPhrase)) return lrclibSearchCache.get(normPhrase);
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2200);
+  const onAbort = () => controller.abort();
+  if (externalSignal) externalSignal.addEventListener('abort', onAbort, { once: true });
+
   try {
     const lrcRes = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(cleanQ)}`, {
-      signal: AbortSignal.timeout(2200)
+      signal: controller.signal
     });
     if (!lrcRes.ok) return [];
     const list = await lrcRes.json();
@@ -254,7 +323,10 @@ async function fetchLiveLyricMatches(cleanQ) {
     if (lrclibSearchCache.size >= 50) lrclibSearchCache.delete(lrclibSearchCache.keys().next().value);
     lrclibSearchCache.set(normPhrase, finalMatches);
     return finalMatches;
-  } catch (_) {}
+  } catch (_) {} finally {
+    clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener('abort', onAbort);
+  }
   return [];
 }
 
@@ -286,10 +358,10 @@ function buildSearchSummaries(tracks) {
 }
 
 /**
- * 100% Client-Side Parallel Catalog + LRCLIB Search (<500ms)
+ * 100% Client-Side Parallel Catalog + LRCLIB Search (<500ms) with AbortSignal cancellation
  */
-export async function searchMusic(query, bustCache = false, page = 1, limit = 30) {
-  if (!query || !query.trim()) {
+export async function searchMusic(query, bustCache = false, page = 1, limit = 30, signal = undefined) {
+  if (!query || !query.trim() || signal?.aborted) {
     return { tracks: [], artists: [], albums: [], hasMore: false, correctedQuery: null, matchedFromLyrics: false, lyricMatchInfo: null, isRealBackend: true };
   }
 
@@ -297,17 +369,12 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
   const safePage = Math.max(1, Number(page) || 1);
   const cacheKey = `${cleanQ.toLowerCase()}::p${safePage}`;
 
-  if (!bustCache && searchLruCache.has(cacheKey)) {
-    const entry = searchLruCache.get(cacheKey);
-    if (entry && (!entry.expiresAt || entry.expiresAt > Date.now())) {
-      searchLruCache.delete(cacheKey);
-      searchLruCache.set(cacheKey, entry);
-      return entry.payload;
-    }
-    searchLruCache.delete(cacheKey);
+  if (!bustCache) {
+    const cached = readSearchCache(cacheKey);
+    if (cached) return cached;
   }
 
-  if (!bustCache && inflightSearchPromises.has(cacheKey)) {
+  if (!bustCache && !signal && inflightSearchPromises.has(cacheKey)) {
     return inflightSearchPromises.get(cacheKey);
   }
 
@@ -318,14 +385,18 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
     Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(fallbackVal), ms))]);
 
   const [catalogTracks, lyricFinderRes, liveLyricMatches] = await Promise.all([
-    searchYouTubeDirect(effectiveQ, limit),
+    searchYouTubeDirect(effectiveQ, limit, signal),
     useExactLyricFinder
       ? withCap(findSongByLyrics(cleanQ).catch(() => null), 1500, null)
       : Promise.resolve(null),
     safePage === 1 && !useExactLyricFinder
-      ? withCap(fetchLiveLyricMatches(cleanQ), 850, [])
+      ? withCap(fetchLiveLyricMatches(cleanQ, signal), 850, [])
       : Promise.resolve([])
   ]);
+
+  if (signal?.aborted) {
+    return { tracks: [], artists: [], albums: [], hasMore: false, correctedQuery: null, matchedFromLyrics: false, lyricMatchInfo: null, isRealBackend: true, aborted: true };
+  }
 
   let tracks = Array.isArray(catalogTracks) ? [...catalogTracks] : [];
   let matchedFromLyrics = false;
@@ -377,7 +448,7 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
     if (missingTargets.length > 0) {
       const fetchedLists = await Promise.race([
         Promise.all(
-          missingTargets.map((m) => searchYouTubeDirect(m.resolvedQuery, 8).catch(() => []))
+          missingTargets.map((m) => searchYouTubeDirect(m.resolvedQuery, 8, signal).catch(() => []))
         ),
         new Promise((resolve) => setTimeout(() => resolve([]), 850))
       ]);
@@ -457,21 +528,18 @@ export async function searchMusic(query, bustCache = false, page = 1, limit = 30
     isRealBackend: true
   };
 
-  if (payload.tracks.length > 0) {
-    if (searchLruCache.size >= 50) {
-      searchLruCache.delete(searchLruCache.keys().next().value);
-    }
-    searchLruCache.set(cacheKey, { payload, expiresAt: Date.now() + SEARCH_CACHE_TTL_MS });
+  if (payload.tracks.length > 0 && !signal?.aborted) {
+    writeSearchCache(cacheKey, payload);
   }
 
   return payload;
   })();
 
-  inflightSearchPromises.set(cacheKey, runSearch);
+  if (!signal) inflightSearchPromises.set(cacheKey, runSearch);
   try {
     return await runSearch;
   } finally {
-    inflightSearchPromises.delete(cacheKey);
+    if (!signal) inflightSearchPromises.delete(cacheKey);
   }
 }
 
@@ -486,6 +554,19 @@ export async function fetchSearchSuggestions(query) {
 
 const TRENDING_CACHE_KEY = 'masakali_trending_cache_v2';
 const TRENDING_CACHE_TTL_MS = 90 * 60 * 1000;
+
+export function getCachedTrendingMusic() {
+  try {
+    const raw = localStorage.getItem(TRENDING_CACHE_KEY);
+    if (raw) {
+      const cached = JSON.parse(raw);
+      if (Array.isArray(cached?.tracks) && cached.tracks.length > 0) {
+        return cached.tracks;
+      }
+    }
+  } catch (_) {}
+  return [];
+}
 
 export async function fetchTrendingMusic(bustCache = false) {
   if (!bustCache) {
