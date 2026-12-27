@@ -66,6 +66,21 @@ function getGlobalAudioElement() {
   return globalAudioSingleton;
 }
 
+// Compute safe linear headroom before the 10-band EQ so boosted bands never clip or crackle
+function computeSafePreEqGain(gains = [], commuteOn = false) {
+  let maxBoostDb = 0;
+  for (let i = 0; i < gains.length; i++) {
+    let g = Math.max(-12, Math.min(10, Number(gains[i]) || 0));
+    if (commuteOn && (i === 5 || i === 6 || i === 7)) {
+      g = Math.min(10, g + 4);
+    }
+    if (g > maxBoostDb) maxBoostDb = g;
+  }
+  if (maxBoostDb <= 0.1) return 1.0;
+  // Attenuate proportionally to peak positive boost with 4% safety margin (handles full +10 dB boost)
+  return Math.max(0.28, Math.min(1.0, Math.pow(10, -maxBoostDb / 20) * 0.96));
+}
+
 // 10-Band EQ Frequencies in Hertz
 export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
@@ -496,6 +511,7 @@ export function useAudioEngine(initialTracks = []) {
   const syncMediaSessionMetadataRef = useRef(null);
   const verifiedCoverCacheRef = useRef(new Map());
   const isPrimingSilentRef = useRef(false);
+  const audioUnlockedRef = useRef(false);
   const primeSeqRef = useRef(0);
   const isSwitchingTrackRef = useRef(false);
   const attemptedStreamUrlsRef = useRef(new Set());
@@ -553,7 +569,9 @@ export function useAudioEngine(initialTracks = []) {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return false;
-      const ctx = audioCtxRef.current || new AudioCtx({ latencyHint: 'playback' });
+      // Strict global singleton AudioContext to prevent duplicate instances & mobile crackling
+      const ctx = audioCtxRef.current || window.__masakaliAudioCtx || new AudioCtx({ latencyHint: 'playback' });
+      window.__masakaliAudioCtx = ctx;
       audioCtxRef.current = ctx;
       if (ctx.state === 'suspended') {
         ctx.resume().catch(() => {});
@@ -573,7 +591,7 @@ export function useAudioEngine(initialTracks = []) {
       const anyDspActive = eqActive || is8DActive || isKaraokeMode || isVolumeLeveler || isCommuteMode;
 
       const preEqGain = ctx.createGain();
-      preEqGain.gain.value = (eqActive || isCommuteMode) ? 0.82 : 1.0;
+      preEqGain.gain.value = (eqActive || isCommuteMode) ? computeSafePreEqGain(eqGains, isCommuteMode) : 1.0;
       preEqGainRef.current = preEqGain;
 
       const bypassGain = ctx.createGain();
@@ -612,21 +630,21 @@ export function useAudioEngine(initialTracks = []) {
       analyserRef.current = analyser;
       setAnalyserNodeState(analyser);
 
-      // Auto-Leveler compressor + protective soft-limiter to prevent EQ clipping/crackling
+      // Auto-Leveler compressor + transparent soft-knee peak limiter (prevents pumping/buzzing)
       const compressor = ctx.createDynamicsCompressor();
       compressor.threshold.value = isVolumeLeveler || isCommuteMode ? -20 : 0;
       compressor.knee.value = 18;
       compressor.ratio.value = isVolumeLeveler || isCommuteMode ? 4 : 1;
-      compressor.attack.value = 0.005;
-      compressor.release.value = 0.2;
+      compressor.attack.value = 0.008;
+      compressor.release.value = 0.22;
       compressorRef.current = compressor;
 
       const limiter = ctx.createDynamicsCompressor();
-      limiter.threshold.value = -2;
-      limiter.knee.value = 8;
-      limiter.ratio.value = 12;
-      limiter.attack.value = 0.002;
-      limiter.release.value = 0.12;
+      limiter.threshold.value = -1.5;
+      limiter.knee.value = 12;
+      limiter.ratio.value = 6;
+      limiter.attack.value = 0.005;
+      limiter.release.value = 0.18;
       limiterRef.current = limiter;
 
       const masterGain = ctx.createGain();
@@ -644,12 +662,15 @@ export function useAudioEngine(initialTracks = []) {
       const splitter = ctx.createChannelSplitter(2);
       const inverter = ctx.createGain();
       inverter.gain.value = -1.0;
+      // Scale (L - R) by 0.5 so mid/side cancellation never exceeds unity amplitude (no +9.5 dB clipping)
       const diffGain = ctx.createGain();
-      diffGain.gain.value = 1.0;
+      diffGain.gain.value = 0.5;
 
       const bassFilter = ctx.createBiquadFilter();
       bassFilter.type = 'lowpass';
       bassFilter.frequency.value = 130;
+      const bassRestoreGain = ctx.createGain();
+      bassRestoreGain.gain.value = 0.35;
 
       const diffMerger = ctx.createChannelMerger(2);
 
@@ -664,7 +685,7 @@ export function useAudioEngine(initialTracks = []) {
       bassCompFilter.type = 'peaking';
       bassCompFilter.frequency.value = 100;
       bassCompFilter.Q.value = 1.0;
-      bassCompFilter.gain.value = isKaraokeMode ? 4.0 : 0.0;
+      bassCompFilter.gain.value = isKaraokeMode ? 3.0 : 0.0;
       karaokeBassCompRef.current = bassCompFilter;
 
       // Path A: Clean Bypass
@@ -682,7 +703,8 @@ export function useAudioEngine(initialTracks = []) {
       splitter.connect(diffGain, 0);
       splitter.connect(inverter, 1);
       inverter.connect(diffGain);
-      bassFilter.connect(diffGain);
+      bassFilter.connect(bassRestoreGain);
+      bassRestoreGain.connect(diffGain);
       diffGain.connect(diffMerger, 0, 0);
       diffGain.connect(diffMerger, 0, 1);
       diffMerger.connect(vocalCutFilter);
@@ -1339,15 +1361,15 @@ export function useAudioEngine(initialTracks = []) {
       setIsBuffering(true);
       setCurrentTime(0);
 
-      // Synchronously unlock <audio> inside the tap gesture so async .play() succeeds on mobile Chrome/iOS
+      // Unlock <audio> ONLY ONCE per session during a mobile user tap to avoid pop/click glitches between songs
       const myPrimeSeq = ++primeSeqRef.current;
-      if (audioRef.current) {
+      if (audioRef.current && !audioUnlockedRef.current) {
         try {
           isSwitchingTrackRef.current = true;
           isPrimingSilentRef.current = true;
           audioRef.current.removeAttribute('crossorigin');
           audioRef.current.src = SILENT_WAV_DATA_URI;
-          audioRef.current.play().catch(() => {});
+          audioRef.current.play().then(() => { audioUnlockedRef.current = true; }).catch(() => {});
           setTimeout(() => { isSwitchingTrackRef.current = false; }, 120);
         } catch (_) {}
       }
@@ -1956,6 +1978,7 @@ export function useAudioEngine(initialTracks = []) {
     const handleWaiting = startStallRecovery;
     const handleStalled = startStallRecovery;
     const handlePlaying = () => {
+      audioUnlockedRef.current = true;
       isSwitchingTrackRef.current = false;
       setIsBuffering(false);
       setIsPlaying(true);
@@ -2171,11 +2194,12 @@ export function useAudioEngine(initialTracks = []) {
     const eqActive = eqGains.some((g) => Math.abs(g) > 0.1);
 
     if (preEqGainRef.current) {
-      preEqGainRef.current.gain.setTargetAtTime(eqActive || isCommuteMode ? 0.82 : 1.0, t, 0.025);
+      const safePreGain = (eqActive || isCommuteMode) ? computeSafePreEqGain(eqGains, isCommuteMode) : 1.0;
+      preEqGainRef.current.gain.setTargetAtTime(safePreGain, t, 0.04);
     }
     if (bypassGainRef.current && dspChainGainRef.current) {
-      bypassGainRef.current.gain.setTargetAtTime(hasActiveDsp ? 0.0 : 1.0, t, 0.025);
-      dspChainGainRef.current.gain.setTargetAtTime(hasActiveDsp ? 1.0 : 0.0, t, 0.025);
+      bypassGainRef.current.gain.setTargetAtTime(hasActiveDsp ? 0.0 : 1.0, t, 0.04);
+      dspChainGainRef.current.gain.setTargetAtTime(hasActiveDsp ? 1.0 : 0.0, t, 0.04);
     }
 
     biquadFiltersRef.current.forEach((filter, idx) => {
@@ -2184,18 +2208,18 @@ export function useAudioEngine(initialTracks = []) {
       if (isCommuteMode && (idx === 5 || idx === 6 || idx === 7)) {
         targetGain = Math.min(10, targetGain + 4);
       }
-      filter.gain.setTargetAtTime(targetGain, t, 0.025);
+      filter.gain.setTargetAtTime(targetGain, t, 0.04);
     });
 
     if (normalGainRef.current && karaokeGainRef.current) {
-      normalGainRef.current.gain.setTargetAtTime(isKaraokeMode ? 0.0 : 1.0, t, 0.025);
-      karaokeGainRef.current.gain.setTargetAtTime(isKaraokeMode ? 1.0 : 0.0, t, 0.025);
+      normalGainRef.current.gain.setTargetAtTime(isKaraokeMode ? 0.0 : 1.0, t, 0.04);
+      karaokeGainRef.current.gain.setTargetAtTime(isKaraokeMode ? 1.0 : 0.0, t, 0.04);
     }
     if (karaokeVocalCutRef.current) {
-      karaokeVocalCutRef.current.gain.setTargetAtTime(isKaraokeMode ? -18.0 : 0.0, t, 0.025);
+      karaokeVocalCutRef.current.gain.setTargetAtTime(isKaraokeMode ? -18.0 : 0.0, t, 0.04);
     }
     if (karaokeBassCompRef.current) {
-      karaokeBassCompRef.current.gain.setTargetAtTime(isKaraokeMode ? 4.0 : 0.0, t, 0.025);
+      karaokeBassCompRef.current.gain.setTargetAtTime(isKaraokeMode ? 3.0 : 0.0, t, 0.04);
     }
     if (compressorRef.current) {
       const levelerOn = isVolumeLeveler || isCommuteMode;
@@ -2222,12 +2246,15 @@ export function useAudioEngine(initialTracks = []) {
     let lastUiSync = 0;
     const intervalId = setInterval(() => {
       if (document.hidden || !isPlayingRef.current || !pannerNodeRef.current || !audioCtxRef.current) return;
-      panAngleRef.current = (panAngleRef.current + 0.045) % (Math.PI * 2);
+      panAngleRef.current = (panAngleRef.current + 0.06) % (Math.PI * 2);
       const panVal = Math.sin(panAngleRef.current);
       const t = audioCtxRef.current.currentTime;
       try {
         if (pannerNodeRef.current.pan) {
-          pannerNodeRef.current.pan.setTargetAtTime(panVal, t, 0.03);
+          // Continuous linear ramp eliminates stepped zipper/crackling noise on Bluetooth earphones
+          pannerNodeRef.current.pan.cancelScheduledValues(t);
+          pannerNodeRef.current.pan.setValueAtTime(pannerNodeRef.current.pan.value, t);
+          pannerNodeRef.current.pan.linearRampToValueAtTime(panVal, t + 0.06);
         } else if (pannerNodeRef.current.setPosition) {
           pannerNodeRef.current.setPosition(panVal, 0, 1 - Math.abs(panVal) * 0.5);
         }
@@ -2237,7 +2264,7 @@ export function useAudioEngine(initialTracks = []) {
         lastUiSync = now;
         setPanPosition(panVal);
       }
-    }, 45);
+    }, 60);
 
     return () => clearInterval(intervalId);
   }, [is8DActive]);
