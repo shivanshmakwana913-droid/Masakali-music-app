@@ -8,7 +8,7 @@ import { Readable } from 'node:stream';
 import { Innertube, UniversalCache, Log } from 'youtubei.js';
 try { Log.setLevel(Log.Level.NONE); } catch (_) { }
 import { Ytdl } from '@distube/ytdl-core';
-import { connectMongo, isMongoConnected, UserLibrary } from './db.js';
+import { connectMongo, isMongoConnected, UserLibrary, SongTransition } from './db.js';
 
 // Resolve static dist directory for unified standalone 24/7 serving
 const __filename = fileURLToPath(import.meta.url);
@@ -1514,6 +1514,93 @@ function analyzeTrackVibe(title = '', artist = '') {
     rejectRegex: null
   };
 }
+
+// Anonymous Collaborative Filtering Co-Play Graph (MongoDB-backed with in-memory fallback)
+const memoryTransitionGraph = new Map();
+const MAX_MEM_TRANSITIONS = 500;
+
+app.post('/api/radio/transition', async (req, res) => {
+  const { fromTrackId = '', toTrackId = '', outcome = 'played', toTrack = null } = req.body || {};
+  const fromId = String(fromTrackId).trim();
+  const toId = String(toTrackId).trim();
+  if (!fromId || !toId || fromId === toId) {
+    return res.status(400).json({ ok: false });
+  }
+  const incPlay = 1;
+  const incComplete = outcome === 'completed' ? 1 : 0;
+  const incSkip = outcome === 'skipped' ? 1 : 0;
+
+  try {
+    if (isMongoConnected()) {
+      const update = {
+        $inc: { playCount: incPlay, completeCount: incComplete, skipCount: incSkip },
+        $set: { updatedAt: new Date() }
+      };
+      if (toTrack && toTrack.id && toTrack.title) {
+        update.$set.toTrackMeta = {
+          id: toTrack.id,
+          title: String(toTrack.title).slice(0, 140),
+          artist: String(toTrack.artist || '').slice(0, 140),
+          album: String(toTrack.album || '').slice(0, 140),
+          cover: String(toTrack.cover || '').slice(0, 300),
+          duration: Number(toTrack.duration || 210),
+          source: toTrack.source || 'jiosaavn',
+          genre: String(toTrack.genre || '').slice(0, 60)
+        };
+      }
+      await SongTransition.updateOne({ fromTrackId: fromId, toTrackId: toId }, update, { upsert: true });
+    } else {
+      let bucket = memoryTransitionGraph.get(fromId);
+      if (!bucket) {
+        if (memoryTransitionGraph.size >= MAX_MEM_TRANSITIONS) {
+          memoryTransitionGraph.delete(memoryTransitionGraph.keys().next().value);
+        }
+        bucket = new Map();
+        memoryTransitionGraph.set(fromId, bucket);
+      }
+      const prev = bucket.get(toId) || { toTrackId: toId, toTrackMeta: toTrack, playCount: 0, completeCount: 0, skipCount: 0 };
+      prev.playCount += incPlay;
+      prev.completeCount += incComplete;
+      prev.skipCount += incSkip;
+      if (toTrack && toTrack.id && toTrack.title) prev.toTrackMeta = toTrack;
+      bucket.set(toId, prev);
+    }
+    return res.status(200).json({ ok: true });
+  } catch {
+    return res.status(200).json({ ok: false });
+  }
+});
+
+app.get('/api/radio/transitions', async (req, res) => {
+  const fromId = String(req.query.fromId || '').trim();
+  const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 8));
+  if (!fromId) return res.status(200).json({ tracks: [] });
+
+  try {
+    let rows = [];
+    if (isMongoConnected()) {
+      rows = await SongTransition.find({ fromTrackId: fromId }).sort({ completeCount: -1, playCount: -1 }).limit(30).lean();
+    } else {
+      const bucket = memoryTransitionGraph.get(fromId);
+      if (bucket) rows = Array.from(bucket.values());
+    }
+
+    const ranked = rows
+      .filter((r) => r?.toTrackMeta?.id && r.toTrackMeta.title)
+      .map((r) => {
+        const score = (Number(r.completeCount || 0) * 2 - Number(r.skipCount || 0) * 1.5) / Math.sqrt(Number(r.playCount || 0) + 5);
+        return { track: { ...r.toTrackMeta, isCoPlayPick: true }, score };
+      })
+      .filter((x) => x.score > -0.2)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit)
+      .map((x) => x.track);
+
+    return res.status(200).json({ tracks: ranked });
+  } catch {
+    return res.status(200).json({ tracks: [] });
+  }
+});
 
 // Layer 1 Hybrid Candidate Sourcing: YouTube Music InnerTube `next` (RDAMVM) + JioSaavn `reco.getreco`
 app.get('/api/radio/up-next', async (req, res) => {

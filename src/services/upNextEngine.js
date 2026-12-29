@@ -9,6 +9,11 @@ import {
   scoreAndRankCandidates
 } from '../utils/recommendationEngine.js';
 import { extractArtists } from '../utils/nextSongAlgo.js';
+import {
+  applySessionBlendOrder,
+  fetchCoPlayTransitions,
+  getAdaptiveDiscoveryRatio
+} from '../utils/flowEngine.js';
 
 const USER_TASTE_STORE_KEY = 'masakali_user_taste_store_v1';
 const MAX_RECENT_HISTORY = 40;
@@ -196,18 +201,18 @@ export function enforceArtistWindowDiversity(tracks = [], maxPerWindow = 2, wind
 }
 
 /**
- * 80/20 Mix Ordering:
- * Orders every batch of 10 auto-queued songs as 8 familiar-vibe tracks and 2 fresh discovery tracks
- * placed at positions #4 and #8 (0-indexed 3 and 7).
+ * Adaptive Mix Ordering (Bandit-adjusted familiar vs discovery ratio):
+ * Defaults to 80/20 (discovery at positions #4 and #8), expanding to 70/30 or 60/40
+ * when listener skips consecutively, or prioritizing discovery in 'gems' mode.
  */
-export function compose8020Mix(familiarTracks = [], discoveryTracks = [], limit = 10) {
+export function compose8020Mix(familiarTracks = [], discoveryTracks = [], limit = 10, discoveryRatio = 0.2) {
   const fam = [...familiarTracks];
   const disc = [...discoveryTracks];
   const mixed = [];
+  const interval = discoveryRatio >= 0.38 ? 3 : discoveryRatio >= 0.28 ? 4 : 5;
 
   for (let i = 0; i < limit; i++) {
-    const posInBatch = i % 10;
-    const wantsDiscovery = posInBatch === 3 || posInBatch === 7;
+    const wantsDiscovery = i > 0 && ((i + 1) % interval === 0);
     if (wantsDiscovery && disc.length > 0) {
       mixed.push({ ...disc.shift(), isDiscoveryPick: true });
     } else if (fam.length > 0) {
@@ -220,9 +225,9 @@ export function compose8020Mix(familiarTracks = [], discoveryTracks = [], limit 
 }
 
 /**
- * Stage 1: Multi-Bucket Candidate Generation (~35 candidates across 4 buckets)
+ * Stage 1: Multi-Bucket Candidate Generation (Track Radio + Co-Play Graph + Taste + Vibe/Mode + Discovery)
  */
-async function generateMultiBucketCandidates(seedTrack, store, extraExcludes = []) {
+async function generateMultiBucketCandidates(seedTrack, store, extraExcludes = [], vibeMode = 'same') {
   const features = extractMusicFeatures(seedTrack);
   const seedLangLabel = features.scene === 'retro_90s'
     ? '90s hindi'
@@ -237,38 +242,51 @@ async function generateMultiBucketCandidates(seedTrack, store, extraExcludes = [
     });
   const tasteArtist = sameSceneTaste ? extractArtists(sameSceneTaste.artist)[0] : '';
 
-  const vibeQuery = `${seedLangLabel} ${features.tags[0] || ''} ${features.era !== 'modern' && features.scene !== 'retro_90s' ? features.era : ''} songs`.replace(/\s+/g, ' ').trim();
+  const modeKeyword = vibeMode === 'chill'
+    ? 'chill acoustic soft'
+    : vibeMode === 'upbeat'
+    ? 'party upbeat dance'
+    : vibeMode === 'gems'
+    ? 'indie unplugged sufi'
+    : (features.tags[0] || '');
+
+  const vibeQuery = `${seedLangLabel} ${modeKeyword} ${features.era !== 'modern' && features.scene !== 'retro_90s' ? features.era : ''} songs`.replace(/\s+/g, ' ').trim();
   const tasteQuery = tasteArtist ? `${tasteArtist} ${seedLangLabel} songs`.trim() : '';
 
-  const [radioRes, tasteRes, vibeRes, trendingRes] = await Promise.all([
-    // Bucket 1 (40%): Track Radio
+  const [radioRes, coPlayRes, tasteRes, vibeRes, trendingRes] = await Promise.all([
+    // Bucket 1: Track Radio
     seedTrack?.id
       ? fetchRadioTracks(seedTrack.id, seedTrack.title, seedTrack.artist, extraExcludes).catch(() => [])
       : Promise.resolve([]),
-    // Bucket 2 (30%): User Taste Affinity
+    // Bucket 2: Anonymous MongoDB Collaborative Co-Play Graph
+    seedTrack?.id
+      ? fetchCoPlayTransitions(seedTrack.id, 8).catch(() => [])
+      : Promise.resolve([]),
+    // Bucket 3: User Taste Affinity
     tasteQuery
       ? searchMusic(tasteQuery, false, 1, 12).then((r) => r?.tracks || []).catch(() => [])
       : Promise.resolve([]),
-    // Bucket 3 (20%): Vibe & Era Bridge
+    // Bucket 4: Vibe / Mode & Era Bridge
     vibeQuery
-      ? searchMusic(vibeQuery, false, 1, 10).then((r) => r?.tracks || []).catch(() => [])
+      ? searchMusic(vibeQuery, false, 1, 12).then((r) => r?.tracks || []).catch(() => [])
       : Promise.resolve([]),
-    // Bucket 4 (10%): Fresh Discovery
+    // Bucket 5: Fresh Discovery
     fetchTrendingMusic(false).catch(() => [])
   ]);
 
   return {
     radioBucket: (Array.isArray(radioRes) ? radioRes : []).slice(0, 14),
+    coPlayBucket: (Array.isArray(coPlayRes) ? coPlayRes : []).slice(0, 8),
     tasteBucket: (Array.isArray(tasteRes) ? tasteRes : []).slice(0, 10),
-    vibeBucket: (Array.isArray(vibeRes) ? vibeRes : []).slice(0, 7),
+    vibeBucket: (Array.isArray(vibeRes) ? vibeRes : []).slice(0, 10),
     discoveryBucket: (Array.isArray(trendingRes) ? trendingRes : []).slice(0, 8)
   };
 }
 
 /**
- * Stage 2: Re-Rank & Apply Continuity Guardrails
+ * Stage 2: Re-Rank & Apply Continuity Guardrails + Energy/Mood Flow Curve
  */
-export function rankAndGuardUpNext(buckets, seedTrack, storeInput = null, extraExcludes = [], limit = 10) {
+export function rankAndGuardUpNext(buckets, seedTrack, storeInput = null, extraExcludes = [], limit = 10, vibeMode = 'same') {
   const store = storeInput || loadUserTasteStore();
   const excludeIds = new Set([
     ...store.recentHistory,
@@ -294,14 +312,15 @@ export function rankAndGuardUpNext(buckets, seedTrack, storeInput = null, extraE
   };
 
   const familiarRaw = filterClean([
+    ...(buckets.coPlayBucket || []),
     ...(buckets.radioBucket || []),
     ...(buckets.tasteBucket || []),
     ...(buckets.vibeBucket || [])
   ]);
   const discoveryRaw = filterClean(buckets.discoveryBucket || []);
 
-  // Score familiar & discovery pools using deterministic similarity + negative score penalty (-5) for <15s skipped artists
-  const applySkipPenalty = (ranked) =>
+  // Score familiar & discovery pools using deterministic similarity + co-play boost + negative score penalty (-5) for <15s skipped artists
+  const applySkipAndCoPlayScore = (ranked) =>
     ranked
       .map((t, idx) => {
         const primary = extractArtists(t.artist)[0] || '';
@@ -309,41 +328,49 @@ export function rankAndGuardUpNext(buckets, seedTrack, storeInput = null, extraE
         const penaltyScore = penalty && penalty.remainingTracks > 0
           ? (typeof penalty.penaltyScore === 'number' ? penalty.penaltyScore : -2)
           : 0;
+        const coPlayBoost = t.isCoPlayPick ? 3.5 : 0;
         const baseScore = (ranked.length - idx) / Math.max(1, ranked.length);
-        return { t, adjustedScore: baseScore * 10 + penaltyScore };
+        return { t, adjustedScore: baseScore * 10 + coPlayBoost + penaltyScore };
       })
       .sort((a, b) => b.adjustedScore - a.adjustedScore)
       .map((x) => x.t);
 
-  const rankedFamiliar = applySkipPenalty(
-    scoreAndRankCandidates(familiarRaw, seedTrack, [...excludeIds], limit)
+  const rankedFamiliar = applySkipAndCoPlayScore(
+    scoreAndRankCandidates(familiarRaw, seedTrack, [...excludeIds], Math.max(limit + 6, 16))
   );
   const familiarIds = new Set(rankedFamiliar.map((t) => t.id));
-  const rankedDiscovery = applySkipPenalty(
+  const rankedDiscovery = applySkipAndCoPlayScore(
     scoreAndRankCandidates(
       discoveryRaw.filter((t) => !familiarIds.has(t.id)),
       seedTrack,
       [...excludeIds, ...familiarIds],
-      Math.max(4, Math.ceil(limit * 0.3))
+      Math.max(4, Math.ceil(limit * 0.4))
     )
   );
 
-  const mixed = compose8020Mix(rankedFamiliar, rankedDiscovery, limit);
-  const diverse = enforceArtistWindowDiversity(mixed, 2, 10);
+  // Adaptive bandit exploration rate (higher discovery on consecutive skips or 'gems' mode)
+  const discoveryRatio = vibeMode === 'gems'
+    ? 0.4
+    : getAdaptiveDiscoveryRatio(store.consecutiveSkips);
+
+  const mixed = compose8020Mix(rankedFamiliar, rankedDiscovery, Math.max(limit + 4, 14), discoveryRatio);
+  // Apply smooth Energy/Valence/Time-of-Day flow chaining (70% session / 30% seed blend)
+  const flowed = applySessionBlendOrder(mixed, seedTrack, vibeMode, store.completedTracks.slice(-5));
+  const diverse = enforceArtistWindowDiversity(flowed, 2, 10);
   return diverse.slice(0, limit).map((t) => ({ ...t, isAutoRadio: true, isManualQueue: false }));
 }
 
 /**
- * Full Two-Stage Hybrid Up Next Generator
+ * Full Two-Stage Hybrid Up Next Generator (supports live Vibe Tuner modes)
  */
-export async function generateUpNextTracks(seedTrack, existingQueue = [], limit = 10) {
+export async function generateUpNextTracks(seedTrack, existingQueue = [], limit = 10, vibeMode = 'same') {
   if (!seedTrack?.id || String(seedTrack.id).startsWith('local-')) return [];
   const store = loadUserTasteStore();
   const extraExcludes = [
     ...existingQueue.map((q) => q?.id).filter(Boolean)
   ];
-  const buckets = await generateMultiBucketCandidates(seedTrack, store, extraExcludes);
-  return rankAndGuardUpNext(buckets, seedTrack, store, extraExcludes, limit);
+  const buckets = await generateMultiBucketCandidates(seedTrack, store, extraExcludes, vibeMode);
+  return rankAndGuardUpNext(buckets, seedTrack, store, extraExcludes, limit, vibeMode);
 }
 
 /**

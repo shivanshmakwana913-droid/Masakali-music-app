@@ -20,6 +20,24 @@ const userLibrarySchema = new mongoose.Schema(
 export const UserLibrary =
   mongoose.models.UserLibrary || mongoose.model('UserLibrary', userLibrarySchema);
 
+// Anonymous Collaborative Filtering Co-Play Graph: Song A -> Song B transitions
+const songTransitionSchema = new mongoose.Schema(
+  {
+    fromTrackId: { type: String, required: true, index: true },
+    toTrackId: { type: String, required: true },
+    toTrackMeta: { type: mongoose.Schema.Types.Mixed, default: null },
+    playCount: { type: Number, default: 0 },
+    completeCount: { type: Number, default: 0 },
+    skipCount: { type: Number, default: 0 },
+    updatedAt: { type: Date, default: Date.now }
+  },
+  { versionKey: false }
+);
+songTransitionSchema.index({ fromTrackId: 1, toTrackId: 1 }, { unique: true });
+
+export const SongTransition =
+  mongoose.models.SongTransition || mongoose.model('SongTransition', songTransitionSchema);
+
 export async function connectMongo() {
   const uri = process.env.MONGODB_URI || process.env.MONGO_URL || '';
   if (!uri) {

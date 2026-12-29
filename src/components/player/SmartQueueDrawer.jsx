@@ -18,12 +18,22 @@ export default function SmartQueueDrawer({
   const {
     currentTrack,
     queue = [],
+    queueVibeMode = 'same',
+    isTuningVibe = false,
+    tuneQueueVibe,
     playTrack,
     removeFromQueue,
     moveQueueItem,
     clearQueue,
     isPlaying
   } = engine;
+
+  const VIBE_MODES = [
+    { id: 'same', label: 'Same Vibe' },
+    { id: 'chill', label: 'More Chill' },
+    { id: 'upbeat', label: 'More Upbeat' },
+    { id: 'gems', label: 'Hidden Gems' }
+  ];
 
   if (!isOpen) return null;
 
@@ -102,6 +112,34 @@ export default function SmartQueueDrawer({
             />
           </button>
         </div>
+
+        {/* 1-Tap Vibe Tuner Chips (Spotify-style live Up Next flow steering) */}
+        {autoPlayRadio && typeof tuneQueueVibe === 'function' && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 mb-3 shrink-0 scrollbar-none">
+            {VIBE_MODES.map((m) => {
+              const active = queueVibeMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  disabled={isTuningVibe}
+                  onClick={() => tuneQueueVibe(m.id)}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold border whitespace-nowrap transition-all shrink-0 disabled:opacity-50 ${
+                    active
+                      ? isDark
+                        ? 'bg-white text-black border-white'
+                        : 'bg-black text-white border-black'
+                      : isDark
+                        ? 'bg-zinc-900/70 text-zinc-300 border-zinc-800 hover:bg-zinc-800'
+                        : 'bg-zinc-100 text-zinc-700 border-zinc-200 hover:bg-zinc-200'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Now Playing Section */}
         {currentTrack && (

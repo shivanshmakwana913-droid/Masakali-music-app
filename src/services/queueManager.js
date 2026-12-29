@@ -21,6 +21,9 @@ import {
   recordTasteCompleted,
   recordTasteSkip
 } from './upNextEngine.js';
+import { reportSongTransition } from '../utils/flowEngine.js';
+
+let lastPlayedTrackForGraph = null;
 
 const QUEUE_STORE_KEY = 'masakali_queue_store_v1';
 const MAX_RECENT_EXCLUSIONS = 40;
@@ -75,6 +78,10 @@ export function savePersistedQueue(queue = []) {
 
 export function recordQueuePlayedSignal(track) {
   if (!track?.id) return;
+  if (lastPlayedTrackForGraph?.id && lastPlayedTrackForGraph.id !== track.id) {
+    reportSongTransition(lastPlayedTrackForGraph, track, 'played');
+  }
+  lastPlayedTrackForGraph = track;
   const store = safeReadStore();
   store.recentPlayedIds = [
     ...store.recentPlayedIds.filter((id) => id !== track.id),
@@ -92,6 +99,9 @@ export function recordQueuePlayedSignal(track) {
 
 export function recordQueueCompletedSignal(track, playedRatio = 1) {
   if (!track?.id) return;
+  if (lastPlayedTrackForGraph?.id && lastPlayedTrackForGraph.id !== track.id) {
+    reportSongTransition(lastPlayedTrackForGraph, track, 'completed');
+  }
   recordHighListen(track);
   recordTasteCompleted(track, playedRatio);
 }
@@ -111,6 +121,9 @@ export function recordQueueLikedSignal(track, isLiked = true) {
 
 export function recordQueueSkippedSignal(track, elapsedSeconds) {
   if (!track?.id) return { earlySkip: false, shouldPivot: false };
+  if (elapsedSeconds < 25 && lastPlayedTrackForGraph?.id && lastPlayedTrackForGraph.id !== track.id) {
+    reportSongTransition(lastPlayedTrackForGraph, track, 'skipped');
+  }
   const store = safeReadStore();
   if (elapsedSeconds < 30 && !store.skippedIds.includes(track.id)) {
     store.skippedIds.push(track.id);
@@ -187,11 +200,11 @@ export function filterAndDeduplicateQueue(candidates = [], currentTrack = null, 
 }
 
 /**
- * Fetch 8-10 related songs for Auto-Radio / Continuous Refill using Two-Stage Hybrid Engine.
+ * Fetch 8-10 related songs for Auto-Radio / Continuous Refill using Two-Stage Hybrid Engine + Flow Mode.
  */
-export async function fetchAutoRadioTracks(seedTrack, existingQueue = [], limit = 10) {
+export async function fetchAutoRadioTracks(seedTrack, existingQueue = [], limit = 10, vibeMode = 'same') {
   if (!seedTrack?.id || String(seedTrack.id).startsWith('local-')) return [];
-  const raw = await generateUpNextTracks(seedTrack, existingQueue, Math.max(10, limit));
+  const raw = await generateUpNextTracks(seedTrack, existingQueue, Math.max(10, limit), vibeMode);
   const filtered = filterAndDeduplicateQueue(raw, seedTrack, existingQueue);
   return filtered.slice(0, limit).map((t) => ({ ...t, isAutoRadio: true, isManualQueue: false }));
 }

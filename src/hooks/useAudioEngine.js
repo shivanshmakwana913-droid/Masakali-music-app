@@ -1201,6 +1201,46 @@ export function useAudioEngine(initialTracks = []) {
     } catch (_) {}
   }, [isCorsSafeStreamUrl]);
 
+  const [queueVibeMode, setQueueVibeMode] = useState('same'); // 'same' | 'chill' | 'upbeat' | 'gems'
+  const queueVibeModeRef = useRef('same');
+  queueVibeModeRef.current = queueVibeMode;
+  const [isTuningVibe, setIsTuningVibe] = useState(false);
+
+  const tuneQueueVibe = useCallback(async (mode = 'same') => {
+    const validModes = ['same', 'chill', 'upbeat', 'gems'];
+    const nextMode = validModes.includes(mode) ? mode : 'same';
+    setQueueVibeMode(nextMode);
+    queueVibeModeRef.current = nextMode;
+
+    const seed = currentTrackRef.current;
+    if (!seed?.id || String(seed.id).startsWith('local-')) return;
+
+    const labelMap = {
+      same: 'Same Vibe',
+      chill: 'More Chill',
+      upbeat: 'More Upbeat',
+      gems: 'Hidden Gems'
+    };
+
+    setIsTuningVibe(true);
+    try {
+      const manualItems = (queueRef.current || []).filter((q) => q?.isManualQueue && q.id !== seed.id);
+      const fresh = await fetchAutoRadioTracks(seed, manualItems, 12, nextMode);
+      if (Array.isArray(fresh) && fresh.length > 0) {
+        const merged = [...manualItems, ...fresh.map((t) => ({ ...t, isAutoRadio: true, isManualQueue: false }))];
+        setQueue(merged);
+        if (merged[0]?.id) {
+          preloadNextTrackAudio(merged[0]);
+        }
+        showToast(`Up Next tuned: ${labelMap[nextMode]}`);
+      }
+    } catch {
+      showToast('Could not re-tune queue right now');
+    } finally {
+      setIsTuningVibe(false);
+    }
+  }, [preloadNextTrackAudio, showToast]);
+
   const restoreMasterVolume = useCallback(() => {
     const targetVol = isMutedRef.current ? 0 : volumeRef.current;
     if (audioRef.current) audioRef.current.volume = targetVol;
@@ -1395,7 +1435,7 @@ export function useAudioEngine(initialTracks = []) {
 
         deferredSideFetchTimerRef.current = setTimeout(() => {
           if (playbackSeqRef.current !== myPlaybackSeq || radioFetchSeqRef.current !== seq) return;
-          fetchAutoRadioTracks(track, [], 10)
+          fetchAutoRadioTracks(track, [], 10, queueVibeModeRef.current)
             .then((rlList) => {
               if (playbackSeqRef.current !== myPlaybackSeq || radioFetchSeqRef.current !== seq) return;
               const baseList = (Array.isArray(rlList) && rlList.length > 0)
@@ -3121,6 +3161,9 @@ export function useAudioEngine(initialTracks = []) {
     // Smart Queue & Auto-Radio
     queue,
     setQueue,
+    queueVibeMode,
+    isTuningVibe,
+    tuneQueueVibe,
     autoPlayRadio,
     addToQueue,
     playNextInQueue,
