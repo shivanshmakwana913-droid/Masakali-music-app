@@ -11,15 +11,23 @@ import {
   registerTrackMeta
 } from './ytEngine.js';
 
-const JIOSAAVN_MIRRORS = [
-  'https://saavn.dev/api',
-  'https://jiosaavn-api-privatecvc2.vercel.app'
-];
+// Dead public mirrors (saavn.dev DNS failure, privatecvc2 402 disabled) removed;
+// /api/audio/stream queries official www.jiosaavn.com/api.php v4 directly.
+const JIOSAAVN_MIRRORS = [];
 
-const STREAM_CACHE_TTL_MS = 45 * 60 * 1000; // 45 minutes (keeps tokenized URLs fresh)
+const SAAVN_PROXY_TTL_MS = 40 * 60 * 1000; // 40 min for /api/audio/stream proxy metadata
+const SIGNED_URL_TTL_MS = 12 * 60 * 1000;  // 12 min for third-party signed YouTube/Piped URLs
 const MAX_STREAM_CACHE = 150;
+const MAX_BG_WARM_CONCURRENCY = 2;
+const WARM_INITIAL_BYTES = 65535; // 64KB initial Range header warm (never downloads full song)
 const resolvedStreamCache = new Map();
 const inflightResolves = new Map();
+const warmedByteUrls = new Map();
+let activeWarmCount = 0;
+
+function getTtlForSource(source = '') {
+  return source === 'jiosaavn' ? SAAVN_PROXY_TTL_MS : SIGNED_URL_TTL_MS;
+}
 
 function decodeHtmlEntities(str = '') {
   return String(str || '')
@@ -36,7 +44,7 @@ function setCachedStream(trackId, entry) {
   }
   resolvedStreamCache.set(trackId, {
     ...entry,
-    expiresAt: Date.now() + STREAM_CACHE_TTL_MS
+    expiresAt: Date.now() + getTtlForSource(entry.source)
   });
 }
 
@@ -97,34 +105,44 @@ async function resolveFromJioSaavn(query, timeoutMs = 4500, track = null) {
   if (!query && !track?.id) return null;
 
   // 1. Primary: Official JioSaavn 320kbps AAC/MP4 via serverless/backend proxy (/api/audio/stream?probe=1)
+  // Includes 1 controlled exponential-backoff retry (600ms) for transient mobile/Wi-Fi handoff blips.
   if (typeof window !== 'undefined' && window.location?.origin?.startsWith('http')) {
-    try {
-      const params = new URLSearchParams({ probe: '1' });
-      if (track?.id && String(track.id).startsWith('saavn_')) params.set('id', String(track.id));
-      if (track?.title) params.set('title', String(track.title));
-      else if (query) params.set('title', String(query));
-      if (track?.artist) params.set('artist', String(track.artist));
-      if (track?.duration && Number(track.duration) > 0) {
-        params.set('duration', String(Math.round(Number(track.duration))));
-      }
+    const params = new URLSearchParams({ probe: '1' });
+    if (track?.id && String(track.id).startsWith('saavn_')) params.set('id', String(track.id));
+    if (track?.title) params.set('title', String(track.title));
+    else if (query) params.set('title', String(query));
+    if (track?.artist) params.set('artist', String(track.artist));
+    if (track?.duration && Number(track.duration) > 0) {
+      params.set('duration', String(Math.round(Number(track.duration))));
+    }
+    const probeUrl = `/api/audio/stream?${params.toString()}`;
 
-      const res = await fetch(`/api/audio/stream?${params.toString()}`, {
-        signal: AbortSignal.timeout(timeoutMs)
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.ok && json?.streamUrl) {
-          return {
-            url: json.streamUrl,
-            source: 'jiosaavn',
-            metadata: json.metadata || {}
-          };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(probeUrl, {
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.ok && json?.streamUrl) {
+            return {
+              url: json.streamUrl,
+              source: 'jiosaavn',
+              metadata: json.metadata || {}
+            };
+          }
+          break;
+        }
+        if (res.status === 404) break; // Track genuinely not in JioSaavn catalog; don't retry
+      } catch {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 600));
         }
       }
-    } catch {}
+    }
   }
 
-  if (!query) return null;
+  if (!query || JIOSAAVN_MIRRORS.length === 0) return null;
 
   const wantsVariant = /\b(slowed|reverb|8d|lofi|lo-fi|karaoke|ringtone|cover|remix|mashup)\b/i.test(query);
   const garbageRegex = /\b(slowed|reverb|8d|lofi|lo-fi|karaoke|ringtone|cover|remix|mashup)\b/i;
@@ -315,19 +333,74 @@ export async function resolvePlayableAudio(track, options = {}) {
 }
 
 /**
- * Silently pre-warm an upcoming track's stream URL into cache.
+ * Prime the initial 64KB Range chunk of our own /api/audio/stream proxy so the server CDN cache
+ * and browser HTTP cache are warm BEFORE the current track ends (even when screen turns off).
+ * Never fetches entire songs and never caches third-party signed URLs indiscriminately.
  */
-export async function warmAudioStream(trackOrId, title = '', artist = '') {
+async function warmProxyInitialBytes(streamUrl) {
+  if (!streamUrl || typeof window === 'undefined' || !String(streamUrl).startsWith('/api/audio/stream')) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const cachedTs = warmedByteUrls.get(streamUrl);
+  if (cachedTs && Date.now() - cachedTs < SAAVN_PROXY_TTL_MS) return;
+  if (warmedByteUrls.size >= 30) {
+    warmedByteUrls.delete(warmedByteUrls.keys().next().value);
+  }
+  warmedByteUrls.set(streamUrl, Date.now());
+  try {
+    const res = await fetch(streamUrl, {
+      method: 'GET',
+      headers: { Range: `bytes=0-${WARM_INITIAL_BYTES}` },
+      signal: AbortSignal.timeout(4500),
+      priority: 'low'
+    });
+    if (!res.ok && res.status !== 206) {
+      warmedByteUrls.delete(streamUrl);
+    }
+  } catch {
+    warmedByteUrls.delete(streamUrl);
+  }
+}
+
+/**
+ * Priority-bounded background stream pre-warmer.
+ * - Skips when offline.
+ * - Enforces MAX_BG_WARM_CONCURRENCY (2) so mobile bandwidth stays reserved for current playback.
+ * - Resolves source URL AND primes initial 64KB Range chunk for the immediate next track.
+ */
+export async function warmAudioStream(trackOrId, title = '', artist = '', options = {}) {
   const id = typeof trackOrId === 'string' ? trackOrId : trackOrId?.id;
   if (!id || String(id).startsWith('local-')) return null;
-  if (typeof trackOrId === 'object' && (trackOrId?.directAudioUrl || trackOrId?.streamUrl)) {
-    return { url: trackOrId.directAudioUrl || trackOrId.streamUrl, source: trackOrId.source || 'direct' };
-  }
-  const cached = getCachedResolvedAudio(id);
-  if (cached?.url) return cached;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+  if (activeWarmCount >= MAX_BG_WARM_CONCURRENCY) return null;
 
-  const trackObj = typeof trackOrId === 'object'
-    ? trackOrId
-    : { id, title, artist };
-  return resolvePlayableAudio(trackObj).catch(() => null);
+  const primeBytes = Boolean(options?.primeBytes);
+  const directUrl = typeof trackOrId === 'object' ? (trackOrId?.directAudioUrl || trackOrId?.streamUrl) : null;
+
+  activeWarmCount += 1;
+  try {
+    if (directUrl) {
+      if (primeBytes && String(directUrl).startsWith('/api/audio/stream')) {
+        await warmProxyInitialBytes(directUrl);
+      }
+      return { url: directUrl, source: trackOrId?.source || 'direct' };
+    }
+    const cached = getCachedResolvedAudio(id);
+    if (cached?.url) {
+      if (primeBytes && String(cached.url).startsWith('/api/audio/stream')) {
+        await warmProxyInitialBytes(cached.url);
+      }
+      return cached;
+    }
+
+    const trackObj = typeof trackOrId === 'object'
+      ? trackOrId
+      : { id, title, artist };
+    const resolved = await resolvePlayableAudio(trackObj).catch(() => null);
+    if (resolved?.url && primeBytes && String(resolved.url).startsWith('/api/audio/stream')) {
+      await warmProxyInitialBytes(resolved.url);
+    }
+    return resolved;
+  } finally {
+    activeWarmCount = Math.max(0, activeWarmCount - 1);
+  }
 }

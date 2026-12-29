@@ -1189,13 +1189,38 @@ export default function PlayerApp() {
   return (
     <div className="relative min-h-screen bg-transparent text-[var(--text-primary)] flex flex-col overflow-x-hidden transition-colors duration-700">
 
-      {/* Toast Notification Banner */}
+      {/* Global Toast Notification Banner (visible above FullScreenPlayer & all modals/drawers) */}
       {toastMessage && (
-        <div className={`fixed top-5 left-1/2 -translate-x-1/2 z-50 text-xs font-semibold px-4 py-2.5 rounded-full border shadow-2xl flex items-center gap-2 animate-in fade-in slide-in-from-top-4 ${
-          isDark ? 'bg-zinc-900 text-white border-zinc-700' : 'bg-white text-black border-zinc-300'
+        <div className={`fixed top-5 left-1/2 -translate-x-1/2 z-[120] pointer-events-none max-w-[90vw] text-xs font-semibold px-4 py-2.5 rounded-full border shadow-2xl flex items-center gap-2 animate-in fade-in slide-in-from-top-4 ${
+          isDark ? 'bg-zinc-900/95 text-white border-zinc-700 backdrop-blur-md' : 'bg-white/95 text-black border-zinc-300 backdrop-blur-md'
         }`}>
-          <span className={`w-2 h-2 rounded-full ${isDark ? 'bg-white' : 'bg-black'} animate-pulse`} />
-          <span>{toastMessage}</span>
+          <span className={`w-2 h-2 rounded-full shrink-0 ${isDark ? 'bg-emerald-400' : 'bg-emerald-600'} animate-pulse`} />
+          <span className="truncate">{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Global Active Sleep Timer Alert Pill (visible on every tab, FullScreenPlayer, and drawer) */}
+      {engine.sleepTimerSetting && (
+        <div className={`fixed top-4 right-4 z-[115] flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-full border shadow-xl text-xs font-semibold backdrop-blur-md ${
+          isDark ? 'bg-zinc-900/90 text-white border-white/15' : 'bg-white/90 text-zinc-950 border-zinc-300'
+        }`}>
+          <Moon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span className="tabular-nums whitespace-nowrap">
+            {engine.sleepTimerSetting === 'end_of_track'
+              ? 'Sleep: End of song'
+              : `Sleep: ${formatTime(Math.max(0, engine.sleepTimerRemaining || 0))}`}
+          </span>
+          <button
+            type="button"
+            onClick={() => engine.clearSleepTimer?.()}
+            className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
+              isDark ? 'hover:bg-white/15 text-zinc-300 hover:text-white' : 'hover:bg-zinc-200 text-zinc-600 hover:text-black'
+            }`}
+            aria-label="Cancel sleep timer"
+            title="Cancel sleep timer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
