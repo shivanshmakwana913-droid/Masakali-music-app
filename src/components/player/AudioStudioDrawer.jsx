@@ -65,11 +65,14 @@ export default function AudioStudioDrawer({ isOpen, onClose, engine, onOpenClipp
       const barWidth = (width / bufferLength) * 2.2;
       const gradient = ctx.createLinearGradient(0, height, 0, 0);
       if (isDark) {
-        gradient.addColorStop(0, '#FFFFFF');
-        gradient.addColorStop(1, '#52525B');
+        // Subtle New Year 2027 champagne-gold -> pearl -> slate frequency spectrum
+        gradient.addColorStop(0, '#52525B');
+        gradient.addColorStop(0.55, '#E5C17B');
+        gradient.addColorStop(1, '#FFF4D9');
       } else {
         gradient.addColorStop(0, '#09090B');
-        gradient.addColorStop(1, '#A1A1AA');
+        gradient.addColorStop(0.65, '#8A6B32');
+        gradient.addColorStop(1, '#C79D52');
       }
       ctx.fillStyle = gradient;
 

@@ -118,6 +118,78 @@
   }
 }
 
+/* --- New Year 2027 Champagne-Gold Edition (lightweight, GPU-only) --- */
+@keyframes ny27Shimmer {
+  0% { background-position: -180% center; }
+  100% { background-position: 180% center; }
+}
+
+@keyframes ny27Twinkle {
+  0%, 100% { opacity: 0.12; transform: scale(0.75); }
+  50% { opacity: 0.85; transform: scale(1.15); }
+}
+
+@keyframes ny27Float {
+  0%, 100% { transform: translate3d(0, 0, 0); opacity: 0.2; }
+  50% { transform: translate3d(0, -10px, 0); opacity: 0.65; }
+}
+
+.ny27-gold-text {
+  background-image: linear-gradient(
+    110deg,
+    #d6b26f 0%,
+    #f6e7c1 30%,
+    #e5c17b 52%,
+    #fff4d9 70%,
+    #c79d52 100%
+  );
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ny27Shimmer 7s linear infinite;
+}
+
+.ny27-badge-glow {
+  box-shadow: 0 0 18px -6px rgba(229, 193, 123, 0.35), inset 0 0 10px -4px rgba(246, 231, 193, 0.18);
+}
+
+.ny27-sparkle {
+  animation: ny27Twinkle 4.2s ease-in-out infinite;
+}
+
+.ny27-particle {
+  animation: ny27Float 7s ease-in-out infinite;
+}
+
+@keyframes ny27Burst {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.3);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(calc(var(--tx) * 0.45), calc(var(--ty) * 0.45), 0) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tx), var(--ty), 0) scale(0.4);
+  }
+}
+
+.ny27-burst-dot {
+  animation: ny27Burst 1.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ny27-gold-text,
+  .ny27-sparkle,
+  .ny27-particle,
+  .ny27-burst-dot {
+    animation: none;
+  }
+}
+
 @layer utilities {
   .glass-panel {
     background: rgba(20, 20, 20, 0.75);
