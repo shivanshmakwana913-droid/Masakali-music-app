@@ -74,7 +74,14 @@ function mapSaavnTrack(item) {
   const rawImg = String(item.image || '').replace(/^http:\/\//i, 'https://');
   const cover = rawImg ? rawImg.replace(/150x150|50x50/g, '500x500') : '/logo.png';
   const thumbnail = rawImg ? rawImg.replace(/500x500|50x50/g, '150x150') : '/logo.png';
-  const streamUrl = `/api/audio/stream?id=saavn_${encodeURIComponent(item.id)}&title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`;
+  const encUrl = item?.more_info?.encrypted_media_url || item?.encrypted_media_url || '';
+  const streamParams = new URLSearchParams({
+    id: `saavn_${item.id}`,
+    title,
+    artist
+  });
+  if (encUrl) streamParams.set('enc', encUrl);
+  const streamUrl = `/api/audio/stream?${streamParams.toString()}`;
 
   return {
     id: `saavn_${item.id}`,

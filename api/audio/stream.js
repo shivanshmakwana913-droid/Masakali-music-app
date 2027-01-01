@@ -122,10 +122,11 @@ function pickBestSaavnCandidate(results, { title = '', artist = '', duration = 0
   return best && bestScore >= 40 ? best : null;
 }
 
-async function resolveSaavnTrack({ id = '', title = '', artist = '', duration = 0 }) {
+async function resolveSaavnTrack({ id = '', title = '', artist = '', duration = 0, enc = '' }) {
   const cleanId = String(id || '').replace(/^saavn_/, '').trim();
+  const providedEnc = String(enc || '').trim();
   const query = `${title} ${artist}`.trim();
-  const cacheKey = cleanId || `${query.toLowerCase()}::${Math.round(Number(duration) || 0)}`;
+  const cacheKey = cleanId || (providedEnc ? `enc_${providedEnc.slice(0, 24)}` : `${query.toLowerCase()}::${Math.round(Number(duration) || 0)}`);
   if (!cacheKey) return null;
 
   const cached = resolvedCdnCache.get(cacheKey);
@@ -134,8 +135,10 @@ async function resolveSaavnTrack({ id = '', title = '', artist = '', duration = 
   }
 
   let candidate = null;
+  let encUrl = providedEnc || '';
 
-  if (cleanId && /^[a-zA-Z0-9_-]{6,16}$/.test(cleanId) && !/^[a-zA-Z0-9_-]{11}$/.test(cleanId)) {
+  // Fast path: if search already supplied encrypted_media_url, skip the slow song.getDetails round-trip (~700-1100ms saved!)
+  if (!encUrl && cleanId && /^[a-zA-Z0-9_-]{6,16}$/.test(cleanId) && !/^[a-zA-Z0-9_-]{11}$/.test(cleanId)) {
     try {
       const dRes = await fetch(
         `https://www.jiosaavn.com/api.php?__call=song.getDetails&pids=${encodeURIComponent(cleanId)}&api_version=4&_format=json&_marker=0&ctx=web6dot0`,
@@ -148,7 +151,7 @@ async function resolveSaavnTrack({ id = '', title = '', artist = '', duration = 
     } catch {}
   }
 
-  if (!candidate && query) {
+  if (!encUrl && !candidate && query) {
     const sRes = await fetch(
       `https://www.jiosaavn.com/api.php?__call=search.getResults&q=${encodeURIComponent(query)}&n=10&api_version=4&_format=json&_marker=0&ctx=web6dot0`,
       { headers: SAAVN_HEADERS, signal: AbortSignal.timeout(4500) }
@@ -160,7 +163,9 @@ async function resolveSaavnTrack({ id = '', title = '', artist = '', duration = 
     }
   }
 
-  const encUrl = candidate?.more_info?.encrypted_media_url || candidate?.encrypted_media_url;
+  if (!encUrl) {
+    encUrl = candidate?.more_info?.encrypted_media_url || candidate?.encrypted_media_url || '';
+  }
   if (!encUrl) return null;
 
   // Request 320kbps AAC/MP4 first, fallback to 160kbps if unavailable
@@ -189,13 +194,13 @@ async function resolveSaavnTrack({ id = '', title = '', artist = '', duration = 
     : (candidate?.subtitle || artist || '');
 
   const entry = {
-    saavnId: candidate.id,
+    saavnId: candidate?.id || cleanId,
     cdnUrl: authUrl,
     metadata: {
-      title: decodeHtml(candidate.title || candidate.song || title),
+      title: decodeHtml(candidate?.title || candidate?.song || title),
       artist: decodeHtml(artistName),
       album: decodeHtml(candidate?.more_info?.album || candidate?.album || ''),
-      duration: Number(candidate?.more_info?.duration || candidate?.duration || 0) || undefined,
+      duration: Number(candidate?.more_info?.duration || candidate?.duration || duration || 0) || undefined,
       cover: String(candidate?.image || '').replace(/150x150|50x50/g, '500x500').replace(/^http:\/\//i, 'https://') || undefined
     },
     expiresAt: Date.now() + CACHE_TTL_MS
@@ -215,13 +220,13 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length, Content-Type');
   if (req.method === 'OPTIONS') return res.status(204).end();
 
-  const { id = '', title = '', artist = '', duration = '', probe = '' } = req.query || {};
-  if (!id && !title) {
-    return res.status(400).json({ error: 'id or title is required' });
+  const { id = '', title = '', artist = '', duration = '', enc = '', probe = '' } = req.query || {};
+  if (!id && !title && !enc) {
+    return res.status(400).json({ error: 'id, title, or enc is required' });
   }
 
   try {
-    const resolved = await resolveSaavnTrack({ id, title, artist, duration: Number(duration) || 0 });
+    const resolved = await resolveSaavnTrack({ id, title, artist, duration: Number(duration) || 0, enc });
     if (!resolved?.cdnUrl) {
       return res.status(404).json({ error: 'No clean JioSaavn stream found' });
     }
@@ -230,6 +235,7 @@ export default async function handler(req, res) {
     if (resolved.saavnId) params.set('id', `saavn_${resolved.saavnId}`);
     if (title) params.set('title', String(title));
     if (artist) params.set('artist', String(artist));
+    if (enc) params.set('enc', String(enc));
 
     if (probe === '1') {
       return res.status(200).json({

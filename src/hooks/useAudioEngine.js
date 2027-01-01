@@ -1422,10 +1422,11 @@ export function useAudioEngine(initialTracks = []) {
       recordReplayOrSearchPlay(track);
     }
 
-    // Defer unrelated recommendation fetches so the selected song's audio stream gets 100% bandwidth first
+    // Defer unrelated recommendation fetches so the selected song's audio stream gets 100% bandwidth first.
+    // On auto-advance, trigger refill when queue has <= 1 track remaining (since slice(1) is async).
     if (autoPlayRadioRef.current && track?.id && !String(track.id).startsWith('local-')) {
       const currentQueueNow = queueRef.current || [];
-      const shouldRefreshForSeed = !options?.isAutoAdvance || currentQueueNow.length === 0;
+      const shouldRefreshForSeed = !options?.isAutoAdvance || currentQueueNow.length <= 1;
       if (shouldRefreshForSeed) {
         autoQueueSeedIdRef.current = track.id;
         if (!options?.isAutoAdvance) {
@@ -1927,8 +1928,11 @@ export function useAudioEngine(initialTracks = []) {
 
     // Smart Related Auto-Play (fetches vibe-matched ranked tracks)
     if (autoPlayRadioRef.current && activeTrack) {
+      showToast('Finding next song...');
       try {
         const ranked = await buildSmartMix(activeTrack);
+        // Never overwrite a newer track selection if the user clicked something while fetching
+        if (playbackSeqRef.current !== myEndSeq) return;
         const pool = ranked.length > 0 ? ranked : getShuffledOfflineFallback(activeTrack?.id);
         const candidate = pool[0];
 
@@ -1946,11 +1950,12 @@ export function useAudioEngine(initialTracks = []) {
         console.warn('Auto-Play fetch error:', err.message);
       }
 
+      if (playbackSeqRef.current !== myEndSeq) return;
       // Fallback: local unplayed track
       const remainingTracks = activeTracks.filter((t) => t.id !== activeTrack.id && !playedHistoryIdsRef.current.includes(t.id));
       const fallbackTrack = remainingTracks.length > 0 ? remainingTracks[0] : activeTracks[0];
       if (fallbackTrack) {
-        playTrack(fallbackTrack);
+        playTrack(fallbackTrack, null, { isAutoAdvance: true });
         return;
       }
     }
@@ -2120,7 +2125,13 @@ export function useAudioEngine(initialTracks = []) {
           audioRef.current.play().catch(() => {});
           return;
         }
-        if (activeTrack?.id) invalidateCachedAudio(activeTrack.id);
+        if (activeTrack?.id) {
+        invalidateCachedAudio(activeTrack.id);
+        if (preloadedTrackIdRef.current === activeTrack.id) {
+          preloadedTrackIdRef.current = null;
+          preloadedUrlRef.current = '';
+        }
+      }
         if (activeTrack?.id && !titleFallbackAttemptedRef.current.has(activeTrack.id) && activeTrack.title) {
           titleFallbackAttemptedRef.current.add(activeTrack.id);
           const alt = await resolvePlayableAudio(activeTrack, { forceFallback: true });
@@ -2299,7 +2310,13 @@ export function useAudioEngine(initialTracks = []) {
       }
 
       if (activeEngineModeRef.current !== 'html5') return;
-      if (activeTrack?.id) invalidateCachedAudio(activeTrack.id);
+      if (activeTrack?.id) {
+        invalidateCachedAudio(activeTrack.id);
+        if (preloadedTrackIdRef.current === activeTrack.id) {
+          preloadedTrackIdRef.current = null;
+          preloadedUrlRef.current = '';
+        }
+      }
 
       // Silent secondary fallback via audioResolver (exact song match only)
       if (activeTrack?.id && !titleFallbackAttemptedRef.current.has(activeTrack.id) && activeTrack.title) {
